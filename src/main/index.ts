@@ -1,7 +1,10 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, session, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { IpcChannel } from '@shared/ipc'
+import { secureWebPreferences } from '@main/security/webPreferences'
+import { installNavigationGuards } from '@main/security/navigation'
+import { installContentSecurityPolicy } from '@main/security/csp'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(): void {
@@ -12,20 +15,15 @@ function createWindow(): void {
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
-    }
+    webPreferences: secureWebPreferences(join(__dirname, '../preload/index.js'))
   })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  // Block in-app navigation away from the app origin and deny popup windows (#10).
+  installNavigationGuards(mainWindow.webContents)
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
@@ -42,6 +40,9 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
+
+  // Apply the baseline Content-Security-Policy to all renderer responses (#10).
+  installContentSecurityPolicy(session.defaultSession, is.dev)
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
