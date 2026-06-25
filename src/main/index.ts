@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { IpcChannel } from '@shared/ipc'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(): void {
@@ -49,8 +50,8 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  // IPC wiring smoke — channel name comes from the shared contract (@shared/ipc).
+  ipcMain.on(IpcChannel.Ping, () => console.log('pong'))
 
   createWindow()
 
