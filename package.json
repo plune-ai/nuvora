@@ -17,7 +17,9 @@
     "build": "npm run typecheck && electron-vite build",
     "smoke:db": "electron scripts/db-smoke.mjs",
     "postinstall": "electron-rebuild --force",
-    "build:unpack": "npm run build && electron-builder --dir",
+    "pack": "npm run build && electron-builder --dir",
+    "smoke:pack": "npm run pack && node scripts/pack-smoke.mjs",
+    "build:unpack": "npm run pack",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux"

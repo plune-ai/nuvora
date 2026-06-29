@@ -60,3 +60,28 @@ main      ipcMain.on(IpcChannel.Ping, …)
 
 `IpcChannel` (in `src/shared/ipc.ts`) is the single source of truth for channel
 names, so all three processes stay in sync.
+
+## Packaging
+
+`electron-builder.yml` configures installers for three platforms: Windows
+`nsis`, macOS `dmg`, Linux `AppImage`. App identity is `appId: ai.plune.mailbird`
+/ `productName: Mailbird`; icons come from `build/icon.{ico,icns,png}`
+(`directories.buildResources: build`).
+
+Scripts:
+
+| script            | what it does                                            |
+| ----------------- | ------------------------------------------------------- |
+| `npm run pack`    | `electron-vite build` + `electron-builder --dir` (unpacked app for the current OS, no installer) |
+| `npm run smoke:pack` | `pack`, then `scripts/pack-smoke.mjs` asserts the app executable and the unpacked native binary exist |
+| `npm run build:win` / `build:mac` / `build:linux` | full installer for that platform |
+
+The `better-sqlite3` native addon (#11) is rebuilt against Electron's ABI by
+`@electron/rebuild` in `postinstall`, so electron-builder's own rebuild is off
+(`npmRebuild: false`). The `.node` binary is excluded from the asar archive
+(`asarUnpack`) — code inside an asar cannot `dlopen` a native addon — and ends up
+at `resources/app.asar.unpacked/node_modules/better-sqlite3/…`.
+
+Each OS only builds its own installers locally; the full Win/macOS/Linux matrix
+runs in CI (#13). Builds are **unsigned** — Windows Authenticode and Apple
+notarization need secrets and are a follow-up.
