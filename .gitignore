@@ -10,3 +10,6 @@ out
 .env.*
 !.env.example
 *.local
+
+# local, per-machine Claude guidance — not shared with the team
+CLAUDE.md
