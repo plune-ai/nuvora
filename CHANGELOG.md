@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Local SQLite engine in the main process via `better-sqlite3`, with a thin
+  `src/main/db` bootstrap (open under `app.getPath('userData')`, `journal_mode=WAL`,
+  lifecycle close on quit). The native module is rebuilt against Electron's ABI by
+  `@electron/rebuild` in `postinstall` and kept out of the bundle through
+  `externalizeDepsPlugin`. A `smoke:db` script (run under Electron) creates a temp
+  DB and round-trips a row. Schema/DAO are deferred to #17/#18. (#11)
 - Secure main `BrowserWindow` defaults: `contextIsolation`, `sandbox`,
   `webSecurity` on and `nodeIntegration` off via a tested `secureWebPreferences`
   factory; navigation guards (`will-navigate` blocks cross-origin loads,

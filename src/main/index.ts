@@ -5,6 +5,7 @@ import { IpcChannel } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
+import { initDatabase, closeDatabase } from '@main/db'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(): void {
@@ -44,6 +45,9 @@ app.whenReady().then(() => {
   // Apply the baseline Content-Security-Policy to all renderer responses (#10).
   installContentSecurityPolicy(session.defaultSession, is.dev)
 
+  // Open the local SQLite engine in the main process (#11). Schema/DAO are #17/#18.
+  initDatabase()
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -70,6 +74,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+// Release the SQLite connection before the process exits (no leaked handle).
+app.on('will-quit', () => {
+  closeDatabase()
 })
 
 // In this file you can include the rest of your app's specific main process
