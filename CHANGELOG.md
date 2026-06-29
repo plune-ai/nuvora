@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `electron-builder` packaging for the three desktop platforms — Windows
+  `nsis` installer, macOS `dmg`, Linux `AppImage` — with real app metadata
+  (`appId: ai.plune.mailbird`, `productName: Mailbird`) and icons from `build/`.
+  The `better-sqlite3` native addon (#11) is kept out of the asar (`asarUnpack`)
+  so it loads at runtime, and electron-builder's own rebuild is disabled
+  (`npmRebuild: false`) to defer to the `postinstall` `electron-rebuild`. New
+  `pack` (current-OS unpacked build) and `smoke:pack` scripts; the latter runs a
+  `scripts/pack-smoke.mjs` check asserting the app executable and the unpacked
+  native binary are present. Code signing / notarization and the full
+  cross-platform build matrix are follow-ups (#13). (#12)
 - Local SQLite engine in the main process via `better-sqlite3`, with a thin
   `src/main/db` bootstrap (open under `app.getPath('userData')`, `journal_mode=WAL`,
   lifecycle close on quit). The native module is rebuilt against Electron's ABI by
