@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- GitHub Actions CI (`.github/workflows/ci.yml`): on every push to `main` and on
+  pull requests, an OS matrix (`ubuntu-latest` + `windows-latest`) runs `npm ci`
+  (which rebuilds the native `better-sqlite3` addon via `postinstall`) then
+  `lint`, `typecheck`, `test` and `build`. In-flight runs for the same ref are
+  cancelled (`concurrency`) and a status badge was added to the README. (#13)
 - Pre-commit hook via `husky` + `lint-staged`: staged JS/TS files are run through
   `eslint --fix` then `prettier --write`, and other formats (`json`/`yaml`/`md`/
   `css`/`html`) through `prettier --write`, so commits stay lint- and format-clean.
