@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Pre-commit hook via `husky` + `lint-staged`: staged JS/TS files are run through
+  `eslint --fix` then `prettier --write`, and other formats (`json`/`yaml`/`md`/
+  `css`/`html`) through `prettier --write`, so commits stay lint- and format-clean.
+  The hook is installed by the `prepare` (`husky`) script. A `.gitattributes`
+  (`* text=auto eol=lf`) enforces the LF line endings already declared in
+  `.editorconfig`/Prettier so Windows checkouts don't leak CRLF into commits.
+  (ESLint, Prettier and EditorConfig configs themselves landed with the initial
+  scaffold.) (#8)
 - `electron-builder` packaging for the three desktop platforms — Windows
   `nsis` installer, macOS `dmg`, Linux `AppImage` — with real app metadata
   (`appId: ai.plune.mailbird`, `productName: Mailbird`) and icons from `build/`.
