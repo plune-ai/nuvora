@@ -1,0 +1,22 @@
+name: Add to project
+
+# Auto-add newly opened issues and PRs to the org Projects v2 board (#4).
+# Field/view config and the close->Done automation are managed in the board UI
+# (they are not expressible as repo workflows). See PR #14 for the manual checklist.
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+
+jobs:
+  add-to-project:
+    name: Add issue/PR to board
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/add-to-project@v2
+        with:
+          project-url: https://github.com/orgs/plune-ai/projects/4
+          # PAT with `project` scope; created by an org admin in repo secrets.
+          github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}

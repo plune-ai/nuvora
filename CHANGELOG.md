@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Auto-add workflow (`.github/workflows/add-to-project.yml`): newly opened issues
+  and PRs are added to the org Projects v2 board (#4) via `actions/add-to-project`,
+  authenticated with an org-admin-provided `ADD_TO_PROJECT_PAT` secret (`project`
+  scope). The board's custom fields, views and close→Done automation are managed
+  in the Projects UI (not expressible as repo workflows). (#14)
 - GitHub Actions CI (`.github/workflows/ci.yml`): on every push to `main` and on
   pull requests, an OS matrix (`ubuntu-latest` + `windows-latest`) runs `npm ci`
   (which rebuilds the native `better-sqlite3` addon via `postinstall`) then
