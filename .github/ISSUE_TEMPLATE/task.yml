@@ -1,0 +1,27 @@
+name: ✅ Task
+description: Технічна задача в межах спринту
+labels: ['type-task']
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Опис
+      description: Що треба зробити і навіщо.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: Критерії прийняття (чекбокси).
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: input
+    id: epic
+    attributes:
+      label: Epic / Sprint / Role
+      placeholder: 'Epic: #  · Sprint:  · Role:'
+    validations:
+      required: false

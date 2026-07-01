@@ -1,0 +1,34 @@
+name: ✨ Feature
+description: Запит нової функціональності
+labels: ['type-feature']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема / мотивація
+      description: Який біль користувача це вирішує? Чому це потрібно?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Пропозиція
+      description: Що саме зробити. Опиши очікувану поведінку.
+    validations:
+      required: true
+  - type: textarea
+    id: dod
+    attributes:
+      label: Definition of Done
+      description: Перелік критеріїв прийняття (чекбокси).
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Додатково
+      description: Скоуп, залежності, ескізи, альтернативи (необовʼязково).
+    validations:
+      required: false
