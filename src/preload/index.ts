@@ -1,7 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { IpcChannel, type AppInfo, type MailNewEvent } from '@shared/ipc'
+import {
+  IpcChannel,
+  type AddAccountResult,
+  type AppInfo,
+  type AutoconfigResult,
+  type ConnectionTestResult,
+  type MailNewEvent,
+  type ManualAccountInput
+} from '@shared/ipc'
 
 // The only sanctioned surface the renderer may touch — a thin, typed bridge over
 // the shared IPC contract. Request/response goes through `invoke`; push events are
@@ -10,6 +18,18 @@ import { IpcChannel, type AppInfo, type MailNewEvent } from '@shared/ipc'
 const mailAPI = {
   /** Request/response: fetch static app/runtime facts from main. */
   getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IpcChannel.GetInfo),
+
+  /** Guess IMAP/SMTP settings for an email domain (#90). */
+  autoconfigAccount: (email: string): Promise<AutoconfigResult> =>
+    ipcRenderer.invoke(IpcChannel.AccountAutoconfig, { email }),
+
+  /** Probe IMAP + SMTP login with the entered credentials (#20). */
+  testConnection: (input: ManualAccountInput): Promise<ConnectionTestResult> =>
+    ipcRenderer.invoke(IpcChannel.AccountTestConnection, input),
+
+  /** Persist a validated manual account (#20). */
+  addAccount: (input: ManualAccountInput): Promise<AddAccountResult> =>
+    ipcRenderer.invoke(IpcChannel.AccountAdd, input),
 
   /** Subscribe to new-mail push events. Returns an unsubscribe function. */
   onMailNew: (listener: (event: MailNewEvent) => void): (() => void) => {

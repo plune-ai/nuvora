@@ -1,0 +1,113 @@
+.onboarding {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.onboarding h1 {
+  margin-bottom: 4px;
+}
+.onboarding .subtitle {
+  color: #888;
+  margin-top: 0;
+}
+
+.onboarding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.onboarding-form label {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+.onboarding-form input:not([type='checkbox']) {
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font: inherit;
+}
+.onboarding-form label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+.servers {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+.servers fieldset {
+  flex: 1;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note {
+  color: #1a7f37;
+  font-size: 13px;
+}
+.warn {
+  color: #b45309;
+  font-size: 13px;
+}
+.errors {
+  color: #b42318;
+  font-size: 13px;
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.probes {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.probe {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.probe-ok {
+  background: #e6f6ea;
+  color: #1a7f37;
+}
+.probe-err {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.actions button {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  cursor: pointer;
+  font: inherit;
+}
+.actions button[type='submit'] {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+.actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.onboarding-done {
+  max-width: 560px;
+  margin: 40px auto;
+  text-align: center;
+}
