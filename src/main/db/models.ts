@@ -1,0 +1,183 @@
+/**
+ * Typed row models for the local mail store (#18), mirroring the columns in
+ * `migrations/001_init.sql`. Integer boolean flags (0 | 1) are typed as `number`
+ * to stay honest to storage — no conversion layer sits between rows and callers.
+ *
+ * `New*` types are the shape accepted by `dao.<entity>.create()`: required
+ * columns are mandatory, DB-defaulted / nullable ones optional. `id`, `created_at`
+ * and `updated_at` are owned by the database and never supplied on insert.
+ */
+
+export interface Account {
+  id: number
+  email: string
+  display_name: string | null
+  provider: string // 'imap' | 'gmail' | 'outlook' | 'yahoo'
+  auth_type: string // 'password' | 'oauth2'
+  imap_host: string | null
+  imap_port: number | null
+  imap_secure: number
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_secure: number
+  created_at: string
+  updated_at: string
+}
+
+export type NewAccount = {
+  email: string
+  provider: string
+  auth_type: string
+  display_name?: string | null
+  imap_host?: string | null
+  imap_port?: number | null
+  imap_secure?: number
+  smtp_host?: string | null
+  smtp_port?: number | null
+  smtp_secure?: number
+}
+
+export interface Folder {
+  id: number
+  account_id: number
+  name: string
+  role: string | null
+  uid_validity: number | null
+  uid_next: number | null
+  unread_count: number
+  total_count: number
+  created_at: string
+}
+
+export type NewFolder = {
+  account_id: number
+  name: string
+  role?: string | null
+  uid_validity?: number | null
+  uid_next?: number | null
+  unread_count?: number
+  total_count?: number
+}
+
+export interface Thread {
+  id: number
+  account_id: number
+  subject: string | null
+  last_message_at: number | null
+  message_count: number
+  unread_count: number
+  created_at: string
+}
+
+export type NewThread = {
+  account_id: number
+  subject?: string | null
+  last_message_at?: number | null
+  message_count?: number
+  unread_count?: number
+}
+
+export interface Message {
+  id: number
+  account_id: number
+  folder_id: number
+  thread_id: number | null
+  uid: number | null
+  message_id: string | null
+  in_reply_to: string | null
+  reference_ids: string | null
+  subject: string | null
+  from_name: string | null
+  from_address: string | null
+  to_addresses: string | null
+  date: number | null
+  seen: number
+  flagged: number
+  has_attachments: number
+  snippet: string | null
+  body_text: string | null
+  body_html: string | null
+  body_fetched: number
+  size: number | null
+  created_at: string
+}
+
+export type NewMessage = {
+  account_id: number
+  folder_id: number
+  thread_id?: number | null
+  uid?: number | null
+  message_id?: string | null
+  in_reply_to?: string | null
+  reference_ids?: string | null
+  subject?: string | null
+  from_name?: string | null
+  from_address?: string | null
+  to_addresses?: string | null
+  date?: number | null
+  seen?: number
+  flagged?: number
+  has_attachments?: number
+  snippet?: string | null
+  body_text?: string | null
+  body_html?: string | null
+  body_fetched?: number
+  size?: number | null
+}
+
+export interface Contact {
+  id: number
+  account_id: number
+  email: string
+  name: string | null
+  created_at: string
+}
+
+export type NewContact = {
+  account_id: number
+  email: string
+  name?: string | null
+}
+
+export interface Attachment {
+  id: number
+  message_id: number
+  filename: string | null
+  mime_type: string | null
+  size: number | null
+  content_id: string | null
+  part_id: string | null
+  storage_path: string | null
+  created_at: string
+}
+
+export type NewAttachment = {
+  message_id: number
+  filename?: string | null
+  mime_type?: string | null
+  size?: number | null
+  content_id?: string | null
+  part_id?: string | null
+  storage_path?: string | null
+}
+
+export interface OutboxItem {
+  id: number
+  account_id: number
+  type: string // 'send' | 'move' | 'delete' | 'flag'
+  payload: string // JSON
+  status: string // 'pending' | 'sending' | 'failed'
+  attempts: number
+  last_error: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type NewOutboxItem = {
+  account_id: number
+  type: string
+  payload: string
+  status?: string
+  attempts?: number
+  last_error?: string | null
+}

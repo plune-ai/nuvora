@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Typed data-access layer over the mail store (#18): `createDao(db)`
+  (`src/main/db/dao.ts`) returns a per-entity API — `accounts` / `folders` /
+  `threads` / `messages` / `contacts` / `attachments` / `outbox` — each with
+  `create` / `get` / `update` / `remove` plus natural finders (`getByEmail`,
+  `listByAccount`, `listByFolder`, `listByThread`, `listByStatus`) and a
+  `transaction()` helper (atomic, rolls back on throw). All queries are
+  parameterised prepared statements; typed row and `New*` models live in
+  `src/main/db/models.ts`, generic CRUD primitives in `src/main/db/crud.ts`.
+  Unit-tested against Node's built-in `node:sqlite` (the native driver can't load
+  under Vitest) covering CRUD, foreign-key cascade and transaction commit/rollback.
 - Local database schema and migration engine (#17): a versioned, forward-only
   migration runner (`src/main/db/migrations.ts`) that applies pending steps on
   startup, each in its own transaction with rollback-on-failure, tracked in a
