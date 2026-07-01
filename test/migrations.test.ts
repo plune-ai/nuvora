@@ -1,0 +1,131 @@
+import { describe, it, expect } from 'vitest'
+import type { Database } from 'better-sqlite3'
+
+import { runMigrations, MIGRATIONS, type Migration } from '../src/main/db/migrations'
+
+// `better-sqlite3` is a native addon rebuilt against Electron's ABI, so it can't
+// load under Vitest (plain Node). The runner's logic — ordering, skip-applied,
+// per-migration transaction/rollback — is engine-agnostic, so we exercise it
+// against a minimal fake that records what it's asked to do. Real SQL execution
+// against the actual engine is covered by scripts/db-smoke.mjs (run under Electron).
+
+interface FakeOptions {
+  /** Migration SQL containing this marker makes `exec` throw (to test rollback). */
+  failOn?: string
+}
+
+function createFakeDb(options: FakeOptions = {}): {
+  db: Database
+  applied: Array<{ version: number; name: string }>
+  execCalls: string[]
+} {
+  const applied: Array<{ version: number; name: string }> = []
+  const execCalls: string[] = []
+
+  const fake = {
+    exec(sql: string): void {
+      execCalls.push(sql)
+      if (options.failOn && sql.includes(options.failOn)) {
+        throw new Error(`boom: ${options.failOn}`)
+      }
+    },
+    prepare(sql: string) {
+      if (sql.includes('MAX(version)')) {
+        return {
+          get: () => ({
+            v: applied.length ? Math.max(...applied.map((m) => m.version)) : null
+          })
+        }
+      }
+      if (sql.includes('INSERT INTO schema_migrations')) {
+        return {
+          run: (version: number, name: string) => {
+            applied.push({ version, name })
+          }
+        }
+      }
+      throw new Error(`unexpected prepare: ${sql}`)
+    },
+    transaction<F extends (...args: never[]) => unknown>(fn: F): F {
+      return ((...args: never[]) => {
+        const snapshot = [...applied]
+        try {
+          return fn(...args)
+        } catch (err) {
+          // Emulate SQLite rollback: undo rows inserted within the transaction.
+          applied.length = 0
+          applied.push(...snapshot)
+          throw err
+        }
+      }) as F
+    }
+  }
+
+  return { db: fake as unknown as Database, applied, execCalls }
+}
+
+const M = (version: number, sql = `-- v${version}`): Migration => ({
+  version,
+  name: `m${version}`,
+  sql
+})
+
+describe('runMigrations', () => {
+  it('applies all migrations in version order on a fresh database', () => {
+    const { db, applied, execCalls } = createFakeDb()
+    const result = runMigrations(db, [M(2), M(1)])
+
+    expect(applied).toEqual([
+      { version: 1, name: 'm1' },
+      { version: 2, name: 'm2' }
+    ])
+    expect(result).toBe(2)
+    // migration bodies executed, ascending
+    expect(execCalls).toContain('-- v1')
+    expect(execCalls).toContain('-- v2')
+  })
+
+  it('skips already-applied migrations (idempotent)', () => {
+    const { db, applied, execCalls } = createFakeDb()
+    applied.push({ version: 1, name: 'm1' }) // pretend v1 already ran
+
+    const result = runMigrations(db, [M(1), M(2)])
+
+    expect(result).toBe(2)
+    expect(applied).toEqual([
+      { version: 1, name: 'm1' },
+      { version: 2, name: 'm2' }
+    ])
+    expect(execCalls).not.toContain('-- v1') // v1 not re-run
+    expect(execCalls).toContain('-- v2')
+  })
+
+  it('rolls back and aborts when a migration fails', () => {
+    const { db, applied } = createFakeDb({ failOn: '-- v2' })
+
+    expect(() => runMigrations(db, [M(1), M(2), M(3)])).toThrow('boom')
+
+    // v1 committed; failed v2 not recorded; v3 never reached
+    expect(applied).toEqual([{ version: 1, name: 'm1' }])
+  })
+
+  it('rejects duplicate migration versions', () => {
+    const { db } = createFakeDb()
+    expect(() => runMigrations(db, [M(1), M(1)])).toThrow('duplicate migration version 1')
+  })
+
+  it('ships an init migration covering every schema table', () => {
+    expect(MIGRATIONS[0].version).toBe(1)
+    for (const table of [
+      'accounts',
+      'folders',
+      'threads',
+      'messages',
+      'contacts',
+      'attachments',
+      'outbox_queue'
+    ]) {
+      expect(MIGRATIONS[0].sql).toContain(`CREATE TABLE ${table}`)
+    }
+  })
+})

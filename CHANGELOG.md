@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Local database schema and migration engine (#17): a versioned, forward-only
+  migration runner (`src/main/db/migrations.ts`) that applies pending steps on
+  startup, each in its own transaction with rollback-on-failure, tracked in a
+  `schema_migrations` table. The baseline `001_init.sql` migration creates the
+  `accounts` / `folders` / `threads` / `messages` / `contacts` / `attachments` /
+  `outbox_queue` tables with `ON DELETE CASCADE` relations and the
+  account/folder/thread/date/uid indexes; the engine now enables
+  `foreign_keys = ON`. Documented with an ER diagram and an "adding a migration"
+  guide in `docs/architecture.md`, unit-tested in `test/migrations.test.ts`, and
+  the real DDL is exercised against the engine by `npm run smoke:db`.
 - Project documentation: a rewritten `README.md` (product description, stack,
   requirements, how to run, script reference) now branded **Nuvora** with a CI
   badge pointing at the correct repo; a new `CONTRIBUTING.md` (branch naming, PR

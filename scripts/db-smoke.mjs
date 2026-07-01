@@ -12,9 +12,10 @@
 
 import Database from 'better-sqlite3'
 import assert from 'node:assert'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 let app
 try {
@@ -37,8 +38,42 @@ try {
   const mode = db.pragma('journal_mode', { simple: true })
   assert.strictEqual(mode, 'wal', `expected WAL, got "${mode}"`)
 
+  // Apply the real v1 schema (#17) against the engine — proves the DDL is valid
+  // and creates every expected table. Reads the same .sql the migration runner
+  // uses (src/main/db/migrations.ts), so the two can't drift.
+  db.pragma('foreign_keys = ON')
+  const schemaPath = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'src',
+    'main',
+    'db',
+    'migrations',
+    '001_init.sql'
+  )
+  db.exec(readFileSync(schemaPath, 'utf8'))
+
+  const expectedTables = [
+    'accounts',
+    'folders',
+    'threads',
+    'messages',
+    'contacts',
+    'attachments',
+    'outbox_queue'
+  ]
+  const tables = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((r) => r.name)
+  )
+  for (const t of expectedTables) {
+    assert.ok(tables.has(t), `missing table "${t}" after applying schema`)
+  }
+
   console.log(
-    `[db-smoke] OK — wrote+read row, journal_mode=${mode}, abi=${process.versions.modules}`
+    `[db-smoke] OK — wrote+read row, journal_mode=${mode}, schema tables=${expectedTables.length}, abi=${process.versions.modules}`
   )
 } catch (err) {
   console.error('[db-smoke] FAILED', err)
