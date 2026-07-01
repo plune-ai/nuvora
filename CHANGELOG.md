@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Project documentation: a rewritten `README.md` (product description, stack,
+  requirements, how to run, script reference) now branded **Nuvora** with a CI
+  badge pointing at the correct repo; a new `CONTRIBUTING.md` (branch naming, PR
+  flow, Conventional Commits, code style, architecture boundaries, labels); and a
+  `docs/architecture.md` expanded with high-level **Data (local database)** and
+  **Sync (planned)** sections alongside the existing processes/IPC map. (#16)
 - Issue templates (YAML forms) under `.github/ISSUE_TEMPLATE/` — `feature`,
   `bug`, `task`, `chore` — plus a `config.yml` that disables blank issues and
   links Discussions. A committed label scheme (`.github/labels.yml`) codifies the
