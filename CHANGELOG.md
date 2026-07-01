@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates (Dependabot): Electron 39 → 43, TypeScript 5 → 6,
+  `@types/node` 22 → 26, plus `@electron/rebuild`, `prettier`,
+  `eslint-plugin-react-refresh` and the CI actions (`actions/checkout` v4 → v7,
+  `actions/setup-node` v4 → v6). TypeScript 6 deprecates `baseUrl`, so the
+  `tsconfig` path aliases were switched to explicit relative (`./src/...`)
+  mappings. Held back: `vite` 8, `@vitejs/plugin-react` 6 (both need
+  `electron-vite` to support Vite 8) and `eslint` 10 (awaiting
+  `eslint-plugin-react` support).
+
 ### Added
 
 - Typed data-access layer over the mail store (#18): `createDao(db)`
