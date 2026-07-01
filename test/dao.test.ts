@@ -1,0 +1,165 @@
+import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'better-sqlite3'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import schema001 from '../src/main/db/migrations/001_init.sql?raw'
+import { createDao, type Dao } from '../src/main/db/dao'
+
+// The DAO targets better-sqlite3 (Electron-ABI native, can't load under Vitest),
+// so we exercise it against the built-in node:sqlite engine — same SQL dialect,
+// same prepare/get/all/run surface. The schema comes straight from the shipped
+// migration SQL, so tests can't drift from production DDL.
+
+let raw: DatabaseSync
+let dao: Dao
+
+beforeEach(() => {
+  raw = new DatabaseSync(':memory:')
+  raw.exec('PRAGMA foreign_keys = ON')
+  raw.exec(schema001)
+  dao = createDao(raw as unknown as Database)
+})
+
+function makeAccount(email = 'a@x.com'): number {
+  return dao.accounts.create({ email, provider: 'imap', auth_type: 'password' })
+}
+
+describe('accounts DAO', () => {
+  it('creates, reads, lists and finds by email', () => {
+    const id = makeAccount('user@example.com')
+    expect(id).toBeGreaterThan(0)
+
+    const row = dao.accounts.get(id)
+    expect(row?.email).toBe('user@example.com')
+    expect(row?.imap_secure).toBe(1) // schema default applied
+    expect(row?.display_name).toBeNull() // omitted optional -> NULL
+
+    expect(dao.accounts.getByEmail('user@example.com')?.id).toBe(id)
+    expect(dao.accounts.getByEmail('missing@example.com')).toBeUndefined()
+    expect(dao.accounts.list()).toHaveLength(1)
+  })
+
+  it('updates a partial patch and touches updated_at', () => {
+    const id = makeAccount()
+    // pin updated_at to a known-old value, then confirm update() moves it
+    raw.prepare("UPDATE accounts SET updated_at = '2000-01-01 00:00:00' WHERE id = ?").run(id)
+
+    expect(dao.accounts.update(id, { display_name: 'Alice' })).toBe(true)
+    const row = dao.accounts.get(id)
+    expect(row?.display_name).toBe('Alice')
+    expect(row?.updated_at).not.toBe('2000-01-01 00:00:00')
+  })
+
+  it('deletes and reports whether a row was removed', () => {
+    const id = makeAccount()
+    expect(dao.accounts.remove(id)).toBe(true)
+    expect(dao.accounts.get(id)).toBeUndefined()
+    expect(dao.accounts.remove(id)).toBe(false) // already gone
+  })
+})
+
+describe('folders / messages / threads finders', () => {
+  it('lists folders by account', () => {
+    const acc = makeAccount()
+    dao.folders.create({ account_id: acc, name: 'INBOX', role: 'inbox' })
+    dao.folders.create({ account_id: acc, name: 'Sent', role: 'sent' })
+    const folders = dao.folders.listByAccount(acc)
+    expect(folders.map((f) => f.name)).toEqual(['INBOX', 'Sent']) // ORDER BY name
+  })
+
+  it('lists messages by folder newest-first and by thread oldest-first', () => {
+    const acc = makeAccount()
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const thread = dao.threads.create({ account_id: acc, subject: 'Hi' })
+
+    const older = dao.messages.create({
+      account_id: acc,
+      folder_id: folder,
+      thread_id: thread,
+      date: 1000,
+      subject: 'older'
+    })
+    const newer = dao.messages.create({
+      account_id: acc,
+      folder_id: folder,
+      thread_id: thread,
+      date: 2000,
+      subject: 'newer'
+    })
+
+    expect(dao.messages.listByFolder(folder).map((m) => m.id)).toEqual([newer, older])
+    expect(dao.messages.listByThread(thread).map((m) => m.id)).toEqual([older, newer])
+  })
+
+  it('marks a message seen via update', () => {
+    const acc = makeAccount()
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const msg = dao.messages.create({ account_id: acc, folder_id: folder })
+    expect(dao.messages.get(msg)?.seen).toBe(0)
+    dao.messages.update(msg, { seen: 1 })
+    expect(dao.messages.get(msg)?.seen).toBe(1)
+  })
+})
+
+describe('contacts / attachments / outbox', () => {
+  it('round-trips contacts and attachments and lists outbox by status', () => {
+    const acc = makeAccount()
+    dao.contacts.create({ account_id: acc, email: 'bob@x.com', name: 'Bob' })
+    expect(dao.contacts.listByAccount(acc)[0].name).toBe('Bob')
+
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const msg = dao.messages.create({ account_id: acc, folder_id: folder })
+    dao.attachments.create({ message_id: msg, filename: 'a.pdf', mime_type: 'application/pdf' })
+    expect(dao.attachments.listByMessage(msg)[0].filename).toBe('a.pdf')
+
+    dao.outbox.create({ account_id: acc, type: 'send', payload: '{}' })
+    dao.outbox.create({ account_id: acc, type: 'move', payload: '{}', status: 'failed' })
+    expect(dao.outbox.listByStatus('pending')).toHaveLength(1)
+    expect(dao.outbox.listByStatus('failed')).toHaveLength(1)
+  })
+})
+
+describe('foreign key cascade', () => {
+  it('removes an account and all of its dependent rows', () => {
+    const acc = makeAccount()
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const msg = dao.messages.create({ account_id: acc, folder_id: folder })
+    dao.attachments.create({ message_id: msg, filename: 'a.pdf' })
+
+    dao.accounts.remove(acc)
+
+    expect(dao.folders.listByAccount(acc)).toHaveLength(0)
+    expect(dao.messages.get(msg)).toBeUndefined()
+    expect(dao.attachments.listByMessage(msg)).toHaveLength(0) // cascaded via message
+  })
+})
+
+describe('transactions', () => {
+  it('commits all writes on success', () => {
+    const acc = makeAccount()
+    dao.transaction(() => {
+      dao.folders.create({ account_id: acc, name: 'A' })
+      dao.folders.create({ account_id: acc, name: 'B' })
+    })
+    expect(dao.folders.listByAccount(acc)).toHaveLength(2)
+  })
+
+  it('rolls back every write when the body throws', () => {
+    const acc = makeAccount()
+    expect(() =>
+      dao.transaction(() => {
+        dao.folders.create({ account_id: acc, name: 'A' })
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(dao.folders.listByAccount(acc)).toHaveLength(0)
+  })
+})
+
+describe('crud guards', () => {
+  it('update with an empty patch is a no-op returning false', () => {
+    const acc = makeAccount()
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    expect(dao.folders.update(folder, {})).toBe(false)
+  })
+})

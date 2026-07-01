@@ -1,0 +1,160 @@
+import type { Database } from 'better-sqlite3'
+
+import { deleteById, getById, insert, updateById, withTransaction } from './crud'
+import type {
+  Account,
+  Attachment,
+  Contact,
+  Folder,
+  Message,
+  NewAccount,
+  NewAttachment,
+  NewContact,
+  NewFolder,
+  NewMessage,
+  NewOutboxItem,
+  NewThread,
+  OutboxItem,
+  Thread
+} from './models'
+
+/**
+ * Typed data-access layer over the mail store (#18).
+ *
+ * `createDao(db)` binds one connection and returns a per-entity API. The rest of
+ * the main process (IPC handlers #19, sync #26+) talks to this — never raw SQL.
+ * Generic create/get/update/delete come from `./crud`; each entity adds the
+ * finders for its natural access paths (by account, folder, thread, status, …).
+ *
+ * Patch types for `update()` are `Partial` of the row minus DB-owned columns, so
+ * callers can touch any writable field. `create()` takes the entity's `New*` type.
+ */
+
+type Patch<T> = Partial<Omit<T, 'id' | 'created_at' | 'updated_at'>>
+
+/** Shared create/get/update/delete surface every entity exposes. */
+export interface Repo<Row, New> {
+  create(data: New): number
+  get(id: number): Row | undefined
+  update(id: number, patch: Patch<Row>): boolean
+  remove(id: number): boolean
+}
+
+export interface AccountRepo extends Repo<Account, NewAccount> {
+  getByEmail(email: string): Account | undefined
+  list(): Account[]
+}
+export interface FolderRepo extends Repo<Folder, NewFolder> {
+  listByAccount(accountId: number): Folder[]
+}
+export interface ThreadRepo extends Repo<Thread, NewThread> {
+  listByAccount(accountId: number): Thread[]
+}
+export interface MessageRepo extends Repo<Message, NewMessage> {
+  listByFolder(folderId: number): Message[]
+  listByThread(threadId: number): Message[]
+}
+export interface ContactRepo extends Repo<Contact, NewContact> {
+  listByAccount(accountId: number): Contact[]
+}
+export interface AttachmentRepo extends Repo<Attachment, NewAttachment> {
+  listByMessage(messageId: number): Attachment[]
+}
+export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
+  listByStatus(status: string): OutboxItem[]
+}
+
+export interface Dao {
+  /** Run a set of writes atomically (rolls back on throw). */
+  transaction<T>(fn: () => T): T
+  accounts: AccountRepo
+  folders: FolderRepo
+  threads: ThreadRepo
+  messages: MessageRepo
+  contacts: ContactRepo
+  attachments: AttachmentRepo
+  outbox: OutboxRepo
+}
+
+export function createDao(db: Database): Dao {
+  const all = <T>(sql: string, ...params: unknown[]): T[] => db.prepare(sql).all(...params) as T[]
+  const one = <T>(sql: string, ...params: unknown[]): T | undefined =>
+    db.prepare(sql).get(...params) as T | undefined
+
+  return {
+    /** Run a set of writes atomically (rolls back on throw). */
+    transaction: <T>(fn: () => T): T => withTransaction(db, fn),
+
+    accounts: {
+      create: (data: NewAccount): number => insert(db, 'accounts', data),
+      get: (id: number): Account | undefined => getById<Account>(db, 'accounts', id),
+      getByEmail: (email: string): Account | undefined =>
+        one<Account>('SELECT * FROM accounts WHERE email = ?', email),
+      list: (): Account[] => all<Account>('SELECT * FROM accounts ORDER BY id'),
+      update: (id: number, patch: Patch<Account>): boolean =>
+        updateById(db, 'accounts', id, patch, { touchUpdatedAt: true }),
+      remove: (id: number): boolean => deleteById(db, 'accounts', id)
+    },
+
+    folders: {
+      create: (data: NewFolder): number => insert(db, 'folders', data),
+      get: (id: number): Folder | undefined => getById<Folder>(db, 'folders', id),
+      listByAccount: (accountId: number): Folder[] =>
+        all<Folder>('SELECT * FROM folders WHERE account_id = ? ORDER BY name', accountId),
+      update: (id: number, patch: Patch<Folder>): boolean => updateById(db, 'folders', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'folders', id)
+    },
+
+    threads: {
+      create: (data: NewThread): number => insert(db, 'threads', data),
+      get: (id: number): Thread | undefined => getById<Thread>(db, 'threads', id),
+      listByAccount: (accountId: number): Thread[] =>
+        all<Thread>(
+          'SELECT * FROM threads WHERE account_id = ? ORDER BY last_message_at DESC',
+          accountId
+        ),
+      update: (id: number, patch: Patch<Thread>): boolean => updateById(db, 'threads', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'threads', id)
+    },
+
+    messages: {
+      create: (data: NewMessage): number => insert(db, 'messages', data),
+      get: (id: number): Message | undefined => getById<Message>(db, 'messages', id),
+      listByFolder: (folderId: number): Message[] =>
+        all<Message>('SELECT * FROM messages WHERE folder_id = ? ORDER BY date DESC', folderId),
+      listByThread: (threadId: number): Message[] =>
+        all<Message>('SELECT * FROM messages WHERE thread_id = ? ORDER BY date ASC', threadId),
+      update: (id: number, patch: Patch<Message>): boolean => updateById(db, 'messages', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'messages', id)
+    },
+
+    contacts: {
+      create: (data: NewContact): number => insert(db, 'contacts', data),
+      get: (id: number): Contact | undefined => getById<Contact>(db, 'contacts', id),
+      listByAccount: (accountId: number): Contact[] =>
+        all<Contact>('SELECT * FROM contacts WHERE account_id = ? ORDER BY email', accountId),
+      update: (id: number, patch: Patch<Contact>): boolean => updateById(db, 'contacts', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'contacts', id)
+    },
+
+    attachments: {
+      create: (data: NewAttachment): number => insert(db, 'attachments', data),
+      get: (id: number): Attachment | undefined => getById<Attachment>(db, 'attachments', id),
+      listByMessage: (messageId: number): Attachment[] =>
+        all<Attachment>('SELECT * FROM attachments WHERE message_id = ? ORDER BY id', messageId),
+      update: (id: number, patch: Patch<Attachment>): boolean =>
+        updateById(db, 'attachments', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'attachments', id)
+    },
+
+    outbox: {
+      create: (data: NewOutboxItem): number => insert(db, 'outbox_queue', data),
+      get: (id: number): OutboxItem | undefined => getById<OutboxItem>(db, 'outbox_queue', id),
+      listByStatus: (status: string): OutboxItem[] =>
+        all<OutboxItem>('SELECT * FROM outbox_queue WHERE status = ? ORDER BY id', status),
+      update: (id: number, patch: Patch<OutboxItem>): boolean =>
+        updateById(db, 'outbox_queue', id, patch, { touchUpdatedAt: true }),
+      remove: (id: number): boolean => deleteById(db, 'outbox_queue', id)
+    }
+  }
+}

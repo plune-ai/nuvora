@@ -74,12 +74,33 @@ IPC, so all persistence stays behind the process boundary.
   (`initDatabase` / `closeDatabase`).
 - **Schema + migrations** (#17) — versioned tables applied on startup by the
   migration runner (see below).
-- **DAO** (#18) — the typed data-access layer the rest of main calls; IPC handlers
-  go through the DAO, never raw SQL.
+- **DAO** (`src/main/db/dao.ts`, #18) — the typed data-access layer the rest of
+  main calls; IPC handlers go through the DAO, never raw SQL.
 
 `better-sqlite3` is a native addon: it is rebuilt against Electron's ABI on
 install (`@electron/rebuild` in `postinstall`), kept out of the bundle
 (`externalizeDepsPlugin`), and must only ever be imported from the main process.
+
+### DAO
+
+`createDao(db)` binds one connection and returns a per-entity API
+(`dao.accounts`, `dao.folders`, `dao.messages`, …), each exposing
+`create` / `get` / `update` / `remove` plus the finders for its natural access
+paths (`getByEmail`, `listByAccount`, `listByFolder`, `listByStatus`, …). Typed
+row and `New*` models live in `src/main/db/models.ts`; the generic
+create/get/update/delete primitives in `src/main/db/crud.ts`.
+
+- **Parameterised, always** — values are bound (`?`), never interpolated. Table
+  and column identifiers are interpolated but only ever come from the DAO's typed
+  models. The DAO trusts its inputs; **untrusted (renderer) data must be
+  validated at the IPC boundary (#19) before it reaches the DAO.**
+- **Transactions** — `dao.transaction(fn)` runs a set of writes atomically
+  (`BEGIN` / `COMMIT`, rollback on throw). It is single-level, not reentrant.
+- **Testing** — the native driver can't load under Vitest, so the DAO is written
+  to the SQL subset shared with Node's built-in `node:sqlite`, and
+  `test/dao.test.ts` exercises real CRUD/cascade/transaction behaviour against an
+  in-memory `node:sqlite` seeded from the shipped migration SQL. (Node 22 keeps
+  `node:sqlite` behind `--experimental-sqlite`, passed via `vitest.config.ts`.)
 
 ### Schema (v1)
 
