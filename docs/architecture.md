@@ -13,17 +13,18 @@ boundaries each process owns so later work (#10 sandbox hardening, #11 IPC surfa
 | Dir            | Process             | Runs in                          | Owns                                                                                       |
 | -------------- | ------------------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
 | `src/main`     | Main                | Node.js (full OS access)         | App lifecycle, `BrowserWindow`s, native APIs, `ipcMain` handlers.                          |
-| `src/preload`  | Preload             | Isolated bridge (no DOM, no app) | The **only** sanctioned bridge: exposes a typed `window.api` via `contextBridge`.          |
-| `src/renderer` | Renderer            | Chromium (DOM, React UI)         | The React UI. Talks to main **only** through `window.api`.                                 |
+| `src/preload`  | Preload             | Isolated bridge (no DOM, no app) | The **only** sanctioned bridge: exposes a typed `window.mailAPI` via `contextBridge`.      |
+| `src/renderer` | Renderer            | Chromium (DOM, React UI)         | The React UI. Talks to main **only** through `window.mailAPI`.                             |
 | `src/shared`   | — (compiled to all) | Both node + web targets          | Cross-process contracts (IPC channel names, shared types). No `electron`/Node/DOM imports. |
 
 ### Boundaries
 
-- **Renderer never reaches into main or Node directly.** It uses `window.api`
+- **Renderer never reaches into main or Node directly.** It uses `window.mailAPI`
   (the preload bridge). Aliases enforce this at build time: the renderer build can
   resolve `@renderer` and `@shared`, but **not** `@main` / `@preload`.
 - **Preload stays thin.** It only wires renderer-facing calls to IPC; no business
-  logic. Today it is essentially a stub (`ping`) and grows in #10/#11.
+  logic. It exposes `getInfo` (request/response) and `onMailNew` (push subscription)
+  today, and grows as feature channels land.
 - **`src/shared` is isomorphic.** It is compiled into every target, so it must not
   import `electron`, Node or DOM globals — only plain types and constants.
 
@@ -44,22 +45,35 @@ Aliases are declared in **two** places that must stay in sync:
 
 ## Communication flow
 
-The renderer never speaks IPC directly — it calls the typed bridge, which uses a
-channel name from the shared contract:
+The renderer never speaks IPC directly — it calls the typed `window.mailAPI`
+bridge, which references channel names from the shared contract. Two directions:
+
+**Request/response** — renderer asks, main answers (`invoke` ⇄ `handle`):
 
 ```
-renderer  window.api.ping()
+renderer  window.mailAPI.getInfo()
    │            (src/renderer/src/App.tsx)
    ▼
-preload   ipcRenderer.send(IpcChannel.Ping)
+preload   ipcRenderer.invoke(IpcChannel.GetInfo)
    │            (src/preload/index.ts → @shared/ipc)
    ▼
-main      ipcMain.on(IpcChannel.Ping, …)
-                (src/main/index.ts → @shared/ipc)
+main      ipcMain.handle(IpcChannel.GetInfo, …) ⟶ Promise<AppInfo>
+                (src/main/ipc.ts → @shared/ipc)
+```
+
+**Push** — main notifies, renderer subscribes (`webContents.send` ⇄ `on`):
+
+```
+main      emitToWindow(win, IpcChannel.MailNew, …)  →  webContents.send
+   │            (src/main/ipc.ts)
+   ▼
+preload   ipcRenderer.on(IpcChannel.MailNew, …)  ⟶  window.mailAPI.onMailNew(cb)
+                (src/preload/index.ts → @shared/ipc)
 ```
 
 `IpcChannel` (in `src/shared/ipc.ts`) is the single source of truth for channel
-names, so all three processes stay in sync.
+names; `IpcRequestMap` / `IpcEventMap` there type each channel's request/response
+and push payloads, so all three processes stay in sync.
 
 ## Data (local database)
 

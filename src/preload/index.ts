@@ -1,12 +1,22 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { IpcChannel } from '@shared/ipc'
+import { IpcChannel, type AppInfo, type MailNewEvent } from '@shared/ipc'
 
-// Custom APIs for renderer — a thin, typed bridge over the shared IPC contract.
-// This is the only sanctioned surface the renderer should touch; it stays a stub
-// here and grows in #10/#11 as real channels are added.
-const api = {
-  ping: (): void => ipcRenderer.send(IpcChannel.Ping)
+// The only sanctioned surface the renderer may touch — a thin, typed bridge over
+// the shared IPC contract. Request/response goes through `invoke`; push events are
+// exposed as subscriptions that hand back an unsubscribe fn, so the renderer never
+// leaks `ipcRenderer` listeners.
+const mailAPI = {
+  /** Request/response: fetch static app/runtime facts from main. */
+  getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IpcChannel.GetInfo),
+
+  /** Subscribe to new-mail push events. Returns an unsubscribe function. */
+  onMailNew: (listener: (event: MailNewEvent) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, payload: MailNewEvent): void => listener(payload)
+    ipcRenderer.on(IpcChannel.MailNew, handler)
+    return () => ipcRenderer.removeListener(IpcChannel.MailNew, handler)
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
@@ -15,7 +25,7 @@ const api = {
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
+    contextBridge.exposeInMainWorld('mailAPI', mailAPI)
   } catch (error) {
     console.error(error)
   }
@@ -23,5 +33,5 @@ if (process.contextIsolated) {
   // @ts-ignore (define in dts)
   window.electron = electronAPI
   // @ts-ignore (define in dts)
-  window.api = api
+  window.mailAPI = mailAPI
 }

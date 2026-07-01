@@ -1,7 +1,7 @@
 import { app, session, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { IpcChannel } from '@shared/ipc'
+import { registerIpcHandlers } from '@main/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -55,8 +55,8 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC wiring smoke — channel name comes from the shared contract (@shared/ipc).
-  ipcMain.on(IpcChannel.Ping, () => console.log('pong'))
+  // Register the typed request/response IPC handlers (@shared/ipc contract).
+  registerIpcHandlers(ipcMain)
 
   createWindow()
 

@@ -77,7 +77,7 @@ House rules (see `.prettierrc.yaml` / `.editorconfig`):
 Respect the process boundaries described in
 [`docs/architecture.md`](docs/architecture.md):
 
-- The renderer talks to the main process **only** through the `window.api`
+- The renderer talks to the main process **only** through the `window.mailAPI`
   preload bridge — never import Node/Electron in the renderer.
 - IPC channel names live in `src/shared/ipc.ts` (the single source of truth).
 - `src/shared` must stay isomorphic — no `electron`, Node, or DOM imports.
