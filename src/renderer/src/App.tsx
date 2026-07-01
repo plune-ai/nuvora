@@ -2,7 +2,9 @@ import Versions from './components/Versions'
 import electronLogo from './assets/electron.svg'
 
 function App(): React.JSX.Element {
-  const ipcHandle = (): void => window.api.ping()
+  const ipcHandle = (): void => {
+    window.mailAPI.getInfo().then((info) => console.log('app info', info))
+  }
 
   return (
     <>

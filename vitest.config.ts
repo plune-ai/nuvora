@@ -1,3 +1,4 @@
+import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 
 // `better-sqlite3` is a native addon rebuilt for Electron's ABI and cannot load
@@ -6,6 +7,11 @@ import { defineConfig } from 'vitest/config'
 // `--experimental-sqlite` flag, so pass it to the test worker processes. Harmless
 // on newer Node where the flag is a no-op.
 export default defineConfig({
+  // Mirror the electron-vite `@shared` alias so tests can import main modules that
+  // reference the cross-process IPC contract (`@shared/ipc`).
+  resolve: {
+    alias: { '@shared': resolve('src/shared') }
+  },
   test: {
     pool: 'forks',
     poolOptions: {

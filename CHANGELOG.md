@@ -18,6 +18,20 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Typed IPC framework over `contextBridge` (#19): the renderer now talks to main
+  only through a narrow, typed `window.mailAPI` bridge (`src/preload/index.ts`).
+  Request/response goes through `ipcMain.handle` / `ipcRenderer.invoke` — the seed
+  channel `app:getInfo` returns `{ appVersion, electronVersion, platform }` — while
+  push events flow the other way via `webContents.send`, exposed as
+  `onMailNew(listener)` subscriptions that return an unsubscribe function (no leaked
+  listeners). Handlers are registered by `registerIpcHandlers(ipcMain)` and pushes
+  sent by `emitToWindow(window, channel, payload)` in the new `src/main/ipc.ts`. The
+  cross-process contract in `src/shared/ipc.ts` now carries typed `IpcRequestMap` /
+  `IpcEventMap` payload maps (`AppInfo`, `MailNewEvent`) alongside the channel-name
+  constants. Unit-tested in `test/ipc.test.ts` (handler registration + return shape,
+  typed `webContents.send`). Follow-ups: a unified error envelope and a lint rule
+  enforcing typed channels (#88); the progress push channel and the final new-mail
+  payload shape (#89/#82).
 - Typed data-access layer over the mail store (#18): `createDao(db)`
   (`src/main/db/dao.ts`) returns a per-entity API — `accounts` / `folders` /
   `threads` / `messages` / `contacts` / `attachments` / `outbox` — each with
