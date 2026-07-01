@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Issue templates (YAML forms) under `.github/ISSUE_TEMPLATE/` — `feature`,
+  `bug`, `task`, `chore` — plus a `config.yml` that disables blank issues and
+  links Discussions. A committed label scheme (`.github/labels.yml`) codifies the
+  `type-*` / `phase-*` / `sprint-*` / `role-*` / `priority-*` convention with
+  colour coding and descriptions, applied/synced to the repo by
+  `.github/sync-labels.sh`. (#15)
 - GitHub Actions CI (`.github/workflows/ci.yml`): on every push to `main` and on
   pull requests, an OS matrix (`ubuntu-latest` + `windows-latest`) runs `npm ci`
   (which rebuilds the native `better-sqlite3` addon via `postinstall`) then

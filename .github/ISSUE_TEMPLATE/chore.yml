@@ -1,0 +1,26 @@
+name: 🧹 Chore
+description: 'Обслуговування: залежності, конфіги, CI, рефактор без зміни поведінки'
+labels: ['type-chore']
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Що зробити
+      description: Опис обслуговчої роботи.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Навіщо
+      description: Мотивація (борг, безпека, підтримка).
+    validations:
+      required: false
+  - type: textarea
+    id: checklist
+    attributes:
+      label: Чекліст
+      value: |
+        - [ ]
+    validations:
+      required: false

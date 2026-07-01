@@ -1,0 +1,109 @@
+# Label scheme for the Nuvora repo (source of truth).
+# Convention: type-* / phase-* / sprint-* / role-* / priority-*
+# Apply/sync with:  bash .github/sync-labels.sh   (requires gh + repo push access)
+
+# --- type-* : what kind of work ---
+- name: type-feature
+  color: '0e8a16'
+  description: Нова функціональність
+- name: type-bug
+  color: 'd73a4a'
+  description: Дефект
+- name: type-task
+  color: '1d76db'
+  description: Технічна задача
+- name: type-chore
+  color: '6a737d'
+  description: Обслуговування / рефактор без зміни поведінки
+- name: type-epic
+  color: '5319e7'
+  description: Епік (група спринтів)
+- name: type-subtask
+  color: 'c5a3ff'
+  description: Підзадача
+
+# --- phase-* : roadmap phase (blue gradient) ---
+- name: phase-0
+  color: 'dbe9ff'
+  description: 'Phase 0 — Основи / Project Setup'
+- name: phase-1
+  color: 'b3d1ff'
+  description: 'Phase 1 — Ядро Email MVP'
+- name: phase-2
+  color: '80b3ff'
+  description: 'Phase 2 — Продуктивність'
+- name: phase-3
+  color: '4d94ff'
+  description: 'Phase 3 — Інтеграції та календар'
+- name: phase-4
+  color: '1a75ff'
+  description: 'Phase 4 — Просунуте / AI'
+- name: phase-5
+  color: '0059b3'
+  description: 'Phase 5 — Поліш та реліз v1.0'
+
+# --- sprint-* : sprint bucket (teal family) ---
+- name: sprint-0.1
+  color: '006b75'
+  description: Sprint 0.1
+- name: sprint-1.1
+  color: '006b75'
+  description: Sprint 1.1
+- name: sprint-1.2
+  color: '006b75'
+  description: Sprint 1.2
+- name: sprint-1.3
+  color: '006b75'
+  description: Sprint 1.3
+- name: sprint-2.1
+  color: '006b75'
+  description: Sprint 2.1
+- name: sprint-2.2
+  color: '006b75'
+  description: Sprint 2.2
+- name: sprint-2.3
+  color: '006b75'
+  description: Sprint 2.3
+- name: sprint-3.1
+  color: '006b75'
+  description: Sprint 3.1
+- name: sprint-3.2
+  color: '006b75'
+  description: Sprint 3.2
+- name: sprint-4.1
+  color: '006b75'
+  description: Sprint 4.1
+- name: sprint-4.2
+  color: '006b75'
+  description: Sprint 4.2
+- name: sprint-5.1
+  color: '006b75'
+  description: Sprint 5.1
+- name: sprint-5.2
+  color: '006b75'
+  description: Sprint 5.2
+
+# --- role-* : owning discipline ---
+- name: role-backend
+  color: '0052cc'
+  description: Бекенд
+- name: role-frontend
+  color: 'fbca04'
+  description: Фронтенд
+- name: role-design-qa
+  color: 'd93f0b'
+  description: Design / QA
+
+# --- priority-* : urgency (green → red) ---
+- name: priority-low
+  color: 'c2e0c6'
+  description: Низький пріоритет
+- name: priority-medium
+  color: 'fef2c0'
+  description: Середній пріоритет
+- name: priority-high
+  color: 'e99695'
+  description: Високий пріоритет
+- name: priority-critical
+  color: 'b60205'
+  description: Критичний пріоритет

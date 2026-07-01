@@ -1,0 +1,38 @@
+name: 🐞 Bug
+description: Звіт про дефект
+labels: ['type-bug']
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: Симптом
+      description: Що відбувається не так? Що ти очікував натомість?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Кроки відтворення
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: Ймовірна причина
+      description: Якщо відома — файл/модуль/рядок (необовʼязково).
+    validations:
+      required: false
+  - type: textarea
+    id: env
+    attributes:
+      label: Оточення
+      description: ОС, версія застосунку, білд.
+      placeholder: |
+        - OS:
+        - App version:
+    validations:
+      required: false
