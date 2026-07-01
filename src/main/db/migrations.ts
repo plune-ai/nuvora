@@ -1,0 +1,74 @@
+import type { Database } from 'better-sqlite3'
+import schema001 from './migrations/001_init.sql?raw'
+
+/**
+ * Versioned schema migrations (#17).
+ *
+ * Each migration is a numbered SQL step. The runner applies every step newer
+ * than the database's recorded version, one transaction per step, and records
+ * it in `schema_migrations`. A failing step rolls back whole and aborts the run,
+ * so the database is never left half-migrated.
+ *
+ * The list is APPEND-ONLY: never edit or reorder a shipped migration — add a new
+ * entry with the next version. See docs/architecture.md → "Adding a migration".
+ */
+
+export interface Migration {
+  version: number
+  name: string
+  sql: string
+}
+
+export const MIGRATIONS: readonly Migration[] = [{ version: 1, name: 'init', sql: schema001 }]
+
+/** Runner-owned bookkeeping table; created before any migration runs. */
+const SCHEMA_MIGRATIONS_DDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+  version    INTEGER PRIMARY KEY,
+  name       TEXT    NOT NULL,
+  applied_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`
+
+/**
+ * Apply all pending migrations in version order and return the resulting schema
+ * version. Idempotent: already-applied versions are skipped, so it is safe to
+ * call on every startup.
+ */
+export function runMigrations(db: Database, migrations: readonly Migration[] = MIGRATIONS): number {
+  const ordered = [...migrations].sort((a, b) => a.version - b.version)
+  assertValidVersions(ordered)
+
+  db.exec(SCHEMA_MIGRATIONS_DDL)
+  const current = currentVersion(db)
+
+  for (const migration of ordered) {
+    if (migration.version <= current) continue
+    const apply = db.transaction(() => {
+      db.exec(migration.sql)
+      db.prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)').run(
+        migration.version,
+        migration.name
+      )
+    })
+    apply() // throws on failure → transaction rolls back, run aborts
+  }
+
+  return currentVersion(db)
+}
+
+function currentVersion(db: Database): number {
+  const row = db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as {
+    v: number | null
+  }
+  return row.v ?? 0
+}
+
+function assertValidVersions(ordered: readonly Migration[]): void {
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].version < 1) {
+      throw new Error(`migration versions must be >= 1; got ${ordered[i].version}`)
+    }
+    if (i > 0 && ordered[i].version === ordered[i - 1].version) {
+      throw new Error(`duplicate migration version ${ordered[i].version}`)
+    }
+  }
+}

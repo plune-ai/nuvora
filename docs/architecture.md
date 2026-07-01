@@ -69,17 +69,102 @@ The renderer never touches the database directly — it reads and writes through
 IPC, so all persistence stays behind the process boundary.
 
 - **Engine** (`src/main/db`, #11) — opens one connection under the OS `userData`
-  dir (`mailbird.db`) with WAL journaling (readers don't block the single writer),
-  and owns its lifecycle (`initDatabase` / `closeDatabase`). This layer is the
-  engine only — no schema, migrations, or queries.
-- **Schema + migrations** (#17 / #87) — versioned tables for
-  `accounts` / `folders` / `messages` / `threads` / `attachments`.
+  dir (`mailbird.db`) with WAL journaling (readers don't block the single writer)
+  and `foreign_keys = ON` (so `ON DELETE CASCADE` fires), and owns its lifecycle
+  (`initDatabase` / `closeDatabase`).
+- **Schema + migrations** (#17) — versioned tables applied on startup by the
+  migration runner (see below).
 - **DAO** (#18) — the typed data-access layer the rest of main calls; IPC handlers
   go through the DAO, never raw SQL.
 
 `better-sqlite3` is a native addon: it is rebuilt against Electron's ABI on
 install (`@electron/rebuild` in `postinstall`), kept out of the bundle
 (`externalizeDepsPlugin`), and must only ever be imported from the main process.
+
+### Schema (v1)
+
+```mermaid
+erDiagram
+  accounts     ||--o{ folders      : has
+  accounts     ||--o{ threads      : has
+  accounts     ||--o{ messages     : has
+  accounts     ||--o{ contacts     : has
+  accounts     ||--o{ outbox_queue : queues
+  folders      ||--o{ messages     : contains
+  threads      ||--o{ messages     : groups
+  messages     ||--o{ attachments  : has
+
+  accounts {
+    integer id PK
+    text    email UK
+    text    provider
+    text    auth_type
+  }
+  folders {
+    integer id PK
+    integer account_id FK
+    text    name
+    integer uid_validity
+  }
+  threads {
+    integer id PK
+    integer account_id FK
+    integer last_message_at
+  }
+  messages {
+    integer id PK
+    integer account_id FK
+    integer folder_id FK
+    integer thread_id FK
+    integer uid
+    text    message_id
+    integer date
+    integer seen
+  }
+  contacts {
+    integer id PK
+    integer account_id FK
+    text    email
+  }
+  attachments {
+    integer id PK
+    integer message_id FK
+    text    filename
+    text    storage_path
+  }
+  outbox_queue {
+    integer id PK
+    integer account_id FK
+    text    type
+    text    status
+  }
+```
+
+Deleting an account cascades to all of its folders, threads, messages, contacts
+and queued actions; deleting a message cascades to its attachments. The full
+column set and indexes live in `src/main/db/migrations/001_init.sql`.
+
+### Migrations
+
+Schema changes are versioned, forward-only SQL steps in `src/main/db/migrations.ts`.
+On startup `initDatabase()` calls `runMigrations()`, which:
+
+- creates the `schema_migrations` bookkeeping table if absent;
+- applies every migration whose version is newer than the recorded one, in
+  ascending order, **each in its own transaction** — a failing step rolls back
+  whole and aborts the run, so the database is never left half-migrated;
+- is idempotent, so it is safe to run on every launch.
+
+**Adding a migration:**
+
+1. Add a new `.sql` file under `src/main/db/migrations/` (e.g. `002_<slug>.sql`)
+   with the schema change. Never edit a shipped migration or `001_init.sql`.
+2. Import it (`?raw`) in `src/main/db/migrations.ts` and append an entry to the
+   `MIGRATIONS` array with the next version number and a short `name`.
+3. If it adds a table, extend `expectedTables` in `scripts/db-smoke.mjs`.
+
+The runner is unit-tested in `test/migrations.test.ts` (ordering, skip-applied,
+rollback); the real DDL is applied against the engine by `npm run smoke:db`.
 
 ## Sync (planned)
 

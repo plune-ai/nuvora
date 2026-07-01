@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
+import { runMigrations } from './migrations'
 
 /**
  * Thin SQLite engine bootstrap for the main process (#11).
@@ -36,12 +37,21 @@ export function openDatabase(filePath: string): Database.Database {
   // WAL: readers don't block the single writer — the right default for a
   // local-first desktop client; durable across crashes.
   db.pragma('journal_mode = WAL')
+  // Enforce foreign keys so ON DELETE CASCADE (#17 schema) actually fires —
+  // SQLite has them off by default and it is a per-connection setting.
+  db.pragma('foreign_keys = ON')
   return db
 }
 
-/** Open (once) the app's database under userData and return the shared handle. */
+/**
+ * Open (once) the app's database under userData, apply pending migrations, and
+ * return the shared handle.
+ */
 export function initDatabase(): Database.Database {
-  if (!connection) connection = openDatabase(getDatabasePath())
+  if (!connection) {
+    connection = openDatabase(getDatabasePath())
+    runMigrations(connection)
+  }
   return connection
 }
 
