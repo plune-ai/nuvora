@@ -18,6 +18,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Manual IMAP/SMTP account onboarding with autoconfig (#20, #90). A new onboarding
+  form (`src/renderer/src/onboarding/`) collects email, IMAP/SMTP host/port/TLS and
+  login/password, validates them (`src/shared/account-validation.ts`, re-checked on the
+  main side), and can live-probe the login before saving — `imapflow` for IMAP,
+  `nodemailer.verify()` for SMTP — reporting per-server results. Typing an email
+  auto-fills the servers from a bundled provider table (Gmail/Outlook/Yahoo/iCloud +
+  aliases) with a Thunderbird ISPDB network fallback, and flags providers that require
+  OAuth (the flow itself is Sprint 1.2). The account row is persisted through the DAO;
+  the password goes through a `safeStorage` stub (in-memory until SecretStore, #24/#72).
+  Adds IPC channels `account:autoconfig`, `account:testConnection`, `account:add` and
+  the `src/main/accounts/` module.
+
 - Typed IPC framework over `contextBridge` (#19): the renderer now talks to main
   only through a narrow, typed `window.mailAPI` bridge (`src/preload/index.ts`).
   Request/response goes through `ipcMain.handle` / `ipcRenderer.invoke` — the seed

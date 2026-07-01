@@ -2,10 +2,12 @@ import { app, session, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from '@main/ipc'
+import { registerAccountHandlers } from '@main/accounts/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
 import { initDatabase, closeDatabase } from '@main/db'
+import { createDao } from '@main/db/dao'
 import icon from '../../resources/icon.png?asset'
 
 function createWindow(): void {
@@ -46,7 +48,7 @@ app.whenReady().then(() => {
   installContentSecurityPolicy(session.defaultSession, is.dev)
 
   // Open the local SQLite engine in the main process (#11). Schema/DAO are #17/#18.
-  initDatabase()
+  const dao = createDao(initDatabase())
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -57,6 +59,8 @@ app.whenReady().then(() => {
 
   // Register the typed request/response IPC handlers (@shared/ipc contract).
   registerIpcHandlers(ipcMain)
+  // Onboarding: autoconfig, connection probe, add-account (#20/#90).
+  registerAccountHandlers(ipcMain, { dao })
 
   createWindow()
 

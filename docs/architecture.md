@@ -201,6 +201,30 @@ On startup `initDatabase()` calls `runMigrations()`, which:
 The runner is unit-tested in `test/migrations.test.ts` (ordering, skip-applied,
 rollback); the real DDL is applied against the engine by `npm run smoke:db`.
 
+## Onboarding (accounts)
+
+Adding a manual IMAP/SMTP account (#20, #90) is the first thing that fills the
+database. It lives in `src/main/accounts` (main) and `src/renderer/src/onboarding`
+(the React form), talking over three request/response channels in the shared
+contract:
+
+- `account:autoconfig` — given an email, `autoconfig.ts` guesses server settings:
+  a bundled provider table (Gmail/Outlook/Yahoo/iCloud + aliases) first, then a
+  network fallback to Thunderbird's public ISPDB. It also flags providers that
+  mandate OAuth (the OAuth flow itself is Sprint 1.2). Any miss drops the form to
+  manual entry — autoconfig is a convenience, never required.
+- `account:testConnection` — `probe.ts` attempts a real login with the entered
+  credentials (`imapflow` for IMAP, `nodemailer.verify()` for SMTP). Expected
+  failures (bad password, wrong host) come back as **data** (`{ ok: false, code,
+message }`), not thrown errors, so the form can show them per server.
+- `account:add` — re-validates the input on the trusted side
+  (`@shared/account-validation`, shared with the renderer), rejects duplicates,
+  then writes the row through `dao.accounts.create`.
+
+The password never lands in the `accounts` row: it goes through a `safeStorage`
+stub (`secrets.ts`) that proves the OS-keychain encryption path but only holds the
+secret in memory. Durable secret storage is SecretStore (#24/#72).
+
 ## Sync (planned)
 
 Email sync is a Phase 1 concern (epic #2) and does not exist yet; this is the
