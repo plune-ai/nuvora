@@ -3,33 +3,47 @@ import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
   IpcChannel,
-  type AddAccountResult,
+  parseIpcError,
   type AppInfo,
-  type AutoconfigResult,
-  type ConnectionTestResult,
-  type MailNewEvent,
-  type ManualAccountInput
+  type IpcRequestMap,
+  type MailNewEvent
 } from '@shared/ipc'
 
+/**
+ * Typed `invoke`: sends a request on `channel` and awaits its response, both typed
+ * from {@link IpcRequestMap} (so a channel/payload mismatch is a compile error). A
+ * rejected call — a handler that threw — is decoded back into the uniform
+ * {@link IpcError} envelope and re-thrown, so callers always catch that one shape.
+ */
+async function invokeIpc<C extends keyof IpcRequestMap>(
+  channel: C,
+  request: IpcRequestMap[C]['request']
+): Promise<IpcRequestMap[C]['response']> {
+  try {
+    return (await ipcRenderer.invoke(channel, request)) as IpcRequestMap[C]['response']
+  } catch (reason) {
+    throw parseIpcError(reason)
+  }
+}
+
 // The only sanctioned surface the renderer may touch — a thin, typed bridge over
-// the shared IPC contract. Request/response goes through `invoke`; push events are
+// the shared IPC contract. Request/response goes through `invokeIpc`; push events are
 // exposed as subscriptions that hand back an unsubscribe fn, so the renderer never
 // leaks `ipcRenderer` listeners.
 const mailAPI = {
   /** Request/response: fetch static app/runtime facts from main. */
-  getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IpcChannel.GetInfo),
+  getInfo: (): Promise<AppInfo> => invokeIpc(IpcChannel.GetInfo, undefined),
 
   /** Guess IMAP/SMTP settings for an email domain (#90). */
-  autoconfigAccount: (email: string): Promise<AutoconfigResult> =>
-    ipcRenderer.invoke(IpcChannel.AccountAutoconfig, { email }),
+  autoconfigAccount: (email: string) => invokeIpc(IpcChannel.AccountAutoconfig, { email }),
 
   /** Probe IMAP + SMTP login with the entered credentials (#20). */
-  testConnection: (input: ManualAccountInput): Promise<ConnectionTestResult> =>
-    ipcRenderer.invoke(IpcChannel.AccountTestConnection, input),
+  testConnection: (input: IpcRequestMap['account:testConnection']['request']) =>
+    invokeIpc(IpcChannel.AccountTestConnection, input),
 
   /** Persist a validated manual account (#20). */
-  addAccount: (input: ManualAccountInput): Promise<AddAccountResult> =>
-    ipcRenderer.invoke(IpcChannel.AccountAdd, input),
+  addAccount: (input: IpcRequestMap['account:add']['request']) =>
+    invokeIpc(IpcChannel.AccountAdd, input),
 
   /** Subscribe to new-mail push events. Returns an unsubscribe function. */
   onMailNew: (listener: (event: MailNewEvent) => void): (() => void) => {

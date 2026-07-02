@@ -7,10 +7,11 @@ import { defineConfig } from 'vitest/config'
 // `--experimental-sqlite` flag, so pass it to the test worker processes. Harmless
 // on newer Node where the flag is a no-op.
 export default defineConfig({
-  // Mirror the electron-vite `@shared` alias so tests can import main modules that
-  // reference the cross-process IPC contract (`@shared/ipc`).
+  // Mirror the electron-vite `@shared`/`@main` aliases so tests can import main
+  // modules that reference the cross-process IPC contract (`@shared/ipc`) and the
+  // main-side IPC helpers (`@main/ipc`, used by the account handlers).
   resolve: {
-    alias: { '@shared': resolve('src/shared') }
+    alias: { '@shared': resolve('src/shared'), '@main': resolve('src/main') }
   },
   test: {
     pool: 'forks',
