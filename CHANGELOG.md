@@ -38,6 +38,27 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Microsoft/Outlook OAuth2 sign-in for account onboarding (#22). Reuses the #21
+  native-app flow (RFC 8252: Authorization Code + **PKCE** S256, the system browser,
+  a throwaway `127.0.0.1` loopback catcher and `state` CSRF check) but delegates the
+  token plumbing to `@azure/msal-node`: msal builds the consent URL and redeems the
+  code, and — unlike Google — keeps the refresh token in its own **serialized token
+  cache** rather than returning it. So the durable blob stored for an Outlook account
+  is `getTokenCache().serialize()`, and refresh is `acquireTokenSilent` against a
+  rehydrated cache (`refreshMicrosoftTokens`), not a manual token POST. The
+  `account:startOAuth` request now carries `provider: 'google' | 'microsoft'`; the
+  handler maps a Microsoft sign-in to an `outlook` / `oauth2` account on Office 365's
+  hosts (matching autoconfig), and the onboarding form shows a "Continue with
+  Microsoft" button when autoconfig flags an Outlook domain (incl. hotmail/live/msn).
+  The msal client is injected behind a narrow structural interface, so
+  `test/oauth-microsoft.test.ts` exercises the whole flow — happy path, refresh and
+  every coded error — with no real Microsoft, browser, Electron or msal. The client ID
+  is supplied via `MICROSOFT_OAUTH_CLIENT_ID` (a public native client, PKCE only — no
+  secret); until it is set the flow returns `OAUTH_NOT_CONFIGURED`. Follow-ups: using
+  the tokens for IMAP/SMTP via XOAUTH2 and a unified `AuthProvider` (#25), durable
+  cache storage (#24/#72), and the Entra app registration + packaged-build config
+  (maintainer step, tracked with #131).
+
 - Google OAuth2 sign-in for account onboarding (#21). A new `account:startOAuth`
   IPC channel runs the native-app OAuth flow (RFC 8252) in the main process:
   Authorization Code + **PKCE** (S256), the user's **system browser** via
