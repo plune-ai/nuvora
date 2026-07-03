@@ -50,6 +50,10 @@ All notable changes to this project are documented here. The format is based on
   handler maps a Microsoft sign-in to an `outlook` / `oauth2` account on Office 365's
   hosts (matching autoconfig), and the onboarding form shows a "Continue with
   Microsoft" button when autoconfig flags an Outlook domain (incl. hotmail/live/msn).
+  The loopback redirect uses the host `localhost` (not `127.0.0.1`) because Entra only
+  ignores the ephemeral port for a `localhost` redirect URI — so register
+  `http://localhost`; the listener still binds 127.0.0.1 (`runLoopbackAuth` gained a
+  `redirectHost` param, since Google mandates the opposite).
   The msal client is injected behind a narrow structural interface, so
   `test/oauth-microsoft.test.ts` exercises the whole flow — happy path, refresh and
   every coded error — with no real Microsoft, browser, Electron or msal. The client ID
