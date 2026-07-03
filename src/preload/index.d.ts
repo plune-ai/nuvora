@@ -4,6 +4,7 @@ import type {
   AppInfo,
   AutoconfigResult,
   ConnectionTestResult,
+  IpcEventMap,
   MailNewEvent,
   ManualAccountInput
 } from '@shared/ipc'
@@ -18,7 +19,12 @@ export interface MailbirdApi {
   testConnection: (input: ManualAccountInput) => Promise<ConnectionTestResult>
   /** Persist a validated manual account (#20). */
   addAccount: (input: ManualAccountInput) => Promise<AddAccountResult>
-  /** Subscribe to new-mail push events; returns an unsubscribe function. */
+  /** Subscribe to a typed push channel (#89); returns an unsubscribe function. */
+  on: <C extends keyof IpcEventMap>(
+    channel: C,
+    listener: (payload: IpcEventMap[C]) => void
+  ) => () => void
+  /** Subscribe to new-mail push events; returns an unsubscribe function (alias of `on`). */
   onMailNew: (listener: (event: MailNewEvent) => void) => () => void
 }
 

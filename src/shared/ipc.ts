@@ -21,7 +21,13 @@ export const IpcChannel = {
   /** Request/response: persist a validated manual account (#20). */
   AccountAdd: 'account:add',
   /** Push (main → renderer): new message(s) arrived for an account. */
-  MailNew: 'mail:new'
+  MailNew: 'mail:new',
+  /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
+  MailFlags: 'mail:flags',
+  /** Push (main → renderer): sync progress for an account/folder (#89). */
+  SyncProgress: 'sync:progress',
+  /** Push (main → renderer): an account's connection state changed (#89). */
+  SyncConnection: 'sync:connection'
 } as const
 
 /** Union of all known IPC channel names. */
@@ -46,6 +52,50 @@ export interface MailNewEvent {
   accountId: string
   /** How many new messages the sync just surfaced. */
   count: number
+}
+
+/**
+ * Payload for {@link IpcChannel.MailFlags}: a message's flags changed (read, starred…).
+ *
+ * ponytail: provisional shape — enough to wire the push pipe. The real flag model is
+ * owned by the sync/action issues (#83 CONDSTORE, #32 read/delete/move); widen there.
+ */
+export interface MailFlagsEvent {
+  accountId: string
+  /** Server UID (or local id) of the affected message. */
+  messageId: string
+  /** Flag deltas as a plain map, e.g. `{ seen: true, flagged: false }`. */
+  flags: Record<string, boolean>
+}
+
+/**
+ * Payload for {@link IpcChannel.SyncProgress}: sync advanced for an account/folder.
+ * High-frequency — renderers should throttle it (see `useIpcEvent`).
+ *
+ * ponytail: provisional shape — the real phases/counters are owned by the initial-sync
+ * issues (#77–#82); widen there rather than guessing the full progress model now.
+ */
+export interface SyncProgressEvent {
+  accountId: string
+  /** Folder being synced, when the phase is folder-scoped. */
+  folder?: string
+  /** Coarse phase label, e.g. `'connecting' | 'headers' | 'bodies' | 'idle'`. */
+  phase: string
+  /** Items processed so far and the total, when known (drives a progress bar). */
+  done: number
+  total: number
+}
+
+/**
+ * Payload for {@link IpcChannel.SyncConnection}: an account's connection changed.
+ *
+ * ponytail: provisional shape — reconnect/backoff detail is owned by #86; widen there.
+ */
+export interface ConnectionStateEvent {
+  accountId: string
+  state: 'connecting' | 'online' | 'offline' | 'error'
+  /** Optional human detail (e.g. an error reason) for a status line. */
+  detail?: string
 }
 
 /** An IMAP or SMTP endpoint the user entered (or autoconfig resolved). */
@@ -122,6 +172,9 @@ export interface IpcRequestMap {
  */
 export interface IpcEventMap {
   'mail:new': MailNewEvent
+  'mail:flags': MailFlagsEvent
+  'sync:progress': SyncProgressEvent
+  'sync:connection': ConnectionStateEvent
 }
 
 /**
@@ -216,3 +269,18 @@ export function parseIpcError(reason: unknown): IpcError {
   }
   return { code: IpcErrorCode.Internal, message }
 }
+
+/**
+ * Runtime list of push (event) channels — the allow-list the preload bridge checks
+ * before wiring a renderer subscription, so the renderer can only ever listen on a
+ * known event channel (never a request/response or arbitrary channel).
+ *
+ * The `satisfies` clause makes this a compile error if it ever lists a channel that
+ * is not a key of {@link IpcEventMap} (a typo, or a request/response channel).
+ */
+export const IpcEventChannels = [
+  IpcChannel.MailNew,
+  IpcChannel.MailFlags,
+  IpcChannel.SyncProgress,
+  IpcChannel.SyncConnection
+] as const satisfies readonly (keyof IpcEventMap)[]

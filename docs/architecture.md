@@ -23,8 +23,9 @@ boundaries each process owns so later work (#10 sandbox hardening, #11 IPC surfa
   (the preload bridge). Aliases enforce this at build time: the renderer build can
   resolve `@renderer` and `@shared`, but **not** `@main` / `@preload`.
 - **Preload stays thin.** It only wires renderer-facing calls to IPC; no business
-  logic. It exposes `getInfo` (request/response) and `onMailNew` (push subscription)
-  today, and grows as feature channels land.
+  logic. Request/response goes through `invoke`; push events are exposed as a generic
+  `on(channel, listener)` subscription — restricted to the `IpcEventChannels` allow-list,
+  with `onMailNew` kept as an alias — and it grows as feature channels land.
 - **`src/shared` is isomorphic.** It is compiled into every target, so it must not
   import `electron`, Node or DOM globals — only plain types and constants.
 
@@ -67,9 +68,15 @@ main      ipcMain.handle(IpcChannel.GetInfo, …) ⟶ Promise<AppInfo>
 main      emitToWindow(win, IpcChannel.MailNew, …)  →  webContents.send
    │            (src/main/ipc.ts)
    ▼
-preload   ipcRenderer.on(IpcChannel.MailNew, …)  ⟶  window.mailAPI.onMailNew(cb)
+preload   ipcRenderer.on(channel, …)  ⟶  window.mailAPI.on(channel, cb)
                 (src/preload/index.ts → @shared/ipc)
 ```
+
+Push channels today: `mail:new`, `mail:flags`, `sync:progress`, `sync:connection`
+(#89). The renderer subscribes with the `useIpcEvent(channel, handler, { throttleMs })`
+hook (`src/renderer/src/hooks/`), which unsubscribes on unmount and can throttle
+high-frequency channels (leading+trailing, latest wins) so bursts don't overwhelm
+re-renders. `onMailNew` remains a thin alias of `on(IpcChannel.MailNew, …)`.
 
 `IpcChannel` (in `src/shared/ipc.ts`) is the single source of truth for channel
 names; `IpcRequestMap` / `IpcEventMap` there type each channel's request/response
