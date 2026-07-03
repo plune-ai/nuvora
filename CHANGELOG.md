@@ -30,6 +30,22 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Typed push-event channels main → renderer (#89). Extends the `window.mailAPI` bridge
+  with a single generic `on(channel, listener)` subscription — plus the existing
+  `onMailNew` kept as an alias — that returns an unsubscribe function; the preload only
+  wires channels on the `IpcEventChannels` allow-list, so the renderer can never listen
+  on a request/response or arbitrary channel. Adds three typed push channels to
+  `src/shared/ipc.ts` alongside the existing `mail:new` — `mail:flags` (`MailFlagsEvent`),
+  `sync:progress` (`SyncProgressEvent`) and `sync:connection` (`ConnectionStateEvent`).
+  Renderer side: a `useIpcEvent(channel, handler, { throttleMs })` React hook
+  (`src/renderer/src/hooks/`) that subscribes for a component's lifetime and tears the
+  listener down on unmount, backed by a leading+trailing `throttle` (latest-wins) so a
+  burst of high-frequency events (e.g. sync progress) can't overwhelm React re-renders.
+  The push payload shapes are provisional plumbing — their final models are owned by the
+  sync/action issues (#77–#82, #83, #86, #32). Unit-tested in `test/throttle.test.ts` and
+  `test/ipc-events.test.ts`; the optional MessagePort transport for very high-frequency
+  streams is deferred.
+
 - Typed IPC contract and unified error format (#88). Request/response now flows
   through typed wrappers — `handleIpc(ipcMain, channel, handler)` on main and
   `invokeIpc` in the preload bridge — that take their request/response types from the

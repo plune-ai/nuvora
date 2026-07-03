@@ -3,8 +3,10 @@ import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
   IpcChannel,
+  IpcEventChannels,
   parseIpcError,
   type AppInfo,
+  type IpcEventMap,
   type IpcRequestMap,
   type MailNewEvent
 } from '@shared/ipc'
@@ -26,6 +28,27 @@ async function invokeIpc<C extends keyof IpcRequestMap>(
   }
 }
 
+// Push channels the renderer is allowed to subscribe to. A single generic `on` is
+// convenient, but the preload is a trust boundary — so we refuse any channel that
+// isn't a known event channel (never a request/response or arbitrary IPC channel).
+const eventChannels = new Set<string>(IpcEventChannels)
+
+/** Subscribe to a typed push channel; returns an unsubscribe fn (no leaked listeners). */
+function subscribe<C extends keyof IpcEventMap>(
+  channel: C,
+  listener: (payload: IpcEventMap[C]) => void
+): () => void {
+  if (!eventChannels.has(channel)) {
+    // Typed callers can't reach here — a bad channel means a forgotten `IpcEventChannels`
+    // entry or a non-TS caller. Refuse to wire it, but make the silent no-op visible.
+    console.warn(`[ipc] refusing subscription to non-event channel: ${channel}`)
+    return () => {}
+  }
+  const handler = (_event: IpcRendererEvent, payload: IpcEventMap[C]): void => listener(payload)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
 // The only sanctioned surface the renderer may touch — a thin, typed bridge over
 // the shared IPC contract. Request/response goes through `invokeIpc`; push events are
 // exposed as subscriptions that hand back an unsubscribe fn, so the renderer never
@@ -45,12 +68,12 @@ const mailAPI = {
   addAccount: (input: IpcRequestMap['account:add']['request']) =>
     invokeIpc(IpcChannel.AccountAdd, input),
 
-  /** Subscribe to new-mail push events. Returns an unsubscribe function. */
-  onMailNew: (listener: (event: MailNewEvent) => void): (() => void) => {
-    const handler = (_event: IpcRendererEvent, payload: MailNewEvent): void => listener(payload)
-    ipcRenderer.on(IpcChannel.MailNew, handler)
-    return () => ipcRenderer.removeListener(IpcChannel.MailNew, handler)
-  }
+  /** Subscribe to any typed push channel; returns an unsubscribe function. */
+  on: subscribe,
+
+  /** Subscribe to new-mail push events; returns an unsubscribe function (alias of `on`). */
+  onMailNew: (listener: (event: MailNewEvent) => void): (() => void) =>
+    subscribe(IpcChannel.MailNew, listener)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
