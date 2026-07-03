@@ -16,6 +16,18 @@ All notable changes to this project are documented here. The format is based on
   `electron-vite` to support Vite 8) and `eslint` 10 (awaiting
   `eslint-plugin-react` support).
 
+### Fixed
+
+- Sandboxed preload failed to load, leaving `window.mailAPI` undefined in the renderer
+  (#127). `secureWebPreferences` runs the preload with `sandbox: true` (#10), where it may
+  only `require('electron')` at runtime, but the preload build externalized
+  `@electron-toolkit/preload` — so `out/preload/index.js` did a bare
+  `require("@electron-toolkit/preload")` the sandbox couldn't resolve, and the whole
+  bridge (onboarding IPC and push events) silently broke in dev and packaged builds. Fixed
+  by bundling the toolkit into the preload
+  (`externalizeDepsPlugin({ exclude: ['@electron-toolkit/preload'] })`); `pack-smoke` now
+  asserts the built preload requires nothing but `electron`.
+
 ### Added
 
 - Manual IMAP/SMTP account onboarding with autoconfig (#20, #90). A new onboarding

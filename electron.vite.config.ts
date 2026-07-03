@@ -17,6 +17,11 @@ export default defineConfig({
     }
   },
   preload: {
+    // Sandbox (#10) forbids a preload from `require()`-ing third-party modules at
+    // runtime, so bundle `@electron-toolkit/preload` into the preload output instead
+    // of externalizing it — otherwise the sandboxed preload fails to load and the
+    // `window.mailAPI` bridge never appears in the renderer (#127).
+    plugins: [externalizeDepsPlugin({ exclude: ['@electron-toolkit/preload'] })],
     resolve: {
       alias: { ...shared, '@preload': resolve('src/preload') }
     }
