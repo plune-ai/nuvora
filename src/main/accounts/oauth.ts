@@ -110,6 +110,39 @@ export function buildGoogleAuthUrl(params: {
   return url.toString()
 }
 
+/**
+ * POST a form body to Google's token endpoint and parse the token JSON. Shared by the
+ * initial code exchange and the refresh call — they differ only in the body and in the
+ * code reported on a non-2xx (`failCode`). A network failure / the 15s abort is always
+ * `NETWORK`, so a hung endpoint can't wedge sign-in or a refresh: the handler returns a
+ * data result (not a stuck "Signing in…") like every other OAuth stop.
+ */
+async function requestGoogleToken(
+  body: URLSearchParams,
+  fetchFn: typeof fetch,
+  failCode: string
+): Promise<OAuthTokens> {
+  let res: Response
+  try {
+    res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS)
+    })
+  } catch (err) {
+    throw new OAuthError('NETWORK', `Could not reach Google's token endpoint: ${String(err)}`)
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new OAuthError(
+      failCode,
+      `Google token endpoint returned ${res.status}: ${detail.slice(0, 200)}`
+    )
+  }
+  return (await res.json()) as OAuthTokens
+}
+
 /** Exchange an authorization code for tokens at Google's token endpoint. */
 export async function exchangeCodeForTokens(
   params: {
@@ -129,28 +162,26 @@ export async function exchangeCodeForTokens(
     grant_type: 'authorization_code'
   })
   if (params.clientSecret) body.set('client_secret', params.clientSecret)
+  return requestGoogleToken(body, fetchFn, 'TOKEN_EXCHANGE_FAILED')
+}
 
-  let res: Response
-  try {
-    res = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS)
-    })
-  } catch (err) {
-    // Network failure or the 15s abort — surface as a coded error so the handler
-    // returns a data result (not a stuck "Signing in…") like every other OAuth stop.
-    throw new OAuthError('NETWORK', `Could not reach Google's token endpoint: ${String(err)}`)
-  }
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new OAuthError(
-      'TOKEN_EXCHANGE_FAILED',
-      `Google token endpoint returned ${res.status}: ${detail.slice(0, 200)}`
-    )
-  }
-  return (await res.json()) as OAuthTokens
+/**
+ * Mint a fresh access token from a stored refresh token (#25). Google usually OMITS a
+ * new `refresh_token` here (it keeps the existing one), so the response's `refresh_token`
+ * may be undefined — the caller (`AuthProvider`) preserves the old one. Non-2xx →
+ * `TOKEN_REFRESH_FAILED`; network/abort → `NETWORK`, mirroring the exchange.
+ */
+export async function refreshGoogleTokens(
+  params: { refreshToken: string; clientId: string; clientSecret?: string },
+  fetchFn: typeof fetch = globalThis.fetch
+): Promise<OAuthTokens> {
+  const body = new URLSearchParams({
+    client_id: params.clientId,
+    refresh_token: params.refreshToken,
+    grant_type: 'refresh_token'
+  })
+  if (params.clientSecret) body.set('client_secret', params.clientSecret)
+  return requestGoogleToken(body, fetchFn, 'TOKEN_REFRESH_FAILED')
 }
 
 /**
