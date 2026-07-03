@@ -126,6 +126,20 @@
   opacity: 0.6;
   cursor: default;
 }
+.oauth-microsoft {
+  align-self: flex-start;
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid #0067b8;
+  background: #0067b8;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+.oauth-microsoft:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 
 .onboarding-done {
   max-width: 560px;

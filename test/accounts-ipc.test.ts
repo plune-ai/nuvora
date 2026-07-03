@@ -18,6 +18,7 @@ import {
   type ManualAccountInput
 } from '../src/shared/ipc'
 import { OAuthError, type GoogleOAuthOutcome } from '../src/main/accounts/oauth'
+import type { MicrosoftOAuthOutcome } from '../src/main/accounts/oauth-microsoft'
 import type { Dao } from '../src/main/db/dao'
 import type { Account, NewAccount } from '../src/main/db/models'
 
@@ -182,5 +183,52 @@ describe('registerAccountHandlers — account:startOAuth', () => {
       code: 'OAUTH_NOT_CONFIGURED',
       message: 'set GOOGLE_OAUTH_CLIENT_ID'
     })
+  })
+})
+
+describe('registerAccountHandlers — account:startOAuth (microsoft)', () => {
+  const msOutcome: MicrosoftOAuthOutcome = {
+    email: 'User@Outlook.com',
+    tokens: { accessToken: 'ms-at', expiresOn: '2030-01-01T00:00:00.000Z', cache: 'ms-cache-blob' }
+  }
+  const googleOutcome: GoogleOAuthOutcome = {
+    email: 'x@gmail.com',
+    tokens: { access_token: 'at', expires_in: 3600, token_type: 'Bearer' }
+  }
+
+  it('dispatches provider:microsoft to an outlook/oauth2 account with the msal cache', async () => {
+    const dao = createFakeDao()
+    const storeSecret = vi.fn()
+    const ipcMain = createFakeIpcMain()
+    registerAccountHandlers(ipcMain as never, {
+      dao,
+      storeSecret,
+      runMicrosoftOAuth: vi.fn(async () => msOutcome)
+    })
+    const res = await ipcMain.handlers[IpcChannel.AccountStartOauth]({}, { provider: 'microsoft' })
+    expect(res).toEqual({ ok: true, accountId: 1, email: 'user@outlook.com' })
+    const acct = dao.accounts.getByEmail('user@outlook.com')
+    expect(acct?.provider).toBe('outlook')
+    expect(acct?.auth_type).toBe('oauth2')
+    expect(acct?.imap_host).toBe('outlook.office365.com')
+    expect(acct?.smtp_host).toBe('smtp.office365.com')
+    expect(acct?.smtp_port).toBe(587)
+    // The stored secret is the whole bundle — including msal's serialized cache.
+    expect(storeSecret).toHaveBeenCalledWith(1, JSON.stringify(msOutcome.tokens))
+  })
+
+  it('routes microsoft without invoking the google flow', async () => {
+    const ipcMain = createFakeIpcMain()
+    const runGoogleOAuth = vi.fn(async () => googleOutcome)
+    const runMicrosoftOAuth = vi.fn(async () => msOutcome)
+    registerAccountHandlers(ipcMain as never, {
+      dao: createFakeDao(),
+      storeSecret: vi.fn(),
+      runGoogleOAuth,
+      runMicrosoftOAuth
+    })
+    await ipcMain.handlers[IpcChannel.AccountStartOauth]({}, { provider: 'microsoft' })
+    expect(runMicrosoftOAuth).toHaveBeenCalledOnce()
+    expect(runGoogleOAuth).not.toHaveBeenCalled()
   })
 })

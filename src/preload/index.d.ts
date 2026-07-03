@@ -22,6 +22,8 @@ export interface MailbirdApi {
   addAccount: (input: ManualAccountInput) => Promise<AddAccountResult>
   /** Run the Google OAuth2 sign-in flow (system browser) and add the account (#21). */
   startGoogleOAuth: () => Promise<OAuthAccountResult>
+  /** Run the Microsoft OAuth2 sign-in flow (system browser) and add the account (#22). */
+  startMicrosoftOAuth: () => Promise<OAuthAccountResult>
   /** Subscribe to a typed push channel (#89); returns an unsubscribe function. */
   on: <C extends keyof IpcEventMap>(
     channel: C,

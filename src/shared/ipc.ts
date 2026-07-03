@@ -139,9 +139,9 @@ export type AddAccountResult =
 
 /**
  * Result of {@link IpcChannel.AccountStartOauth}. The email is discovered from the
- * provider (Google's OpenID `id_token`), so it rides back for the "added <email>"
- * screen. A cancelled flow or an unconfigured client is a data outcome (`ok: false`
- * with a code), not a thrown IPC error.
+ * provider (Google's OpenID `id_token`; Microsoft's msal account), so it rides back
+ * for the "added <email>" screen. A cancelled flow or an unconfigured client is a
+ * data outcome (`ok: false` with a code), not a thrown IPC error.
  */
 export type OAuthAccountResult =
   { ok: true; accountId: number; email: string } | { ok: false; code: string; message: string }
@@ -174,7 +174,10 @@ export interface IpcRequestMap {
   'account:autoconfig': { request: { email: string }; response: AutoconfigResult }
   'account:testConnection': { request: ManualAccountInput; response: ConnectionTestResult }
   'account:add': { request: ManualAccountInput; response: AddAccountResult }
-  'account:startOAuth': { request: { provider: 'google' }; response: OAuthAccountResult }
+  'account:startOAuth': {
+    request: { provider: 'google' | 'microsoft' }
+    response: OAuthAccountResult
+  }
 }
 
 /**
