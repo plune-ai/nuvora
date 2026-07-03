@@ -220,6 +220,17 @@ On startup `initDatabase()` calls `runMigrations()`, which:
 The runner is unit-tested in `test/migrations.test.ts` (ordering, skip-applied,
 rollback); the real DDL is applied against the engine by `npm run smoke:db`.
 
+### Secret storage (#24)
+
+Account credentials (IMAP/SMTP passwords, OAuth token bundles) are encrypted with
+Electron `safeStorage` (DPAPI on Windows, Keychain on macOS) and stored as a BLOB in
+`account_secrets`, one row per account (`account_id` PK, `ON DELETE CASCADE`) — so a
+deleted account's secret is removed automatically. The decryption key lives in the OS
+keychain, never in the DB file. Layering: `dao.secrets` (SQL) → `SecretStore`
+(crypto, `accounts/secrets.ts`) → the `account:add` / `account:startOAuth` handlers.
+When `safeStorage` is unavailable (headless Linux / CI) secrets are held in a
+session-only in-memory tier — never written to disk in plaintext. `keytar` is not used.
+
 ## Onboarding (accounts)
 
 Adding an account is the first thing that fills the database. It lives in
@@ -245,9 +256,9 @@ message }`), not thrown errors, so the form can show them per server.
   or an unconfigured client is a **data** result (`{ ok: false, code }`), like
   `account:add`'s duplicate — not a thrown error.
 
-The password never lands in the `accounts` row: it goes through a `safeStorage`
-stub (`secrets.ts`) that proves the OS-keychain encryption path but only holds the
-secret in memory. Durable secret storage is SecretStore (#24/#72).
+The password never lands in the `accounts` row: `SecretStore` (`secrets.ts`) encrypts
+it with `safeStorage` and persists only the ciphertext in `account_secrets` (see
+**Secret storage** above) — never plaintext, and removed when the account is deleted.
 
 ### Google OAuth (#21)
 
@@ -264,8 +275,8 @@ secret in memory. Durable secret storage is SecretStore (#24/#72).
 5. Exchange the code (plus the PKCE `verifier`) for tokens at Google's token
    endpoint. The account email is read from the OpenID `id_token` — no extra call.
 
-Tokens ride through the same `safeStorage` stub as passwords (durable storage is
-SecretStore #24/#72). Every side effect — `fetch`, the browser opener, the env — is
+Tokens are persisted through the same `SecretStore` as passwords — encrypted at rest in
+`account_secrets`. Every side effect — `fetch`, the browser opener, the env — is
 injectable, so `test/oauth.test.ts` runs the whole flow with no real Google.
 
 **Configuration.** The Google client ID is not shipped in the repo; supply it via
