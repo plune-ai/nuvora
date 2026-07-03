@@ -4,8 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // `shell` (browser opener); stub both so the wiring runs without a real Electron app.
 vi.mock('electron', () => ({
   safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: (s: string) => Buffer.from(s)
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(s),
+    decryptString: (b: Buffer) => Buffer.from(b).toString('utf8')
   },
   shell: { openExternal: vi.fn() }
 }))
@@ -38,6 +39,7 @@ function createFakeIpcMain(): {
 /** In-memory accounts repo — just enough of `Dao` for the onboarding handlers. */
 function createFakeDao(): Dao {
   const rows: Account[] = []
+  const secretRows = new Map<number, Uint8Array>()
   let nextId = 1
   return {
     accounts: {
@@ -51,6 +53,13 @@ function createFakeDao(): Dao {
       list: (): Account[] => rows,
       update: (): boolean => true,
       remove: (): boolean => true
+    },
+    secrets: {
+      put: (id: number, ciphertext: Uint8Array): void => {
+        secretRows.set(id, ciphertext)
+      },
+      get: (id: number): Uint8Array | undefined => secretRows.get(id),
+      remove: (id: number): boolean => secretRows.delete(id)
     }
   } as unknown as Dao
 }
@@ -230,5 +239,21 @@ describe('registerAccountHandlers — account:startOAuth (microsoft)', () => {
     await ipcMain.handlers[IpcChannel.AccountStartOauth]({}, { provider: 'microsoft' })
     expect(runMicrosoftOAuth).toHaveBeenCalledOnce()
     expect(runGoogleOAuth).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerAccountHandlers — durable secret wiring (no injected storeSecret)', () => {
+  it('persists the account secret through dao.secrets when storeSecret is not injected', () => {
+    const dao = createFakeDao()
+    const ipcMain = createFakeIpcMain()
+    registerAccountHandlers(ipcMain as never, { dao }) // no storeSecret → default SecretStore
+    const res = ipcMain.handlers[IpcChannel.AccountAdd]({}, input) as {
+      ok: boolean
+      accountId?: number
+    }
+    expect(res.ok).toBe(true)
+    const blob = dao.secrets.get(1)
+    expect(blob).toBeDefined()
+    expect(Buffer.from(blob!).toString('utf8')).toBe('pw') // stored (and decrypts) back to the password
   })
 })
