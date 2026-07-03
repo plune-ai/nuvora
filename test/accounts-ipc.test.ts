@@ -168,7 +168,16 @@ describe('registerAccountHandlers — account:startOAuth', () => {
     expect(acct?.provider).toBe('gmail')
     expect(acct?.auth_type).toBe('oauth2')
     expect(acct?.imap_host).toBe('imap.gmail.com')
-    expect(storeSecret).toHaveBeenCalledWith(1, JSON.stringify(outcome.tokens))
+    // Onboarding now persists a normalized StoredCredential (absolute expiresAt), not
+    // the raw Google bundle. expiresAt depends on Date.now(), so assert structurally.
+    const [, blob] = (storeSecret as unknown as { mock: { calls: [number, string][] } }).mock
+      .calls[0]
+    const stored = JSON.parse(blob)
+    expect(stored.accessToken).toBe('at')
+    expect(stored.refreshToken).toBe('rt')
+    expect(typeof stored.expiresAt).toBe('number')
+    expect(stored.expiresAt).toBeGreaterThan(Date.now())
+    expect(stored.cache).toBeUndefined()
   })
 
   it('re-auth of a known account refreshes tokens without a duplicate', async () => {
@@ -222,8 +231,14 @@ describe('registerAccountHandlers — account:startOAuth (microsoft)', () => {
     expect(acct?.imap_host).toBe('outlook.office365.com')
     expect(acct?.smtp_host).toBe('smtp.office365.com')
     expect(acct?.smtp_port).toBe(587)
-    // The stored secret is the whole bundle — including msal's serialized cache.
-    expect(storeSecret).toHaveBeenCalledWith(1, JSON.stringify(msOutcome.tokens))
+    // The stored secret is the normalized credential — msal cache + absolute expiry.
+    const [, blob] = (storeSecret as unknown as { mock: { calls: [number, string][] } }).mock
+      .calls[0]
+    const stored = JSON.parse(blob)
+    expect(stored.accessToken).toBe('ms-at')
+    expect(stored.cache).toBe('ms-cache-blob')
+    expect(stored.expiresAt).toBe(Date.parse('2030-01-01T00:00:00.000Z'))
+    expect(stored.refreshToken).toBeUndefined()
   })
 
   it('routes microsoft without invoking the google flow', async () => {

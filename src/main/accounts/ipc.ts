@@ -14,8 +14,13 @@ import type { NewAccount } from '@main/db/models'
 import { resolveAutoconfig } from './autoconfig'
 import { testConnection } from './probe'
 import { createSecretStore } from './secrets'
-import { runGoogleOAuth, OAuthError, type GoogleOAuthOutcome } from './oauth'
-import { runMicrosoftOAuth, type MicrosoftOAuthOutcome } from './oauth-microsoft'
+import { runGoogleOAuth, OAuthError, type GoogleOAuthOutcome, type OAuthTokens } from './oauth'
+import {
+  runMicrosoftOAuth,
+  type MicrosoftOAuthOutcome,
+  type MicrosoftTokens
+} from './oauth-microsoft'
+import { credentialFromGoogle, credentialFromMicrosoft } from './auth-provider'
 
 /**
  * Register the onboarding IPC handlers (#20/#90) on `ipcMain`.
@@ -127,10 +132,14 @@ export function registerAccountHandlers(
       const existing = dao.accounts.getByEmail(normalized)
       const toAccount = isMicrosoft ? toOutlookAccount : toGoogleAccount
       const accountId = existing?.id ?? dao.accounts.create(toAccount(normalized))
-      // Store the whole token bundle through the same safeStorage stub the password
-      // path uses (durable, keyed SecretStore is #24/#72). For Microsoft the bundle
-      // includes msal's serialized cache — the refresh token the silent path needs.
-      keepSecret(accountId, JSON.stringify(tokens))
+      // Normalize the provider bundle to a StoredCredential (absolute expiry) before
+      // persisting, so the refresh path (#25) reads one consistent shape. Microsoft's
+      // normalized credential keeps msal's serialized cache; Google keeps its refresh token.
+      const now = Date.now()
+      const credential = isMicrosoft
+        ? credentialFromMicrosoft(tokens as MicrosoftTokens)
+        : credentialFromGoogle(tokens as OAuthTokens, now)
+      keepSecret(accountId, JSON.stringify(credential))
       return { ok: true, accountId, email: normalized }
     } catch (error) {
       if (error instanceof OAuthError)
