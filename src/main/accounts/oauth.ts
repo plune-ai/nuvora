@@ -219,9 +219,17 @@ export async function runLoopbackAuth(deps: {
   buildAuthUrl: (redirectUri: string) => string | Promise<string>
   openExternal?: (url: string) => Promise<void>
   timeoutMs?: number
+  // Host used in the redirect_uri sent to the provider. Google requires the IP literal
+  // `127.0.0.1` (it rejects `localhost`); Microsoft/Entra is the opposite — it ignores
+  // the ephemeral port only when the host is `localhost` (`127.0.0.1` would need an exact
+  // pre-registered port, impossible with a random port). The listener always binds
+  // 127.0.0.1 and Chromium resolves `localhost` back to it. ponytail: if some browser
+  // ever resolves localhost to IPv6 only, also bind [::1] — Entra rejects ::1 redirects.
+  redirectHost?: string
 }): Promise<{ code: string; redirectUri: string }> {
   const open = deps.openExternal ?? ((url: string) => shell.openExternal(url))
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const redirectHost = deps.redirectHost ?? '127.0.0.1'
 
   return new Promise<{ code: string; redirectUri: string }>((resolve, reject) => {
     let timer: NodeJS.Timeout | undefined
@@ -264,7 +272,9 @@ export async function runLoopbackAuth(deps: {
         )
       }
       const { port } = server.address() as AddressInfo
-      settle(200, 'Signed in', () => resolve({ code, redirectUri: `http://127.0.0.1:${port}` }))
+      settle(200, 'Signed in', () =>
+        resolve({ code, redirectUri: `http://${redirectHost}:${port}` })
+      )
     })
 
     const failClosed = (err: OAuthError): void => {
@@ -282,7 +292,7 @@ export async function runLoopbackAuth(deps: {
       if (addr === null || typeof addr === 'string') {
         return failClosed(new OAuthError('LOOPBACK_FAILED', 'could not determine loopback port'))
       }
-      const redirectUri = `http://127.0.0.1:${addr.port}`
+      const redirectUri = `http://${redirectHost}:${addr.port}`
       timer = setTimeout(
         () => failClosed(new OAuthError('TIMEOUT', 'Timed out waiting for the OAuth redirect')),
         timeoutMs

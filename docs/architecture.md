@@ -293,6 +293,11 @@ POST.
 - msal's `getAuthCodeUrl` builds the consent URL (against the `common` authority, so
   both personal Outlook.com and work/school accounts work), and `acquireTokenByCode`
   redeems the loopback `code` — reusing our externally-generated PKCE `verifier`.
+- The loopback redirect uses the host **`localhost`** (not `127.0.0.1`): Entra ignores
+  the ephemeral port only for a `localhost` redirect URI (a `127.0.0.1` URI would need
+  the exact port pre-registered → `AADSTS50011`). The listener still binds 127.0.0.1;
+  `runLoopbackAuth`'s `redirectHost` param carries this per-provider difference (Google
+  is the opposite — it mandates `127.0.0.1`).
 - The account email is msal's `account.username` (the `preferred_username` claim).
 - **Refresh tokens are not returned.** msal keeps them inside its own token cache, so
   the durable blob we persist is `getTokenCache().serialize()`, and a later refresh is
@@ -311,12 +316,14 @@ error) with no real Microsoft, browser, Electron or msal.
 | `MICROSOFT_OAUTH_CLIENT_ID` | yes      | Application (client) ID of an [Entra](https://entra.microsoft.com) app registration, platform **Mobile and desktop applications**. No secret. |
 
 To create the client: Entra admin center → App registrations → _New registration_ →
-add a **Mobile and desktop applications** redirect platform (the loopback URI
-`http://localhost` — Entra treats any `127.0.0.1`/`localhost` port as native per RFC
-8252). Grant the delegated **Office 365 Exchange Online** scopes
-`IMAP.AccessAsUser.All` and `SMTP.Send` (plus `offline_access`). Until
-`MICROSOFT_OAUTH_CLIENT_ID` is set, the flow returns
-`{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
+set **Supported account types** to include personal Microsoft accounts (_"any
+organizational directory and personal Microsoft accounts"_ — required for consumer
+Outlook.com/hotmail/live sign-in, else `AADSTS50020`). Add a **Mobile and desktop
+applications** redirect platform with the loopback URI **`http://localhost`** (the
+`localhost` host is what lets Entra ignore the dynamic port; do not use `127.0.0.1`).
+Grant the delegated **Office 365 Exchange Online** scopes `IMAP.AccessAsUser.All` and
+`SMTP.Send` (plus `offline_access`). Until `MICROSOFT_OAUTH_CLIENT_ID` is set, the flow
+returns `{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
 
 ## Sync (planned)
 

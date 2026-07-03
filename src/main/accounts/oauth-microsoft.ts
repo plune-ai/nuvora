@@ -145,6 +145,9 @@ export async function runMicrosoftOAuth(
 
   const { code, redirectUri } = await runLoopbackAuth({
     expectedState: state,
+    // Entra ignores the ephemeral port only for a `localhost` redirect URI, so register
+    // `http://localhost` in the app and send localhost here (127.0.0.1 would 50011).
+    redirectHost: 'localhost',
     // msal builds the consent URL (async); it fetches authority metadata on first call.
     buildAuthUrl: (uri) =>
       client.getAuthCodeUrl({

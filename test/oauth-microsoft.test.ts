@@ -13,13 +13,18 @@ import {
 } from '../src/main/accounts/oauth-microsoft'
 import { OAuthError } from '../src/main/accounts/oauth'
 
-/** An `openExternal` that plays Microsoft: parse our redirect_uri and hit it back. */
+/**
+ * An `openExternal` that plays Microsoft: parse our redirect_uri and hit it back.
+ * The redirect_uri host is `localhost` (Entra needs it), but the loopback server binds
+ * 127.0.0.1 — so hit 127.0.0.1 on the same port and don't depend on how the test host
+ * resolves `localhost` (::1 vs 127.0.0.1).
+ */
 function browserThatRedirects(query: (state: string) => string): (url: string) => Promise<void> {
   return async (authUrl: string) => {
     const params = new URL(authUrl).searchParams
-    const redirectUri = params.get('redirect_uri')
+    const { port } = new URL(params.get('redirect_uri') ?? '')
     const state = params.get('state') ?? ''
-    await fetch(`${redirectUri}/?${query(state)}`)
+    await fetch(`http://127.0.0.1:${port}/?${query(state)}`)
   }
 }
 
@@ -115,7 +120,8 @@ describe('runMicrosoftOAuth', () => {
     const codeReq = msal.byCodeReq.mock.calls[0][0]
     expect(codeReq.code).toBe('ms-code')
     expect(codeReq.codeVerifier).toEqual(expect.any(String))
-    expect(codeReq.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    // Entra ignores the port only for a localhost redirect URI (127.0.0.1 would 50011).
+    expect(codeReq.redirectUri).toMatch(/^http:\/\/localhost:\d+$/)
   })
 
   it('rejects with OAUTH_NOT_CONFIGURED when the client id is unset', async () => {
