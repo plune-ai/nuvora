@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Durable, encrypted-at-rest storage of account credentials via Electron `safeStorage`
+  (`account_secrets` table, `SecretStore`); in-memory fallback when the OS keychain is
+  unavailable, never plaintext on disk (#24).
 - Microsoft/Outlook OAuth2 sign-in for account onboarding (#22). Reuses the #21
   native-app flow (RFC 8252: Authorization Code + **PKCE** S256, the system browser,
   a throwaway `127.0.0.1` loopback catcher and `state` CSRF check) but delegates the

@@ -128,4 +128,12 @@ describe('runMigrations', () => {
       expect(MIGRATIONS[0].sql).toContain(`CREATE TABLE ${table}`)
     }
   })
+
+  it('ships a v2 migration that creates the account_secrets table', () => {
+    const v2 = MIGRATIONS.find((m) => m.version === 2)
+    expect(v2).toBeDefined()
+    expect(v2?.name).toBe('account_secrets')
+    expect(v2?.sql).toContain('CREATE TABLE account_secrets')
+    expect(v2?.sql).toContain('ON DELETE CASCADE')
+  })
 })

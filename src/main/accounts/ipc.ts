@@ -13,7 +13,7 @@ import type { Dao } from '@main/db/dao'
 import type { NewAccount } from '@main/db/models'
 import { resolveAutoconfig } from './autoconfig'
 import { testConnection } from './probe'
-import { storeSecret } from './secrets'
+import { createSecretStore } from './secrets'
 import { runGoogleOAuth, OAuthError, type GoogleOAuthOutcome } from './oauth'
 import { runMicrosoftOAuth, type MicrosoftOAuthOutcome } from './oauth-microsoft'
 
@@ -92,7 +92,7 @@ export function registerAccountHandlers(
   const { dao } = deps
   const resolve = deps.resolveAutoconfig ?? resolveAutoconfig
   const probe = deps.testConnection ?? testConnection
-  const keepSecret = deps.storeSecret ?? storeSecret
+  const keepSecret = deps.storeSecret ?? createSecretStore(dao.secrets).set
   const startGoogle = deps.runGoogleOAuth ?? runGoogleOAuth
   const startMicrosoft = deps.runMicrosoftOAuth ?? runMicrosoftOAuth
 

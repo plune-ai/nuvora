@@ -17,11 +17,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-let app
+let app, safeStorage
 try {
-  ;({ app } = await import('electron'))
+  ;({ app, safeStorage } = await import('electron'))
 } catch {
-  // running under plain node — no app to quit
+  // running under plain node — no app/safeStorage
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'mailbird-db-smoke-'))
@@ -53,6 +53,18 @@ try {
   )
   db.exec(readFileSync(schemaPath, 'utf8'))
 
+  // Apply migration v2 (#24) — account_secrets — from the same shipped .sql.
+  const schema2Path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'src',
+    'main',
+    'db',
+    'migrations',
+    '002_account_secrets.sql'
+  )
+  db.exec(readFileSync(schema2Path, 'utf8'))
+
   const expectedTables = [
     'accounts',
     'folders',
@@ -60,7 +72,8 @@ try {
     'messages',
     'contacts',
     'attachments',
-    'outbox_queue'
+    'outbox_queue',
+    'account_secrets'
   ]
   const tables = new Set(
     db
@@ -71,6 +84,46 @@ try {
   for (const t of expectedTables) {
     assert.ok(tables.has(t), `missing table "${t}" after applying schema`)
   }
+
+  // #24: BLOB round-trip through the real engine.
+  db.prepare(
+    "INSERT INTO accounts (email, provider, auth_type) VALUES ('s@x.com','imap','password')"
+  ).run()
+  const accId = db.prepare("SELECT id FROM accounts WHERE email = 's@x.com'").get().id
+  const blob = Buffer.from([1, 2, 3, 4])
+  db.prepare('INSERT INTO account_secrets (account_id, ciphertext) VALUES (?, ?)').run(accId, blob)
+  const got = db
+    .prepare('SELECT ciphertext FROM account_secrets WHERE account_id = ?')
+    .get(accId).ciphertext
+  assert.ok(Buffer.from(got).equals(blob), 'secret BLOB round-trip mismatch')
+
+  // #24: ON DELETE CASCADE removes the secret with its account.
+  db.prepare('DELETE FROM accounts WHERE id = ?').run(accId)
+  const after = db.prepare('SELECT ciphertext FROM account_secrets WHERE account_id = ?').get(accId)
+  assert.strictEqual(after, undefined, 'secret row did not cascade on account delete')
+
+  // #24: real safeStorage encrypt→store→get→decrypt, when the keychain is available.
+  let safeStorageChecked = false
+  if (safeStorage && safeStorage.isEncryptionAvailable()) {
+    db.prepare(
+      "INSERT INTO accounts (email, provider, auth_type) VALUES ('e@x.com','imap','password')"
+    ).run()
+    const encId = db.prepare("SELECT id FROM accounts WHERE email = 'e@x.com'").get().id
+    const ct = safeStorage.encryptString('smoke-secret')
+    db.prepare('INSERT INTO account_secrets (account_id, ciphertext) VALUES (?, ?)').run(encId, ct)
+    const back = db
+      .prepare('SELECT ciphertext FROM account_secrets WHERE account_id = ?')
+      .get(encId).ciphertext
+    assert.strictEqual(
+      safeStorage.decryptString(Buffer.from(back)),
+      'smoke-secret',
+      'safeStorage round-trip mismatch'
+    )
+    safeStorageChecked = true
+  }
+  console.log(
+    `[db-smoke] #24 secrets OK — BLOB+cascade, safeStorage=${safeStorageChecked ? 'checked' : 'unavailable'}`
+  )
 
   console.log(
     `[db-smoke] OK — wrote+read row, journal_mode=${mode}, schema tables=${expectedTables.length}, abi=${process.versions.modules}`

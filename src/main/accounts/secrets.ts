@@ -1,20 +1,74 @@
 import { safeStorage } from 'electron'
+import type { SecretsRepo } from '@main/db/dao'
 
 /**
- * safeStorage-backed secret holder — a deliberate stub for #20.
+ * Durable, encrypted-at-rest secret storage (#24).
  *
- * ponytail: in-memory only. It proves the OS-keychain encryption path end to end,
- * but does NOT persist. Durable on-disk storage, keyed lookup and account-removal
- * cleanup are SecretStore (#24/#72). Restarting the app forgets every secret,
- * which is fine until sync (#26) actually needs the password to reconnect.
+ * Replaces the #20 in-memory stub. Each account's credential blob (IMAP/SMTP
+ * password or OAuth token bundle) is encrypted with the OS keychain via
+ * `safeStorage` and persisted as a BLOB in `account_secrets` (see dao.secrets).
+ * The decryption key lives in the keychain, never on disk.
+ *
+ * The crypto is injected (`Encryptor`) so the tier logic runs under Vitest with
+ * no Electron; the real safeStorage round-trip is covered by scripts/db-smoke.mjs.
+ *
+ * Out of scope (own issues): consuming `get()` for XOAUTH2 IMAP/SMTP + refresh (#25).
  */
-const secrets = new Map<number, Buffer>()
 
-/** Encrypt and hold the account password. Falls back to plaintext when the OS
- * keychain is unavailable (headless Linux/CI) so onboarding still works. */
-export function storeSecret(accountId: number, plaintext: string): void {
-  const blob = safeStorage.isEncryptionAvailable()
-    ? safeStorage.encryptString(plaintext)
-    : Buffer.from(plaintext, 'utf8')
-  secrets.set(accountId, blob)
+/** The slice of Electron `safeStorage` this module needs; faked in tests. */
+export interface Encryptor {
+  isAvailable(): boolean
+  encrypt(plaintext: string): Buffer
+  decrypt(ciphertext: Uint8Array): string
+}
+
+/** Default encryptor wrapping Electron `safeStorage` (DPAPI / Keychain). */
+const safeStorageEncryptor: Encryptor = {
+  isAvailable: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plaintext) => safeStorage.encryptString(plaintext),
+  decrypt: (ciphertext) => safeStorage.decryptString(Buffer.from(ciphertext))
+}
+
+export interface SecretStore {
+  /** Encrypt + persist, or hold in memory when the keychain is unavailable. */
+  set(accountId: number, plaintext: string): void
+  /** Decrypt the stored secret, or null if none. */
+  get(accountId: number): string | null
+  /** Forget an account's secret (DB row + any in-memory copy). */
+  remove(accountId: number): void
+}
+
+/**
+ * Build a SecretStore over a secrets repo. When the OS keychain is unavailable
+ * (headless Linux / CI) secrets are kept in a session-only in-memory map and
+ * NEVER written to disk in plaintext — persisted rows are always ciphertext.
+ */
+export function createSecretStore(
+  secrets: SecretsRepo,
+  encryptor: Encryptor = safeStorageEncryptor
+): SecretStore {
+  // Fallback tier: populated only when encryption is unavailable. Never persisted.
+  const memory = new Map<number, string>()
+  return {
+    set(accountId, plaintext) {
+      if (encryptor.isAvailable()) {
+        secrets.put(accountId, encryptor.encrypt(plaintext))
+        memory.delete(accountId)
+      } else {
+        // ponytail: session-only; the DoD forbids plaintext at rest.
+        memory.set(accountId, plaintext)
+      }
+    },
+    get(accountId) {
+      if (encryptor.isAvailable()) {
+        const blob = secrets.get(accountId)
+        return blob ? encryptor.decrypt(blob) : null
+      }
+      return memory.get(accountId) ?? null
+    },
+    remove(accountId) {
+      secrets.remove(accountId)
+      memory.delete(accountId)
+    }
+  }
 }
