@@ -207,14 +207,16 @@ function redirectResponse(heading: string): string {
 /**
  * Run the loopback leg: bind an ephemeral port on `127.0.0.1`, open the system
  * browser at the consent URL, and resolve the authorization `code` from the single
- * redirect Google makes back. `state` is checked to reject a forged/mismatched
+ * redirect the provider makes back. `state` is checked to reject a forged/mismatched
  * callback (CSRF / mix-up). Rejects on `error=` (e.g. the user denied consent) or a
  * timeout. Returns the exact `redirectUri` used so the caller can replay it in the
- * token exchange (Google requires an exact match).
+ * token exchange (providers require an exact match). Shared by Google (#21) and
+ * Microsoft (#22).
  */
 export async function runLoopbackAuth(deps: {
   expectedState: string
-  buildAuthUrl: (redirectUri: string) => string
+  // May be async: msal's getAuthCodeUrl (#22) returns a Promise; Google builds it sync.
+  buildAuthUrl: (redirectUri: string) => string | Promise<string>
   openExternal?: (url: string) => Promise<void>
   timeoutMs?: number
 }): Promise<{ code: string; redirectUri: string }> {
@@ -247,7 +249,7 @@ export async function runLoopbackAuth(deps: {
       if (error) {
         const code = error === 'access_denied' ? 'CANCELLED' : 'AUTH_ERROR'
         return settle(400, 'Sign-in failed', () =>
-          reject(new OAuthError(code, `Google returned error=${error}`))
+          reject(new OAuthError(code, `OAuth provider returned error=${error}`))
         )
       }
       if (params.get('state') !== deps.expectedState) {
@@ -282,12 +284,15 @@ export async function runLoopbackAuth(deps: {
       }
       const redirectUri = `http://127.0.0.1:${addr.port}`
       timer = setTimeout(
-        () => failClosed(new OAuthError('TIMEOUT', 'Timed out waiting for the Google redirect')),
+        () => failClosed(new OAuthError('TIMEOUT', 'Timed out waiting for the OAuth redirect')),
         timeoutMs
       )
-      void open(deps.buildAuthUrl(redirectUri)).catch((err: unknown) =>
-        failClosed(new OAuthError('BROWSER_FAILED', `Could not open the browser: ${String(err)}`))
-      )
+      // buildAuthUrl may be async (msal getAuthCodeUrl); resolve before opening.
+      void Promise.resolve(deps.buildAuthUrl(redirectUri))
+        .then((url) => open(url))
+        .catch((err: unknown) =>
+          failClosed(new OAuthError('BROWSER_FAILED', `Could not open the browser: ${String(err)}`))
+        )
     })
   })
 }
