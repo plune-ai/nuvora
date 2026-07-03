@@ -18,6 +18,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Google OAuth sign-in was unusable in `npm run dev` even with a valid
+  `GOOGLE_OAUTH_CLIENT_ID` in `.env` (#21 follow-up). Neither Node nor Electron
+  auto-loads a `.env` file, so the main process never saw the variable and the flow
+  kept returning `OAUTH_NOT_CONFIGURED`. The dev entry (`src/main/index.ts`) now
+  loads `.env` into `process.env` via the stdlib `process.loadEnvFile()` — dev-only
+  and fail-safe (a missing `.env` is fine). Packaged builds keep reading OAuth config
+  from the real environment.
+
 - Sandboxed preload failed to load, leaving `window.mailAPI` undefined in the renderer
   (#127). `secureWebPreferences` runs the preload with `sandbox: true` (#10), where it may
   only `require('electron')` at runtime, but the preload build externalized
@@ -44,7 +52,9 @@ All notable changes to this project are documented here. The format is based on
   (see `docs/architecture.md`); until it is set the flow returns
   `OAUTH_NOT_CONFIGURED`. Follow-ups: the button is offered for consumer Gmail only,
   the `provider` request field is a seam for Outlook/Yahoo OAuth (#22/#23), and the
-  packaged build will read the client ID from a bundled config rather than the env. Extends the `window.mailAPI` bridge
+  packaged build will read the client ID from a bundled config rather than the env.
+
+- Typed push-event channels main → renderer (#89). Extends the `window.mailAPI` bridge
   with a single generic `on(channel, listener)` subscription — plus the existing
   `onMailNew` kept as an alias — that returns an unsubscribe function; the preload only
   wires channels on the `IpcEventChannels` allow-list, so the renderer can never listen
