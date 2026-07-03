@@ -20,6 +20,8 @@ export const IpcChannel = {
   AccountTestConnection: 'account:testConnection',
   /** Request/response: persist a validated manual account (#20). */
   AccountAdd: 'account:add',
+  /** Request/response: run the OAuth2 sign-in flow for a provider and add the account (#21). */
+  AccountStartOauth: 'account:startOAuth',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -136,6 +138,15 @@ export type AddAccountResult =
   { ok: true; accountId: number } | { ok: false; code: string; message: string }
 
 /**
+ * Result of {@link IpcChannel.AccountStartOauth}. The email is discovered from the
+ * provider (Google's OpenID `id_token`), so it rides back for the "added <email>"
+ * screen. A cancelled flow or an unconfigured client is a data outcome (`ok: false`
+ * with a code), not a thrown IPC error.
+ */
+export type OAuthAccountResult =
+  { ok: true; accountId: number; email: string } | { ok: false; code: string; message: string }
+
+/**
  * Result of {@link IpcChannel.AccountAutoconfig}: server settings guessed from the
  * email domain, plus whether the provider mandates OAuth. The OAuth flow itself is
  * Sprint 1.2 — here we only surface the branch so the form can steer the user.
@@ -163,6 +174,7 @@ export interface IpcRequestMap {
   'account:autoconfig': { request: { email: string }; response: AutoconfigResult }
   'account:testConnection': { request: ManualAccountInput; response: ConnectionTestResult }
   'account:add': { request: ManualAccountInput; response: AddAccountResult }
+  'account:startOAuth': { request: { provider: 'google' }; response: OAuthAccountResult }
 }
 
 /**

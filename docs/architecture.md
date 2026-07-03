@@ -222,16 +222,16 @@ rollback); the real DDL is applied against the engine by `npm run smoke:db`.
 
 ## Onboarding (accounts)
 
-Adding a manual IMAP/SMTP account (#20, #90) is the first thing that fills the
-database. It lives in `src/main/accounts` (main) and `src/renderer/src/onboarding`
-(the React form), talking over three request/response channels in the shared
-contract:
+Adding an account is the first thing that fills the database. It lives in
+`src/main/accounts` (main) and `src/renderer/src/onboarding` (the React form),
+talking over four request/response channels in the shared contract:
 
 - `account:autoconfig` — given an email, `autoconfig.ts` guesses server settings:
   a bundled provider table (Gmail/Outlook/Yahoo/iCloud + aliases) first, then a
   network fallback to Thunderbird's public ISPDB. It also flags providers that
-  mandate OAuth (the OAuth flow itself is Sprint 1.2). Any miss drops the form to
-  manual entry — autoconfig is a convenience, never required.
+  mandate OAuth (`oauthRequired` + `displayName`); for Gmail the form then offers
+  the `account:startOAuth` button below. Any miss drops the form to manual entry —
+  autoconfig is a convenience, never required.
 - `account:testConnection` — `probe.ts` attempts a real login with the entered
   credentials (`imapflow` for IMAP, `nodemailer.verify()` for SMTP). Expected
   failures (bad password, wrong host) come back as **data** (`{ ok: false, code,
@@ -239,10 +239,47 @@ message }`), not thrown errors, so the form can show them per server.
 - `account:add` — re-validates the input on the trusted side
   (`@shared/account-validation`, shared with the renderer), rejects duplicates,
   then writes the row through `dao.accounts.create`.
+- `account:startOAuth` — runs the Google sign-in flow (below) and, on success,
+  creates a `gmail`/`oauth2` account keyed on the email discovered from the
+  provider. A cancelled flow or an unconfigured client is a **data** result
+  (`{ ok: false, code }`), like `account:add`'s duplicate — not a thrown error.
 
 The password never lands in the `accounts` row: it goes through a `safeStorage`
 stub (`secrets.ts`) that proves the OS-keychain encryption path but only holds the
 secret in memory. Durable secret storage is SecretStore (#24/#72).
+
+### Google OAuth (#21)
+
+`oauth.ts` implements the OAuth2 flow the way a native app must (RFC 8252): the
+**Authorization Code grant with PKCE** (RFC 7636, S256), not an embedded web view.
+
+1. Generate a PKCE `verifier`/`challenge` and an anti-CSRF `state`.
+2. Start a throwaway HTTP server on `127.0.0.1:0` (an ephemeral loopback port) to
+   catch the redirect. Binding to loopback, not `0.0.0.0`, keeps it off the network.
+3. Open the consent page in the user's **system browser** (`shell.openExternal`) —
+   the app never sees the Google password.
+4. Google redirects back to the loopback URL with a one-time `code`; the server
+   validates `state` and hands the code back.
+5. Exchange the code (plus the PKCE `verifier`) for tokens at Google's token
+   endpoint. The account email is read from the OpenID `id_token` — no extra call.
+
+Tokens ride through the same `safeStorage` stub as passwords (durable storage is
+SecretStore #24/#72). Every side effect — `fetch`, the browser opener, the env — is
+injectable, so `test/oauth.test.ts` runs the whole flow with no real Google.
+
+**Configuration.** The Google client ID is not shipped in the repo; supply it via
+the environment (read by `loadGoogleOAuthConfig`):
+
+| Variable                     | Required | Notes                                                                                                                   |
+| ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `GOOGLE_OAUTH_CLIENT_ID`     | yes      | OAuth 2.0 **Desktop app** client ID from the [Google Cloud Console](https://console.cloud.google.com/apis/credentials). |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | no       | Only if the client type issues one; the PKCE flow does not require it.                                                  |
+
+To create the client: Google Cloud Console → APIs & Services → Credentials →
+_Create credentials_ → _OAuth client ID_ → application type **Desktop app**. Enable
+the **Gmail API** for the project and add your address as a test user while the
+consent screen is unverified. Until `GOOGLE_OAUTH_CLIENT_ID` is set, the flow
+returns `{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
 
 ## Sync (planned)
 

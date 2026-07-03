@@ -95,7 +95,9 @@ function AddAccountForm(): React.JSX.Element {
   const [form, setForm] = useState<FormState>(EMPTY)
   const [errors, setErrors] = useState<string[]>([])
   const [autoNote, setAutoNote] = useState<string | null>(null)
-  const [oauthWarning, setOauthWarning] = useState(false)
+  // Provider display name when the domain needs OAuth (null otherwise) — drives the
+  // "Continue with Google" button vs. the plain-password warning.
+  const [oauthProvider, setOauthProvider] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
   const [saving, setSaving] = useState(false)
@@ -114,7 +116,7 @@ function AddAccountForm(): React.JSX.Element {
     if (!email || email === lastAutoEmail.current) return
     lastAutoEmail.current = email
     const result = await window.mailAPI.autoconfigAccount(email)
-    setOauthWarning(result.oauthRequired)
+    setOauthProvider(result.oauthRequired ? (result.displayName ?? 'This provider') : null)
     if (!result.found) {
       setAutoNote('No known settings for this domain — enter them manually.')
       return
@@ -167,8 +169,28 @@ function AddAccountForm(): React.JSX.Element {
         setForm(EMPTY)
         setTestResult(null)
         setAutoNote(null)
-        setOauthWarning(false)
+        setOauthProvider(null)
       } else {
+        setAddError(result.message)
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleGoogleOAuth(): Promise<void> {
+    setAddError(null)
+    setSaving(true)
+    try {
+      const result = await window.mailAPI.startGoogleOAuth()
+      if (result.ok) {
+        setAddedEmail(result.email)
+        setForm(EMPTY)
+        setTestResult(null)
+        setAutoNote(null)
+        setOauthProvider(null)
+      } else if (result.code !== 'CANCELLED') {
+        // A user who backs out of the browser consent isn't an error to shout about.
         setAddError(result.message)
       }
     } finally {
@@ -226,11 +248,25 @@ function AddAccountForm(): React.JSX.Element {
       />
 
       {autoNote && <p className="note">{autoNote}</p>}
-      {oauthWarning && (
-        <p className="warn">
-          This provider uses OAuth sign-in — a plain password may be rejected. OAuth support lands
-          in a later sprint.
-        </p>
+      {oauthProvider === 'Gmail' ? (
+        <div className="oauth">
+          <p className="note">Gmail uses OAuth sign-in — no password needed.</p>
+          <button
+            type="button"
+            className="oauth-google"
+            onClick={() => void handleGoogleOAuth()}
+            disabled={saving || testing}
+          >
+            {saving ? 'Signing in…' : 'Continue with Google'}
+          </button>
+        </div>
+      ) : (
+        oauthProvider && (
+          <p className="warn">
+            {oauthProvider} uses OAuth sign-in — a plain password may be rejected. OAuth for this
+            provider lands in a later sprint.
+          </p>
+        )
       )}
 
       <div className="servers">

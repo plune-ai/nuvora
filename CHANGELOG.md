@@ -30,7 +30,21 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- Typed push-event channels main → renderer (#89). Extends the `window.mailAPI` bridge
+- Google OAuth2 sign-in for account onboarding (#21). A new `account:startOAuth`
+  IPC channel runs the native-app OAuth flow (RFC 8252) in the main process:
+  Authorization Code + **PKCE** (S256), the user's **system browser** via
+  `shell.openExternal` (never an embedded web view), a throwaway loopback server on
+  `127.0.0.1:0` to catch the redirect, and `state` CSRF validation. The code is
+  exchanged for tokens at Google's endpoint and the account email is read from the
+  OpenID `id_token`; the onboarding form shows a "Continue with Google" button when
+  autoconfig flags Gmail. Tokens are held through the existing `safeStorage` stub
+  (durable storage is SecretStore #24/#72). Every side effect (fetch, browser, env)
+  is injectable, so `test/oauth.test.ts` exercises the whole flow with no real
+  Google. The Google client ID is supplied via `GOOGLE_OAUTH_CLIENT_ID`
+  (see `docs/architecture.md`); until it is set the flow returns
+  `OAUTH_NOT_CONFIGURED`. Follow-ups: the button is offered for consumer Gmail only,
+  the `provider` request field is a seam for Outlook/Yahoo OAuth (#22/#23), and the
+  packaged build will read the client ID from a bundled config rather than the env. Extends the `window.mailAPI` bridge
   with a single generic `on(channel, listener)` subscription — plus the existing
   `onMailNew` kept as an alias — that returns an unsubscribe function; the preload only
   wires channels on the `IpcEventChannels` allow-list, so the renderer can never listen
