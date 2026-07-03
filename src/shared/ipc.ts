@@ -123,3 +123,96 @@ export interface IpcRequestMap {
 export interface IpcEventMap {
   'mail:new': MailNewEvent
 }
+
+/**
+ * Compile-time guard: every channel in {@link IpcChannel} must be typed in exactly
+ * one of the request/response or push maps. Adding a channel constant without a
+ * matching {@link IpcRequestMap} / {@link IpcEventMap} entry makes this a type error
+ * — that is the "new channels stay typed" check the framework enforces (no custom
+ * lint rule needed; it fails `npm run typecheck`, which CI already runs).
+ */
+type AssertTrue<T extends true> = T
+type UntypedChannels = Exclude<IpcChannelName, keyof IpcRequestMap | keyof IpcEventMap>
+// If a channel is missing from both maps, `UntypedChannels` is not `never`, the
+// conditional resolves to `false`, and `AssertTrue<false>` fails to compile.
+export type IpcChannelsAreTyped = AssertTrue<[UntypedChannels] extends [never] ? true : false>
+
+/**
+ * Uniform error envelope for IPC *failures*.
+ *
+ * Every unexpected failure that crosses a request/response channel — a handler that
+ * threw, a downstream that rejected — is normalized to this shape, so the renderer
+ * always catches the same thing regardless of channel. This is deliberately distinct
+ * from a channel's own *expected* failure results (e.g. {@link AddAccountResult}'s
+ * `{ ok: false; code: 'DUPLICATE' }`), which are ordinary resolved data, not errors.
+ */
+export interface IpcError {
+  /** Stable, machine-readable code. Framework codes live in {@link IpcErrorCode}. */
+  code: string
+  /** Human-readable summary (safe to log; may surface in a dev/error view). */
+  message: string
+  /** Optional structured context (e.g. the original error's name). */
+  details?: unknown
+}
+
+/** Framework-level {@link IpcError.code} values (per-channel domain codes are separate). */
+export const IpcErrorCode = {
+  /** A request handler threw (or rejected) with an unexpected error. */
+  Internal: 'INTERNAL'
+} as const
+
+/** Narrow an unknown value to an {@link IpcError}. */
+function isIpcError(value: unknown): value is IpcError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as IpcError).code === 'string' &&
+    typeof (value as IpcError).message === 'string'
+  )
+}
+
+/** Coerce any thrown/rejected value into an {@link IpcError} envelope. */
+export function toIpcError(value: unknown): IpcError {
+  if (isIpcError(value)) return value
+  if (value instanceof Error) {
+    return { code: IpcErrorCode.Internal, message: value.message, details: { name: value.name } }
+  }
+  return { code: IpcErrorCode.Internal, message: String(value) }
+}
+
+// Sentinel wrapping a JSON envelope inside an Error message. Electron only transmits
+// a thrown handler error to the renderer as its (prefixed) `.message` string, so the
+// envelope has to ride along in there and be dug back out on the other side.
+// ponytail: a natural error message containing this tag *and* valid envelope JSON
+// would be mis-decoded — negligible, and it still yields a valid error; swap for a
+// per-boot nonce prefix only if that collision ever bites.
+const IPC_ERROR_TAG = '[ipc-error]:'
+
+/**
+ * Encode an {@link IpcError} into an `Error` whose message survives Electron's IPC
+ * (main side). Throw the result from a handler; {@link parseIpcError} decodes it.
+ */
+export function serializeIpcError(error: IpcError): Error {
+  return new Error(IPC_ERROR_TAG + JSON.stringify(error))
+}
+
+/**
+ * Decode an {@link IpcError} from a rejected `invoke` reason (renderer side).
+ *
+ * Electron prefixes the reason's message (e.g. `Error invoking remote method ...`),
+ * so the tag is matched anywhere in the string, not just at the start. A reason that
+ * carries no envelope is wrapped as a generic {@link IpcErrorCode.Internal} error.
+ */
+export function parseIpcError(reason: unknown): IpcError {
+  const message = reason instanceof Error ? reason.message : String(reason)
+  const at = message.indexOf(IPC_ERROR_TAG)
+  if (at !== -1) {
+    try {
+      const parsed: unknown = JSON.parse(message.slice(at + IPC_ERROR_TAG.length))
+      if (isIpcError(parsed)) return parsed
+    } catch {
+      // Malformed payload — fall through to a generic envelope.
+    }
+  }
+  return { code: IpcErrorCode.Internal, message }
+}

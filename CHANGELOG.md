@@ -30,6 +30,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Typed IPC contract and unified error format (#88). Request/response now flows
+  through typed wrappers — `handleIpc(ipcMain, channel, handler)` on main and
+  `invokeIpc` in the preload bridge — that take their request/response types from the
+  shared `IpcRequestMap`, so a channel/payload mismatch is a compile error. Errors a
+  handler throws are normalized to a uniform `IpcError` envelope
+  (`{ code, message, details? }`), serialized across IPC and decoded on the renderer,
+  so callers always catch the same shape (distinct from a channel's own expected
+  `{ ok: false, code }` data results). A compile-time guard (`IpcChannelsAreTyped`)
+  fails `npm run typecheck` if a channel is added without a matching contract entry.
+
 - Manual IMAP/SMTP account onboarding with autoconfig (#20, #90). A new onboarding
   form (`src/renderer/src/onboarding/`) collects email, IMAP/SMTP host/port/TLS and
   login/password, validates them (`src/shared/account-validation.ts`, re-checked on the

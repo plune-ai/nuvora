@@ -7,6 +7,7 @@ import {
   type ManualAccountInput
 } from '@shared/ipc'
 import { validateManualAccount } from '@shared/account-validation'
+import { handleIpc } from '@main/ipc'
 import type { Dao } from '@main/db/dao'
 import type { NewAccount } from '@main/db/models'
 import { resolveAutoconfig } from './autoconfig'
@@ -52,11 +53,11 @@ export function registerAccountHandlers(
   const probe = deps.testConnection ?? testConnection
   const keepSecret = deps.storeSecret ?? storeSecret
 
-  ipcMain.handle(IpcChannel.AccountAutoconfig, (_e, req: { email: string }) => resolve(req.email))
+  handleIpc(ipcMain, IpcChannel.AccountAutoconfig, (req) => resolve(req.email))
 
-  ipcMain.handle(IpcChannel.AccountTestConnection, (_e, input: ManualAccountInput) => probe(input))
+  handleIpc(ipcMain, IpcChannel.AccountTestConnection, (input) => probe(input))
 
-  ipcMain.handle(IpcChannel.AccountAdd, (_e, input: ManualAccountInput): AddAccountResult => {
+  handleIpc(ipcMain, IpcChannel.AccountAdd, (input): AddAccountResult => {
     // Re-validate on the trusted side — never take the renderer's word for it.
     const errors = validateManualAccount(input)
     if (errors.length > 0) return { ok: false, code: 'INVALID', message: errors[0] }

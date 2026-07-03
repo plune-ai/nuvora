@@ -73,7 +73,19 @@ preload   ipcRenderer.on(IpcChannel.MailNew, …)  ⟶  window.mailAPI.onMailNew
 
 `IpcChannel` (in `src/shared/ipc.ts`) is the single source of truth for channel
 names; `IpcRequestMap` / `IpcEventMap` there type each channel's request/response
-and push payloads, so all three processes stay in sync.
+and push payloads, so all three processes stay in sync. A compile-time guard
+(`IpcChannelsAreTyped`) fails `npm run typecheck` if a channel is added to the
+registry without a matching map entry, so new channels can't skip the contract.
+
+Request/response goes through typed wrappers rather than raw Electron calls
+(#88): `handleIpc(ipcMain, channel, handler)` on the main side and `invokeIpc` in
+the preload bridge both take their request/response types from `IpcRequestMap`, so
+a channel/payload mismatch is a compile error. Any error a handler _throws_ (a bug,
+a downstream failure) is normalized to a uniform `IpcError` envelope
+(`{ code, message, details? }`) — serialized on the way out and decoded back on the
+renderer side — so callers always catch the same shape. This is distinct from a
+channel's own _expected_ failure results (e.g. `AddAccountResult`'s
+`{ ok: false, code: 'DUPLICATE' }`), which are ordinary resolved data, not errors.
 
 ## Data (local database)
 
