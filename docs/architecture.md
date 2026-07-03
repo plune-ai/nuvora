@@ -229,9 +229,9 @@ talking over four request/response channels in the shared contract:
 - `account:autoconfig` — given an email, `autoconfig.ts` guesses server settings:
   a bundled provider table (Gmail/Outlook/Yahoo/iCloud + aliases) first, then a
   network fallback to Thunderbird's public ISPDB. It also flags providers that
-  mandate OAuth (`oauthRequired` + `displayName`); for Gmail the form then offers
-  the `account:startOAuth` button below. Any miss drops the form to manual entry —
-  autoconfig is a convenience, never required.
+  mandate OAuth (`oauthRequired` + `displayName`); for Gmail and Outlook the form
+  then offers the `account:startOAuth` button below. Any miss drops the form to
+  manual entry — autoconfig is a convenience, never required.
 - `account:testConnection` — `probe.ts` attempts a real login with the entered
   credentials (`imapflow` for IMAP, `nodemailer.verify()` for SMTP). Expected
   failures (bad password, wrong host) come back as **data** (`{ ok: false, code,
@@ -239,10 +239,11 @@ message }`), not thrown errors, so the form can show them per server.
 - `account:add` — re-validates the input on the trusted side
   (`@shared/account-validation`, shared with the renderer), rejects duplicates,
   then writes the row through `dao.accounts.create`.
-- `account:startOAuth` — runs the Google sign-in flow (below) and, on success,
-  creates a `gmail`/`oauth2` account keyed on the email discovered from the
-  provider. A cancelled flow or an unconfigured client is a **data** result
-  (`{ ok: false, code }`), like `account:add`'s duplicate — not a thrown error.
+- `account:startOAuth` — takes a `provider` (`'google' | 'microsoft'`), runs that
+  sign-in flow (below) and, on success, creates a `gmail`/`oauth2` or `outlook`/
+  `oauth2` account keyed on the email discovered from the provider. A cancelled flow
+  or an unconfigured client is a **data** result (`{ ok: false, code }`), like
+  `account:add`'s duplicate — not a thrown error.
 
 The password never lands in the `accounts` row: it goes through a `safeStorage`
 stub (`secrets.ts`) that proves the OS-keychain encryption path but only holds the
@@ -280,6 +281,42 @@ _Create credentials_ → _OAuth client ID_ → application type **Desktop app**.
 the **Gmail API** for the project and add your address as a test user while the
 consent screen is unverified. Until `GOOGLE_OAUTH_CLIENT_ID` is set, the flow
 returns `{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
+
+### Microsoft OAuth (#22)
+
+`oauth-microsoft.ts` runs the **same** native-app flow as Google — steps 1–4 above
+(PKCE + `state`, the loopback catcher, the system browser) are the shared primitives
+from `oauth.ts` (`generatePkce`, `generateState`, `runLoopbackAuth`). Only the token
+plumbing differs: it is delegated to **`@azure/msal-node`** rather than a hand-rolled
+POST.
+
+- msal's `getAuthCodeUrl` builds the consent URL (against the `common` authority, so
+  both personal Outlook.com and work/school accounts work), and `acquireTokenByCode`
+  redeems the loopback `code` — reusing our externally-generated PKCE `verifier`.
+- The account email is msal's `account.username` (the `preferred_username` claim).
+- **Refresh tokens are not returned.** msal keeps them inside its own token cache, so
+  the durable blob we persist is `getTokenCache().serialize()`, and a later refresh is
+  `acquireTokenSilent` against a rehydrated cache (`refreshMicrosoftTokens`, for #25) —
+  not another token POST. The stored secret is that serialized cache.
+
+The msal client is injected behind a narrow structural `MsalClient` interface, so
+`test/oauth-microsoft.test.ts` runs the whole flow (happy path + refresh + every coded
+error) with no real Microsoft, browser, Electron or msal.
+
+**Configuration.** Supply the client ID via the environment (read by
+`loadMicrosoftOAuthConfig`):
+
+| Variable                    | Required | Notes                                                                                                                                         |
+| --------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MICROSOFT_OAUTH_CLIENT_ID` | yes      | Application (client) ID of an [Entra](https://entra.microsoft.com) app registration, platform **Mobile and desktop applications**. No secret. |
+
+To create the client: Entra admin center → App registrations → _New registration_ →
+add a **Mobile and desktop applications** redirect platform (the loopback URI
+`http://localhost` — Entra treats any `127.0.0.1`/`localhost` port as native per RFC
+8252). Grant the delegated **Office 365 Exchange Online** scopes
+`IMAP.AccessAsUser.All` and `SMTP.Send` (plus `offline_access`). Until
+`MICROSOFT_OAUTH_CLIENT_ID` is set, the flow returns
+`{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
 
 ## Sync (planned)
 

@@ -15,6 +15,7 @@ import { resolveAutoconfig } from './autoconfig'
 import { testConnection } from './probe'
 import { storeSecret } from './secrets'
 import { runGoogleOAuth, OAuthError, type GoogleOAuthOutcome } from './oauth'
+import { runMicrosoftOAuth, type MicrosoftOAuthOutcome } from './oauth-microsoft'
 
 /**
  * Register the onboarding IPC handlers (#20/#90) on `ipcMain`.
@@ -29,6 +30,7 @@ export interface AccountHandlerDeps {
   testConnection: (input: ManualAccountInput) => Promise<ConnectionTestResult>
   storeSecret: (accountId: number, plaintext: string) => void
   runGoogleOAuth: () => Promise<GoogleOAuthOutcome>
+  runMicrosoftOAuth: () => Promise<MicrosoftOAuthOutcome>
 }
 
 /** Google accounts (consumer and Workspace) all reach IMAP/SMTP through Gmail's hosts. */
@@ -44,6 +46,26 @@ function toGoogleAccount(email: string): NewAccount {
     smtp_host: 'smtp.gmail.com',
     smtp_port: 465,
     smtp_secure: 1
+  }
+}
+
+/**
+ * Outlook/Microsoft accounts (consumer and Microsoft 365) reach IMAP/SMTP through
+ * Office 365's hosts — matching the autoconfig `outlook.com` entry. SMTP is 587 with
+ * STARTTLS (secure=0), not implicit TLS, which is what Office 365 expects.
+ */
+function toOutlookAccount(email: string): NewAccount {
+  return {
+    email,
+    provider: 'outlook',
+    auth_type: 'oauth2',
+    display_name: null,
+    imap_host: 'outlook.office365.com',
+    imap_port: 993,
+    imap_secure: 1,
+    smtp_host: 'smtp.office365.com',
+    smtp_port: 587,
+    smtp_secure: 0
   }
 }
 
@@ -71,7 +93,8 @@ export function registerAccountHandlers(
   const resolve = deps.resolveAutoconfig ?? resolveAutoconfig
   const probe = deps.testConnection ?? testConnection
   const keepSecret = deps.storeSecret ?? storeSecret
-  const startOAuth = deps.runGoogleOAuth ?? runGoogleOAuth
+  const startGoogle = deps.runGoogleOAuth ?? runGoogleOAuth
+  const startMicrosoft = deps.runMicrosoftOAuth ?? runMicrosoftOAuth
 
   handleIpc(ipcMain, IpcChannel.AccountAutoconfig, (req) => resolve(req.email))
 
@@ -92,18 +115,21 @@ export function registerAccountHandlers(
     return { ok: true, accountId }
   })
 
-  handleIpc(ipcMain, IpcChannel.AccountStartOauth, async (): Promise<OAuthAccountResult> => {
+  handleIpc(ipcMain, IpcChannel.AccountStartOauth, async (req): Promise<OAuthAccountResult> => {
     // The whole browser round-trip runs in main; the renderer just awaits it. A
     // config/consent/cancel failure comes back as a coded OAuthError → data result
     // (like account:add's DUPLICATE), not a thrown IPC error.
+    const isMicrosoft = req.provider === 'microsoft'
     try {
-      const { email, tokens } = await startOAuth()
+      const { email, tokens } = isMicrosoft ? await startMicrosoft() : await startGoogle()
       const normalized = email.trim().toLowerCase()
       // Re-running the flow for a known account refreshes its tokens, not an error.
       const existing = dao.accounts.getByEmail(normalized)
-      const accountId = existing?.id ?? dao.accounts.create(toGoogleAccount(normalized))
+      const toAccount = isMicrosoft ? toOutlookAccount : toGoogleAccount
+      const accountId = existing?.id ?? dao.accounts.create(toAccount(normalized))
       // Store the whole token bundle through the same safeStorage stub the password
-      // path uses (durable, keyed SecretStore is #24/#72).
+      // path uses (durable, keyed SecretStore is #24/#72). For Microsoft the bundle
+      // includes msal's serialized cache — the refresh token the silent path needs.
       keepSecret(accountId, JSON.stringify(tokens))
       return { ok: true, accountId, email: normalized }
     } catch (error) {

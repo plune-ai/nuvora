@@ -1,5 +1,10 @@
 import { useRef, useState } from 'react'
-import type { ConnectionTestResult, ManualAccountInput, ServerProbe } from '@shared/ipc'
+import type {
+  ConnectionTestResult,
+  ManualAccountInput,
+  OAuthAccountResult,
+  ServerProbe
+} from '@shared/ipc'
 import { validateManualAccount } from '@shared/account-validation'
 import './onboarding.css'
 
@@ -178,11 +183,13 @@ function AddAccountForm(): React.JSX.Element {
     }
   }
 
-  async function handleGoogleOAuth(): Promise<void> {
+  // One handler for every provider — the post-processing is identical; only the
+  // bridge call (startGoogleOAuth / startMicrosoftOAuth) differs, so it's passed in.
+  async function handleOAuth(start: () => Promise<OAuthAccountResult>): Promise<void> {
     setAddError(null)
     setSaving(true)
     try {
-      const result = await window.mailAPI.startGoogleOAuth()
+      const result = await start()
       if (result.ok) {
         setAddedEmail(result.email)
         setForm(EMPTY)
@@ -254,10 +261,22 @@ function AddAccountForm(): React.JSX.Element {
           <button
             type="button"
             className="oauth-google"
-            onClick={() => void handleGoogleOAuth()}
+            onClick={() => void handleOAuth(window.mailAPI.startGoogleOAuth)}
             disabled={saving || testing}
           >
             {saving ? 'Signing in…' : 'Continue with Google'}
+          </button>
+        </div>
+      ) : oauthProvider === 'Outlook' ? (
+        <div className="oauth">
+          <p className="note">Outlook uses OAuth sign-in — no password needed.</p>
+          <button
+            type="button"
+            className="oauth-microsoft"
+            onClick={() => void handleOAuth(window.mailAPI.startMicrosoftOAuth)}
+            disabled={saving || testing}
+          >
+            {saving ? 'Signing in…' : 'Continue with Microsoft'}
           </button>
         </div>
       ) : (

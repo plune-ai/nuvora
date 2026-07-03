@@ -71,6 +71,9 @@ const mailAPI = {
   /** Run the Google OAuth2 sign-in flow (system browser) and add the account (#21). */
   startGoogleOAuth: () => invokeIpc(IpcChannel.AccountStartOauth, { provider: 'google' }),
 
+  /** Run the Microsoft OAuth2 sign-in flow (system browser) and add the account (#22). */
+  startMicrosoftOAuth: () => invokeIpc(IpcChannel.AccountStartOauth, { provider: 'microsoft' }),
+
   /** Subscribe to any typed push channel; returns an unsubscribe function. */
   on: subscribe,
 
