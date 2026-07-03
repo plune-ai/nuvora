@@ -41,6 +41,18 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  // Dev-only: pull the gitignored `.env` into process.env so the OAuth flow (#21)
+  // sees GOOGLE_OAUTH_CLIENT_ID under `npm run dev`. Node auto-loads nothing; a
+  // packaged build reads OAuth config from the real environment (bundled config: a
+  // later task). ponytail: stdlib loadEnvFile, no dotenv dep.
+  if (is.dev) {
+    try {
+      process.loadEnvFile()
+    } catch {
+      // No local .env (or unreadable) — OAuth just stays unconfigured until the env is set.
+    }
+  }
+
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
