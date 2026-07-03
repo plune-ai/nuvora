@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// `accounts/ipc.ts` → `secrets.ts` imports electron's `safeStorage`; stub it so the
-// wiring can be exercised without a real Electron app (matches ipc.test.ts).
+// `accounts/ipc.ts` reaches electron's `safeStorage` (secrets) and, via `oauth.ts`,
+// `shell` (browser opener); stub both so the wiring runs without a real Electron app.
 vi.mock('electron', () => ({
   safeStorage: {
     isEncryptionAvailable: () => false,
     encryptString: (s: string) => Buffer.from(s)
-  }
+  },
+  shell: { openExternal: vi.fn() }
 }))
 
 import { registerAccountHandlers } from '../src/main/accounts/ipc'
@@ -16,6 +17,7 @@ import {
   type ConnectionTestResult,
   type ManualAccountInput
 } from '../src/shared/ipc'
+import { OAuthError, type GoogleOAuthOutcome } from '../src/main/accounts/oauth'
 import type { Dao } from '../src/main/db/dao'
 import type { Account, NewAccount } from '../src/main/db/models'
 
@@ -123,5 +125,62 @@ describe('registerAccountHandlers — delegation', () => {
 
     await ipcMain.handlers[IpcChannel.AccountTestConnection]({}, input)
     expect(testConnection).toHaveBeenCalledWith(input)
+  })
+})
+
+describe('registerAccountHandlers — account:startOAuth', () => {
+  const outcome: GoogleOAuthOutcome = {
+    email: 'Me@Gmail.com',
+    tokens: { access_token: 'at', refresh_token: 'rt', expires_in: 3600, token_type: 'Bearer' }
+  }
+
+  function wire(runGoogleOAuth: () => Promise<GoogleOAuthOutcome>): {
+    dao: Dao
+    storeSecret: ReturnType<typeof vi.fn>
+    run: (req?: unknown) => Promise<unknown>
+  } {
+    const dao = createFakeDao()
+    const storeSecret = vi.fn()
+    const ipcMain = createFakeIpcMain()
+    registerAccountHandlers(ipcMain as never, { dao, storeSecret, runGoogleOAuth })
+    return {
+      dao,
+      storeSecret,
+      run: (req = { provider: 'google' }) => ipcMain.handlers[IpcChannel.AccountStartOauth]({}, req)
+    }
+  }
+
+  it('creates a gmail/oauth2 account, lowercases the email and stores the tokens', async () => {
+    const { dao, storeSecret, run } = wire(vi.fn(async () => outcome))
+    const res = await run()
+    expect(res).toEqual({ ok: true, accountId: 1, email: 'me@gmail.com' })
+    const acct = dao.accounts.getByEmail('me@gmail.com')
+    expect(acct?.provider).toBe('gmail')
+    expect(acct?.auth_type).toBe('oauth2')
+    expect(acct?.imap_host).toBe('imap.gmail.com')
+    expect(storeSecret).toHaveBeenCalledWith(1, JSON.stringify(outcome.tokens))
+  })
+
+  it('re-auth of a known account refreshes tokens without a duplicate', async () => {
+    const { dao, storeSecret, run } = wire(vi.fn(async () => outcome))
+    await run()
+    const res = await run()
+    expect(res).toEqual({ ok: true, accountId: 1, email: 'me@gmail.com' })
+    expect(dao.accounts.list()).toHaveLength(1)
+    expect(storeSecret).toHaveBeenCalledTimes(2)
+  })
+
+  it('turns a coded OAuthError into a data result, not a throw', async () => {
+    const { run } = wire(
+      vi.fn(async () => {
+        throw new OAuthError('OAUTH_NOT_CONFIGURED', 'set GOOGLE_OAUTH_CLIENT_ID')
+      })
+    )
+    const res = await run()
+    expect(res).toEqual({
+      ok: false,
+      code: 'OAUTH_NOT_CONFIGURED',
+      message: 'set GOOGLE_OAUTH_CLIENT_ID'
+    })
   })
 })

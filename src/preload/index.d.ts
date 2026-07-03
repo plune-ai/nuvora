@@ -6,7 +6,8 @@ import type {
   ConnectionTestResult,
   IpcEventMap,
   MailNewEvent,
-  ManualAccountInput
+  ManualAccountInput,
+  OAuthAccountResult
 } from '@shared/ipc'
 
 /** Public bridge exposed on `window.mailAPI` by the preload process. */
@@ -19,6 +20,8 @@ export interface MailbirdApi {
   testConnection: (input: ManualAccountInput) => Promise<ConnectionTestResult>
   /** Persist a validated manual account (#20). */
   addAccount: (input: ManualAccountInput) => Promise<AddAccountResult>
+  /** Run the Google OAuth2 sign-in flow (system browser) and add the account (#21). */
+  startGoogleOAuth: () => Promise<OAuthAccountResult>
   /** Subscribe to a typed push channel (#89); returns an unsubscribe function. */
   on: <C extends keyof IpcEventMap>(
     channel: C,
