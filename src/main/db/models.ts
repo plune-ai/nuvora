@@ -181,3 +181,9 @@ export type NewOutboxItem = {
   attempts?: number
   last_error?: string | null
 }
+
+export interface AccountSecret {
+  account_id: number
+  ciphertext: Uint8Array
+  updated_at: string
+}

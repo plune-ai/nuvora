@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3'
 import { deleteById, getById, insert, updateById, withTransaction } from './crud'
 import type {
   Account,
+  AccountSecret,
   Attachment,
   Contact,
   Folder,
@@ -64,6 +65,17 @@ export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
   listByStatus(status: string): OutboxItem[]
 }
 
+/**
+ * Per-account encrypted secret store (#24). Not a `Repo` — the row has no `id`
+ * PK (keyed 1:1 by `account_id`) and carries opaque ciphertext, not a typed
+ * entity, so it exposes only upsert/read/delete of raw BLOBs.
+ */
+export interface SecretsRepo {
+  put(accountId: number, ciphertext: Uint8Array): void
+  get(accountId: number): Uint8Array | undefined
+  remove(accountId: number): boolean
+}
+
 export interface Dao {
   /** Run a set of writes atomically (rolls back on throw). */
   transaction<T>(fn: () => T): T
@@ -74,6 +86,7 @@ export interface Dao {
   contacts: ContactRepo
   attachments: AttachmentRepo
   outbox: OutboxRepo
+  secrets: SecretsRepo
 }
 
 export function createDao(db: Database): Dao {
@@ -155,6 +168,24 @@ export function createDao(db: Database): Dao {
       update: (id: number, patch: Patch<OutboxItem>): boolean =>
         updateById(db, 'outbox_queue', id, patch, { touchUpdatedAt: true }),
       remove: (id: number): boolean => deleteById(db, 'outbox_queue', id)
+    },
+
+    secrets: {
+      put: (accountId: number, ciphertext: Uint8Array): void => {
+        db.prepare(
+          `INSERT INTO account_secrets (account_id, ciphertext) VALUES (?, ?)
+           ON CONFLICT(account_id) DO UPDATE SET
+             ciphertext = excluded.ciphertext,
+             updated_at = CURRENT_TIMESTAMP`
+        ).run(accountId, ciphertext)
+      },
+      get: (accountId: number): Uint8Array | undefined =>
+        one<Pick<AccountSecret, 'ciphertext'>>(
+          'SELECT ciphertext FROM account_secrets WHERE account_id = ?',
+          accountId
+        )?.ciphertext,
+      remove: (accountId: number): boolean =>
+        db.prepare('DELETE FROM account_secrets WHERE account_id = ?').run(accountId).changes > 0
     }
   }
 }
