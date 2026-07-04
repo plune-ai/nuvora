@@ -96,7 +96,7 @@ function ServerFields(props: {
   )
 }
 
-function AddAccountForm(): React.JSX.Element {
+function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): React.JSX.Element {
   const [form, setForm] = useState<FormState>(EMPTY)
   const [errors, setErrors] = useState<string[]>([])
   const [autoNote, setAutoNote] = useState<string | null>(null)
@@ -107,7 +107,6 @@ function AddAccountForm(): React.JSX.Element {
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
   const [saving, setSaving] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
-  const [addedEmail, setAddedEmail] = useState<string | null>(null)
   // Last email we ran autoconfig for — so re-blurring the field (without changing
   // it) neither re-hits the network nor clobbers server tweaks the user has made.
   const lastAutoEmail = useRef('')
@@ -170,7 +169,7 @@ function AddAccountForm(): React.JSX.Element {
     try {
       const result = await window.mailAPI.addAccount(input)
       if (result.ok) {
-        setAddedEmail(input.email)
+        onAdded(input.email)
         setForm(EMPTY)
         setTestResult(null)
         setAutoNote(null)
@@ -191,7 +190,7 @@ function AddAccountForm(): React.JSX.Element {
     try {
       const result = await start()
       if (result.ok) {
-        setAddedEmail(result.email)
+        onAdded(result.email)
         setForm(EMPTY)
         setTestResult(null)
         setAutoNote(null)
@@ -203,19 +202,6 @@ function AddAccountForm(): React.JSX.Element {
     } finally {
       setSaving(false)
     }
-  }
-
-  if (addedEmail) {
-    return (
-      <div className="onboarding-done">
-        <p>
-          ✓ Added <strong>{addedEmail}</strong>.
-        </p>
-        <button type="button" onClick={() => setAddedEmail(null)}>
-          Add another account
-        </button>
-      </div>
-    )
   }
 
   return (

@@ -234,8 +234,8 @@ session-only in-memory tier — never written to disk in plaintext. `keytar` is 
 ## Onboarding (accounts)
 
 Adding an account is the first thing that fills the database. It lives in
-`src/main/accounts` (main) and `src/renderer/src/onboarding` (the React form),
-talking over four request/response channels in the shared contract:
+`src/main/accounts` (main) and `src/renderer/src/onboarding` (the React picker +
+form), talking over four request/response channels in the shared contract:
 
 - `account:autoconfig` — given an email, `autoconfig.ts` guesses server settings:
   a bundled provider table (Gmail/Outlook/Yahoo/iCloud + aliases) first, then a
@@ -259,6 +259,17 @@ message }`), not thrown errors, so the form can show them per server.
 The password never lands in the `accounts` row: `SecretStore` (`secrets.ts`) encrypts
 it with `safeStorage` and persists only the ciphertext in `account_secrets` (see
 **Secret storage** above) — never plaintext, and removed when the account is deleted.
+
+### Onboarding UI: provider picker (#136)
+
+The renderer opens on a provider-first picker (`onboarding/AddAccount.tsx`) rather than a
+single form. `provider-actions.ts` is a pure routing table (`actionFor`) unit-tested in
+isolation (the renderer has no DOM test env, so the decision logic is extracted);
+`ProviderPicker.tsx` renders it. Google/Microsoft rows call the existing
+`startGoogleOAuth` / `startMicrosoftOAuth` bridges; "Other / Import" drops to the manual
+IMAP/SMTP form (`AddAccountForm.tsx`, autoconfig-driven). Yahoo (#23) and Exchange (#92)
+are disabled "coming soon" rows. No new IPC — the picker is pure renderer re-organisation
+over the flows below.
 
 ### Google OAuth (#21)
 
