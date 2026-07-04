@@ -1,0 +1,142 @@
+/**
+ * Envelope parsing + persistence for initial sync (#79).
+ *
+ * `storeEnvelopes` maps each ImapFlow `FetchMessageObject` from #78's paginated FETCH
+ * (an already-parsed ENVELOPE, FLAGS and BODYSTRUCTURE — no raw RFC parsing needed) into
+ * a `messages` row and upserts it by (folder_id, uid), so a re-fetched page updates in
+ * place instead of duplicating. BODYSTRUCTURE leaves that are attachments or inline (cid)
+ * parts become `attachments` rows carrying only metadata — bodies are lazy-loaded in #80.
+ *
+ * Scope is the envelope alone: thread grouping (thread_id) is #81, and snippet/body_text
+ * are #80, so those columns are left at their defaults here. The work is pure DB (no live
+ * IMAP), hence synchronous and unit-tested against node:sqlite with a fake `Dao`.
+ */
+import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
+
+import type { Dao } from '@main/db/dao'
+import type { NewAttachment, NewMessage } from '@main/db/models'
+
+export interface StoreResult {
+  /** Messages inserted or updated in place. */
+  upserted: number
+  /** Attachment rows linked across all stored messages. */
+  attachments: number
+}
+
+/** Attachment fields derivable from BODYSTRUCTURE alone — `message_id` is added at insert. */
+type ParsedAttachment = Omit<NewAttachment, 'message_id'>
+
+export interface ParsedAttachments {
+  /** Rows to persist: real attachments plus inline (cid) parts the renderer resolves. */
+  rows: ParsedAttachment[]
+  /** True when a part is a real attachment (drives the paperclip), not an inline-only cid image. */
+  hasRealAttachment: boolean
+}
+
+/** Epoch ms from an envelope Date / internalDate (`Date | string`), or null when absent/invalid. */
+function toEpochMs(value: Date | string | undefined): number | null {
+  if (value == null) return null
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
+/**
+ * Map an ImapFlow envelope + flags to a `messages` row. Prefers the header Date; falls
+ * back to the server's INTERNALDATE when a message carries no Date header.
+ */
+export function envelopeToMessage(
+  accountId: number,
+  folderId: number,
+  msg: FetchMessageObject,
+  hasAttachments: boolean
+): NewMessage {
+  const env = msg.envelope ?? {}
+  const from = env.from?.[0]
+  return {
+    account_id: accountId,
+    folder_id: folderId,
+    uid: msg.uid,
+    message_id: env.messageId ?? null,
+    in_reply_to: env.inReplyTo ?? null,
+    subject: env.subject ?? null,
+    from_name: from?.name ?? null,
+    from_address: from?.address ?? null,
+    // Snapshot of To: recipients ({name,address}[]) for list display; NULL when none.
+    to_addresses: env.to?.length ? JSON.stringify(env.to) : null,
+    date: toEpochMs(env.date) ?? toEpochMs(msg.internalDate),
+    seen: msg.flags?.has('\\Seen') ? 1 : 0,
+    flagged: msg.flags?.has('\\Flagged') ? 1 : 0,
+    has_attachments: hasAttachments ? 1 : 0,
+    size: msg.size ?? null
+  }
+}
+
+/**
+ * Walk a BODYSTRUCTURE tree and collect the leaf parts worth an `attachments` row:
+ * anything with `Content-Disposition: attachment`, anything carrying a filename, and
+ * inline parts with a Content-ID (cid: images the renderer needs). Multipart containers
+ * and the plain text/html body parts are skipped.
+ *
+ * `hasRealAttachment` is reported separately from the stored rows: an inline-only cid
+ * image (a signature logo, a newsletter banner) is persisted so the body renderer can
+ * resolve it, but must NOT light up the message's attachment indicator.
+ */
+export function collectAttachments(node: MessageStructureObject | undefined): ParsedAttachments {
+  const rows: ParsedAttachment[] = []
+  let hasRealAttachment = false
+  const walk = (n: MessageStructureObject): void => {
+    if (n.childNodes?.length) {
+      for (const child of n.childNodes) walk(child)
+      return
+    }
+    const disposition = n.disposition?.toLowerCase()
+    const filename = n.dispositionParameters?.filename ?? n.parameters?.name
+    const isInline = disposition === 'inline'
+    // Real (paperclip) attachment: explicitly attached, or a named part that isn't inline.
+    const isRealAttachment = disposition === 'attachment' || (!isInline && !!filename)
+    // Also persist inline parts with a Content-ID so the renderer can resolve cid: refs.
+    const isStorable = isRealAttachment || !!filename || (isInline && !!n.id)
+    if (!isStorable) return
+    if (isRealAttachment) hasRealAttachment = true
+    rows.push({
+      filename: filename ?? null,
+      mime_type: n.type ?? null,
+      size: n.size ?? null,
+      content_id: n.id ?? null,
+      part_id: n.part ?? null, // BODY[part] address for the lazy download in #80
+      storage_path: null
+    })
+  }
+  if (node) walk(node)
+  return { rows, hasRealAttachment }
+}
+
+/**
+ * Upsert a page of fetched envelopes and their attachment metadata. The whole page runs
+ * in one transaction — atomic, and far cheaper than a commit per row.
+ */
+export function storeEnvelopes(
+  dao: Dao,
+  accountId: number,
+  folderId: number,
+  messages: FetchMessageObject[]
+): StoreResult {
+  return dao.transaction(() => {
+    let attachments = 0
+    for (const msg of messages) {
+      const { rows, hasRealAttachment } = collectAttachments(msg.bodyStructure)
+      const messageId = dao.messages.upsert(
+        envelopeToMessage(accountId, folderId, msg, hasRealAttachment)
+      )
+      // Re-parse is idempotent: drop prior attachment rows, re-insert from BODYSTRUCTURE.
+      // ponytail: full replace is fine pre-#80 (nothing is downloaded yet). Once #80 stores
+      // storage_path, switch to upsert-by-(message_id, part_id) so downloads survive re-sync.
+      dao.attachments.removeByMessage(messageId)
+      for (const att of rows) {
+        dao.attachments.create({ message_id: messageId, ...att })
+        attachments += 1
+      }
+    }
+    return { upserted: messages.length, attachments }
+  })
+}

@@ -55,6 +55,16 @@ All notable changes to this project are documented here. The format is based on
   **resume is by UID checkpoint** (each page reports its lowest UID as the `cursor` to pass
   back as `fromUid`). Fetch-only: parsing + DB upsert are #79, persisting the cursor is the
   sync loop (#82). Still a tested module under `src/main/sync/`, not wired into a live loop.
+- Sync engine — **envelope parsing + persistence** (#79): `sync/messages.ts` `storeEnvelopes`
+  maps each fetched envelope (#78) into a `messages` row and **upserts by (folder_id, uid)**, so
+  re-fetching a page updates in place instead of duplicating — while preserving columns later
+  slices own (`thread_id` #81, bodies #80). ImapFlow already parses ENVELOPE, so this maps
+  fields (subject, From/To, date with an INTERNALDATE fallback, Message-ID, flags) rather than
+  re-parsing raw headers. **BODYSTRUCTURE** is walked into `attachments` rows — metadata only
+  (filename, MIME type, size, Content-ID, part id); bodies are downloaded lazily in #80 — and an
+  inline-only cid image is stored for the renderer without lighting up `has_attachments`. Backed
+  by a generic `crud.upsert` (INSERT … ON CONFLICT … RETURNING id). Still a tested module under
+  `src/main/sync/`, not yet wired into a live loop (#82).
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).

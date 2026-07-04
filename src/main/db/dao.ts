@@ -1,6 +1,6 @@
 import type { Database } from 'better-sqlite3'
 
-import { deleteById, getById, insert, updateById, withTransaction } from './crud'
+import { deleteById, getById, insert, updateById, upsert, withTransaction } from './crud'
 import type {
   Account,
   AccountSecret,
@@ -53,6 +53,8 @@ export interface ThreadRepo extends Repo<Thread, NewThread> {
   listByAccount(accountId: number): Thread[]
 }
 export interface MessageRepo extends Repo<Message, NewMessage> {
+  /** Insert, or update in place when (folder_id, uid) already exists. Returns the row id. */
+  upsert(data: NewMessage): number
   listByFolder(folderId: number): Message[]
   listByThread(threadId: number): Message[]
 }
@@ -61,6 +63,8 @@ export interface ContactRepo extends Repo<Contact, NewContact> {
 }
 export interface AttachmentRepo extends Repo<Attachment, NewAttachment> {
   listByMessage(messageId: number): Attachment[]
+  /** Drop every attachment of a message; returns how many rows were removed. */
+  removeByMessage(messageId: number): number
 }
 export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
   listByStatus(status: string): OutboxItem[]
@@ -135,6 +139,7 @@ export function createDao(db: Database): Dao {
 
     messages: {
       create: (data: NewMessage): number => insert(db, 'messages', data),
+      upsert: (data: NewMessage): number => upsert(db, 'messages', data, ['folder_id', 'uid']),
       get: (id: number): Message | undefined => getById<Message>(db, 'messages', id),
       listByFolder: (folderId: number): Message[] =>
         all<Message>('SELECT * FROM messages WHERE folder_id = ? ORDER BY date DESC', folderId),
@@ -160,7 +165,9 @@ export function createDao(db: Database): Dao {
         all<Attachment>('SELECT * FROM attachments WHERE message_id = ? ORDER BY id', messageId),
       update: (id: number, patch: Patch<Attachment>): boolean =>
         updateById(db, 'attachments', id, patch),
-      remove: (id: number): boolean => deleteById(db, 'attachments', id)
+      remove: (id: number): boolean => deleteById(db, 'attachments', id),
+      removeByMessage: (messageId: number): number =>
+        Number(db.prepare('DELETE FROM attachments WHERE message_id = ?').run(messageId).changes)
     },
 
     outbox: {

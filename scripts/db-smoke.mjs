@@ -144,6 +144,32 @@ try {
     `[db-smoke] #24 secrets OK — BLOB+cascade, safeStorage=${safeStorageChecked ? 'checked' : 'unavailable'}`
   )
 
+  // #79: upsert-by-(folder_id, uid) with RETURNING id — the one construct the sync
+  // envelope store (dao.messages.upsert) leans on that Vitest only exercises on
+  // node:sqlite. Prove the real engine returns the conflicting row's id on the UPDATE
+  // path (lastInsertRowid does not) and updates in place instead of duplicating.
+  db.prepare(
+    "INSERT INTO accounts (email, provider, auth_type) VALUES ('m@x.com','imap','password')"
+  ).run()
+  const mAcc = db.prepare("SELECT id FROM accounts WHERE email = 'm@x.com'").get().id
+  const mFolder = Number(
+    db.prepare("INSERT INTO folders (account_id, name) VALUES (?, 'INBOX')").run(mAcc)
+      .lastInsertRowid
+  )
+  const upsertSql = `INSERT INTO messages (account_id, folder_id, uid, subject) VALUES (?, ?, 42, ?)
+     ON CONFLICT (folder_id, uid) DO UPDATE SET subject = excluded.subject
+     RETURNING id`
+  const firstId = db.prepare(upsertSql).get(mAcc, mFolder, 'v1').id
+  const secondId = db.prepare(upsertSql).get(mAcc, mFolder, 'v2').id
+  assert.strictEqual(secondId, firstId, 'upsert RETURNING did not yield the conflicting row id')
+  const msgCount = db
+    .prepare('SELECT COUNT(*) AS n FROM messages WHERE folder_id = ? AND uid = 42')
+    .get(mFolder).n
+  assert.strictEqual(msgCount, 1, 'upsert duplicated a (folder, uid) row')
+  const finalSubject = db.prepare('SELECT subject FROM messages WHERE id = ?').get(firstId).subject
+  assert.strictEqual(finalSubject, 'v2', 'upsert did not update the row in place')
+  console.log('[db-smoke] #79 messages upsert OK — RETURNING id stable on update, no duplicate')
+
   console.log(
     `[db-smoke] OK — wrote+read row, journal_mode=${mode}, schema tables=${expectedTables.length}, abi=${process.versions.modules}`
   )
