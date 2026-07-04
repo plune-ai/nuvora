@@ -1,0 +1,224 @@
+import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'better-sqlite3'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
+import schema001 from '../src/main/db/migrations/001_init.sql?raw'
+import schema003 from '../src/main/db/migrations/003_folder_sync_state.sql?raw'
+import { createDao, type Dao } from '../src/main/db/dao'
+import { collectAttachments, storeEnvelopes } from '../src/main/sync/messages'
+
+// Same node:sqlite substitution as sync-folders.test.ts (better-sqlite3 can't load
+// under Vitest). Schema comes straight from the shipped migration SQL so the test
+// can't drift from production DDL. A fixed account + INBOX folder is the context
+// every case upserts into.
+
+let raw: DatabaseSync
+let dao: Dao
+let accountId: number
+let folderId: number
+
+beforeEach(() => {
+  raw = new DatabaseSync(':memory:')
+  raw.exec('PRAGMA foreign_keys = ON')
+  raw.exec(schema001)
+  raw.exec(schema003)
+  dao = createDao(raw as unknown as Database)
+  accountId = dao.accounts.create({ email: 'a@x.com', provider: 'imap', auth_type: 'password' })
+  folderId = dao.folders.create({ account_id: accountId, name: 'INBOX' })
+})
+
+/** A fetched envelope with sensible defaults; `over` replaces any top-level field. */
+function msg(uid: number, over: Partial<FetchMessageObject> = {}): FetchMessageObject {
+  return {
+    seq: uid,
+    uid,
+    size: 1000,
+    flags: new Set<string>(),
+    envelope: {
+      date: new Date('2026-01-02T03:04:05Z'),
+      subject: `Subject ${uid}`,
+      messageId: `<msg-${uid}@x.com>`,
+      inReplyTo: undefined,
+      from: [{ name: 'Alice', address: 'alice@x.com' }],
+      to: [{ name: 'Bob', address: 'bob@x.com' }]
+    },
+    ...over
+  } as FetchMessageObject
+}
+
+describe('storeEnvelopes', () => {
+  it('parses an envelope into a message row', () => {
+    const res = storeEnvelopes(dao, accountId, folderId, [msg(10, { flags: new Set(['\\Seen']) })])
+
+    expect(res).toEqual({ upserted: 1, attachments: 0 })
+    const rows = dao.messages.listByFolder(folderId)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      account_id: accountId,
+      folder_id: folderId,
+      uid: 10,
+      message_id: '<msg-10@x.com>',
+      subject: 'Subject 10',
+      from_name: 'Alice',
+      from_address: 'alice@x.com',
+      seen: 1,
+      flagged: 0,
+      has_attachments: 0,
+      size: 1000
+    })
+    expect(rows[0].date).toBe(new Date('2026-01-02T03:04:05Z').getTime())
+    expect(JSON.parse(rows[0].to_addresses!)).toEqual([{ name: 'Bob', address: 'bob@x.com' }])
+  })
+
+  it('upserts by (folder, uid): re-storing updates in place, not duplicating', () => {
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { flags: new Set() })])
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { flags: new Set(['\\Seen', '\\Flagged']) })])
+
+    const rows = dao.messages.listByFolder(folderId)
+    expect(rows).toHaveLength(1) // one row, updated in place
+    expect(rows[0]).toMatchObject({ seen: 1, flagged: 1 })
+  })
+
+  it('keeps a per-(folder,uid) row even when message_id repeats (threading is #81)', () => {
+    // The same message in two mailbox slots is two legitimate rows; message_id is
+    // stored/indexed for #81 to thread on, not collapsed here.
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, { envelope: { messageId: '<dup@x.com>' } }),
+      msg(11, { envelope: { messageId: '<dup@x.com>' } })
+    ])
+
+    const rows = dao.messages.listByFolder(folderId)
+    expect(rows).toHaveLength(2)
+    expect(rows.every((r) => r.message_id === '<dup@x.com>')).toBe(true)
+  })
+
+  it('links attachments from BODYSTRUCTURE without downloading bodies', () => {
+    const bodyStructure: MessageStructureObject = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 100 },
+        {
+          part: '2',
+          type: 'application/pdf',
+          size: 5000,
+          disposition: 'attachment',
+          dispositionParameters: { filename: 'report.pdf' }
+        }
+      ]
+    }
+    const res = storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+
+    expect(res.attachments).toBe(1)
+    const mid = dao.messages.listByFolder(folderId)[0].id
+    expect(dao.messages.get(mid)!.has_attachments).toBe(1)
+    const atts = dao.attachments.listByMessage(mid)
+    expect(atts).toHaveLength(1)
+    expect(atts[0]).toMatchObject({
+      filename: 'report.pdf',
+      mime_type: 'application/pdf',
+      size: 5000,
+      part_id: '2',
+      storage_path: null // body not downloaded yet (#80)
+    })
+  })
+
+  it('records no attachments for a text/html alternative body', () => {
+    const bodyStructure: MessageStructureObject = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 100 },
+        { part: '2', type: 'text/html', size: 200 }
+      ]
+    }
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+
+    const mid = dao.messages.listByFolder(folderId)[0].id
+    expect(dao.messages.get(mid)!.has_attachments).toBe(0)
+    expect(dao.attachments.listByMessage(mid)).toEqual([])
+  })
+
+  it('does not duplicate attachments when an envelope is re-stored', () => {
+    const bodyStructure: MessageStructureObject = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 100 },
+        {
+          part: '2',
+          type: 'image/png',
+          size: 900,
+          disposition: 'attachment',
+          dispositionParameters: { filename: 'a.png' }
+        }
+      ]
+    }
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+
+    const mid = dao.messages.listByFolder(folderId)[0].id
+    expect(dao.attachments.listByMessage(mid)).toHaveLength(1)
+  })
+
+  it('captures an inline part with a Content-ID as an attachment', () => {
+    const bodyStructure: MessageStructureObject = {
+      type: 'multipart/related',
+      childNodes: [
+        { part: '1', type: 'text/html', size: 100 },
+        { part: '2', type: 'image/png', size: 400, id: '<logo@x>', disposition: 'inline' }
+      ]
+    }
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+
+    const mid = dao.messages.listByFolder(folderId)[0].id
+    const atts = dao.attachments.listByMessage(mid)
+    expect(atts).toHaveLength(1) // stored so the renderer can resolve cid:
+    expect(atts[0]).toMatchObject({ content_id: '<logo@x>', part_id: '2', mime_type: 'image/png' })
+    expect(dao.messages.get(mid)!.has_attachments).toBe(0) // inline-only ≠ paperclip
+  })
+
+  it('falls back to internalDate when the envelope carries no Date header', () => {
+    const internalDate = new Date('2025-12-31T00:00:00Z')
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, { envelope: { subject: 'no date' }, internalDate })
+    ])
+
+    expect(dao.messages.listByFolder(folderId)[0].date).toBe(internalDate.getTime())
+  })
+
+  it('stores an empty page without error', () => {
+    expect(storeEnvelopes(dao, accountId, folderId, [])).toEqual({ upserted: 0, attachments: 0 })
+    expect(dao.messages.listByFolder(folderId)).toEqual([])
+  })
+})
+
+describe('collectAttachments', () => {
+  it('returns nothing for a simple single-part text body', () => {
+    expect(collectAttachments({ part: '1', type: 'text/plain', size: 10 })).toEqual({
+      rows: [],
+      hasRealAttachment: false
+    })
+  })
+
+  it('ignores undefined body structure', () => {
+    expect(collectAttachments(undefined)).toEqual({ rows: [], hasRealAttachment: false })
+  })
+
+  it('flags a real attachment but not an inline-only cid image', () => {
+    const real = collectAttachments({
+      part: '2',
+      type: 'application/pdf',
+      disposition: 'attachment',
+      dispositionParameters: { filename: 'a.pdf' }
+    })
+    expect(real.hasRealAttachment).toBe(true)
+
+    const inlineOnly = collectAttachments({
+      part: '2',
+      type: 'image/png',
+      id: '<cid@x>',
+      disposition: 'inline'
+    })
+    expect(inlineOnly.rows).toHaveLength(1) // still stored
+    expect(inlineOnly.hasRealAttachment).toBe(false) // but no paperclip
+  })
+})

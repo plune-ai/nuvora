@@ -33,6 +33,38 @@ export function insert(db: Database, table: string, data: WriteData): number {
   return Number(info.lastInsertRowid)
 }
 
+/**
+ * Insert a row, or update the conflicting one when `conflictColumns` collide, and
+ * return its id (new or existing). Only defined columns are written; conflict-key
+ * columns are excluded from the UPDATE SET (no point rewriting them to themselves).
+ * Uses `RETURNING id` because on the update path `lastInsertRowid` is *not* the
+ * conflicting row. `conflictColumns` must be a real UNIQUE/PK constraint on `table`.
+ */
+export function upsert(
+  db: Database,
+  table: string,
+  data: WriteData,
+  conflictColumns: string[]
+): number {
+  const entries = definedEntries(data)
+  if (entries.length === 0) throw new Error(`upsert into ${table} with no columns`)
+  const cols = entries.map(([k]) => k).join(', ')
+  const placeholders = entries.map(() => '?').join(', ')
+  const updatable = entries.filter(([k]) => !conflictColumns.includes(k)).map(([k]) => k)
+  // If every provided column is a conflict key there is nothing new to write; setting a
+  // key to its own excluded value keeps the row and still triggers RETURNING.
+  const setCols = updatable.length > 0 ? updatable : conflictColumns
+  const assignments = setCols.map((k) => `${k} = excluded.${k}`).join(', ')
+  const row = db
+    .prepare(
+      `INSERT INTO ${table} (${cols}) VALUES (${placeholders})
+       ON CONFLICT (${conflictColumns.join(', ')}) DO UPDATE SET ${assignments}
+       RETURNING id`
+    )
+    .get(...entries.map(([, v]) => v as SqlValue)) as { id: number }
+  return row.id
+}
+
 /** Fetch a row by primary key, or `undefined` if absent. */
 export function getById<T>(db: Database, table: string, id: number): T | undefined {
   return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as T | undefined
