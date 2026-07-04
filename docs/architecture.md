@@ -336,6 +336,41 @@ Grant the delegated **Office 365 Exchange Online** scopes `IMAP.AccessAsUser.All
 `SMTP.Send` (plus `offline_access`). Until `MICROSOFT_OAUTH_CLIENT_ID` is set, the flow
 returns `{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
 
+### XOAUTH2 & token refresh (#25)
+
+Stored OAuth credentials become working IMAP/SMTP logins through two small modules, both
+with every side effect injected so they run under Vitest with no live tokens.
+
+**Normalized credential.** Onboarding and refresh persist one shape via `SecretStore`
+(#24): `StoredCredential { accessToken, refreshToken?, expiresAt /* epoch ms */, cache? }`.
+Google's token response carries a _relative_ `expires_in`, so `credentialFromGoogle` stamps
+an absolute `expiresAt = now + expires_in*1000`; Microsoft's `expiresOn` is already absolute
+(`credentialFromMicrosoft`). The refresh decision is then a single `expiresAt − now`
+comparison regardless of provider.
+
+**AuthProvider (`auth-provider.ts`).** `getAccessToken(account, store)` returns a valid
+`{ user, accessToken }`: if the stored token is more than a 60s skew from expiry it is
+returned as-is; otherwise it is refreshed by provider — Google via `refreshGoogleTokens`
+(a `grant_type=refresh_token` POST; Google usually omits a new refresh token, so the old one
+is preserved), Outlook via `refreshMicrosoftTokens` (`acquireTokenSilent` against the
+rehydrated msal cache) — then normalized, re-persisted, and returned. `forceRefresh` skips
+the freshness check. Yahoo and unknown providers return a coded `NOT_IMPLEMENTED` (#23).
+
+**Verify path (`oauth-connect.ts`).** `verifyOAuthConnection(account, store)` builds XOAUTH2
+`imapflow` / `nodemailer` clients (`auth: { user, accessToken }` and `auth: { type: 'OAuth2',
+… }`) and probes both concurrently, exactly like the password-path `probe.ts`, returning a
+`ConnectionTestResult` (outcomes are data). Each leg runs through `withRefreshRetry`: on an
+authentication failure (imapflow `authenticationFailed`, SMTP 535/`EAUTH`) it calls
+`forceRefresh` and retries once; a non-auth host/network error is surfaced without a refresh.
+This is the tested template the sync engine (#26) will consume for live connections; there is
+no verify IPC channel yet (no UI consumer).
+
+`test/auth-provider.test.ts` and `test/oauth-connect.test.ts` cover the freshness gate,
+per-provider refresh, refresh-token preservation, the `NO_CREDENTIAL` / `NOT_IMPLEMENTED`
+codes and the reactive retry with injected fakes. **No CI smoke:** a real XOAUTH2 handshake
+needs live Google/Microsoft tokens, which CI cannot hold — verification is the unit tests
+plus manual dev testing once a real account is signed in.
+
 ## Sync (planned)
 
 Email sync is a Phase 1 concern (epic #2) and does not exist yet; this is the

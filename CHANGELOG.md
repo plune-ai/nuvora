@@ -38,6 +38,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- SASL **XOAUTH2** authentication for IMAP (imapflow) and SMTP (nodemailer) plus
+  automatic OAuth token refresh (#25). A unified `AuthProvider`
+  (`accounts/auth-provider.ts`) reads the durable `SecretStore` (#24) and returns a
+  currently-valid access token — refreshing and re-persisting when it is within a minute
+  of expiry — dispatching per provider: Google via a new `refreshGoogleTokens` token POST,
+  Microsoft via the existing `acquireTokenSilent` cache refresh, Yahoo a documented
+  not-yet-implemented slot (#23). OAuth credentials are now persisted in one normalized
+  shape (`StoredCredential`, absolute `expiresAt`) at both onboarding and refresh.
+  `verifyOAuthConnection` (`accounts/oauth-connect.ts`) proves the XOAUTH2 path end to end
+  and force-refreshes once on an auth failure before giving up. Every side effect is
+  injected, so the whole arc is unit-tested with no live tokens; the live IMAP/SMTP sync
+  that consumes it is #26.
 - Durable, encrypted-at-rest storage of account credentials via Electron `safeStorage`
   (`account_secrets` table, `SecretStore`); in-memory fallback when the OS keychain is
   unavailable, never plaintext on disk (#24).
