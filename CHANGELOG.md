@@ -38,6 +38,15 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Sync engine, first slice — initial sync (#77): a held-open **authenticated IMAP
+  connection** (`sync/connection.ts` `openImap` — a SASL XOAUTH2 token from the
+  `AuthProvider` for OAuth accounts, the stored password otherwise; unlike the credential
+  probes it stays logged in for the caller to drive) and **folder sync-point recording**
+  (`sync/folders.ts` `syncFolder` — EXAMINE a folder and persist its UIDVALIDITY / UIDNEXT
+  / HIGHESTMODSEQ into `folders`, flagging the folder for a full resync when UIDVALIDITY
+  changes). Migration v3 adds `folders.highest_modseq` (64-bit modseq stored as TEXT) and a
+  `needs_resync` flag. Built as tested modules under `src/main/sync/`, not yet wired into a
+  live loop (#78+).
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).

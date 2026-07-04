@@ -65,6 +65,25 @@ try {
   )
   db.exec(readFileSync(schema2Path, 'utf8'))
 
+  // Apply migration v3 (#77) — folder sync-state columns — from the same shipped
+  // .sql, then confirm the new columns exist. This is the only place the v3 DDL
+  // runs against the real (better-sqlite3 / Electron ABI) engine; Vitest exercises
+  // it on node:sqlite.
+  const schema3Path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'src',
+    'main',
+    'db',
+    'migrations',
+    '003_folder_sync_state.sql'
+  )
+  db.exec(readFileSync(schema3Path, 'utf8'))
+  const folderCols = new Set(db.pragma('table_info(folders)').map((c) => c.name))
+  for (const col of ['highest_modseq', 'needs_resync']) {
+    assert.ok(folderCols.has(col), `missing folders.${col} after applying schema v3`)
+  }
+
   const expectedTables = [
     'accounts',
     'folders',

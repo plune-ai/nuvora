@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3'
 import schema001 from './migrations/001_init.sql?raw'
 import schema002 from './migrations/002_account_secrets.sql?raw'
+import schema003 from './migrations/003_folder_sync_state.sql?raw'
 
 /**
  * Versioned schema migrations (#17).
@@ -22,7 +23,8 @@ export interface Migration {
 
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'init', sql: schema001 },
-  { version: 2, name: 'account_secrets', sql: schema002 }
+  { version: 2, name: 'account_secrets', sql: schema002 },
+  { version: 3, name: 'folder_sync_state', sql: schema003 }
 ]
 
 /** Runner-owned bookkeeping table; created before any migration runs. */
