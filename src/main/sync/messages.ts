@@ -41,6 +41,26 @@ function toEpochMs(value: Date | string | undefined): number | null {
 }
 
 /**
+ * Extract the raw `References` value from the header block imapflow returns for
+ * `BODY[HEADER.FIELDS (REFERENCES)]` (#143). Unfolds RFC 5322 continuation lines (a long
+ * References list wraps across lines, each continuation indented by whitespace) into the
+ * single space-separated string `reference_ids` stores; null when the header is absent or
+ * empty. The `<>`-stripping and splitting into individual IDs is threading's `parseReferences`.
+ */
+export function parseReferencesHeader(headers: Buffer | undefined): string | null {
+  if (!headers?.length) return null
+  // Only References was requested, but match defensively: the field line plus any folded
+  // continuation lines (those starting with a space/tab), then collapse the folds to spaces.
+  const match = /^references:[ \t]*(.*(?:\r?\n[ \t]+.*)*)/im.exec(headers.toString('utf8'))
+  if (!match) return null
+  const value = match[1]
+    .replace(/\r?\n[ \t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return value.length ? value : null
+}
+
+/**
  * Map an ImapFlow envelope + flags to a `messages` row. Prefers the header Date; falls
  * back to the server's INTERNALDATE when a message carries no Date header.
  */
@@ -58,6 +78,7 @@ export function envelopeToMessage(
     uid: msg.uid,
     message_id: env.messageId ?? null,
     in_reply_to: env.inReplyTo ?? null,
+    reference_ids: parseReferencesHeader(msg.headers),
     subject: env.subject ?? null,
     from_name: from?.name ?? null,
     from_address: from?.address ?? null,

@@ -45,7 +45,7 @@ describe('fetchEnvelopes', () => {
     expect(pages.map((p) => p.cursor)).toEqual([5, 2, 1])
   })
 
-  it('requests UID/FLAGS/ENVELOPE/BODYSTRUCTURE/INTERNALDATE/SIZE', async () => {
+  it('requests UID/FLAGS/ENVELOPE/BODYSTRUCTURE/INTERNALDATE/SIZE + References header', async () => {
     const client = fakeClient([1, 2])
     await drain(fetchEnvelopes(client, { pageSize: 10 }))
 
@@ -55,7 +55,8 @@ describe('fetchEnvelopes', () => {
       envelope: true,
       bodyStructure: true,
       internalDate: true,
-      size: true
+      size: true,
+      headers: ['references'] // #143: the References header the parsed ENVELOPE omits
     })
   })
 
