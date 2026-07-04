@@ -74,6 +74,15 @@ All notable changes to this project are documented here. The format is based on
   instead of orphaning the file. The message-open trigger and background prefetch of the last N
   bodies are the sync loop (#82). Still a tested module under `src/main/sync/`, not wired into a
   live loop.
+- Sync engine — **message threading** (#81): `sync/threading.ts` groups an account's messages into
+  `threads` with a union-find over the reply graph — a JWZ-style pass that unites messages by
+  `In-Reply-To` / `References` (tolerating a missing intermediate) and by a shared Message-ID across
+  folders, then falls back to a normalized subject (Re:/Fwd:/… stripped) within a 7-day window so a
+  reply whose headers were dropped still lands on its conversation. `rebuildThreads` rewrites the
+  account's `threads` rows (subject, `last_message_at`, `message_count`, `unread_count`) idempotently.
+  Note: ENVELOPE has no `References` header, so `reference_ids` is unpopulated today — threading runs
+  on `In-Reply-To` + subject and strengthens once a follow-up fills `reference_ids`. Still a tested
+  module under `src/main/sync/`, not wired into a live loop (#82).
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).
