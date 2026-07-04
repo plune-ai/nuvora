@@ -43,10 +43,20 @@ export interface AuthProviderDeps {
     clientSecret?: string
   }) => Promise<OAuthTokens>
   refreshMicrosoft?: (cache: string) => Promise<MicrosoftTokens>
+  /**
+   * Single-flight registry keyed by account id (#76). Concurrent refreshes for the
+   * same account collapse onto one in-flight promise. Defaults to a module-global map so
+   * the dedup holds process-wide across independent callers (a sync loop + a reactive 401
+   * can share one refresh); inject a fresh map to isolate a test.
+   */
+  inflight?: Map<number, Promise<AccessToken>>
 }
 
 /** Refresh if the stored token expires within this window (clock-skew guard). */
 const SKEW_MS = 60_000
+
+/** Process-wide single-flight registry (#76): at most one refresh per account in flight. */
+const globalInflight = new Map<number, Promise<AccessToken>>()
 
 /** Normalize Google's (relative-expiry) token response to a StoredCredential. */
 export function credentialFromGoogle(t: OAuthTokens, now: number): StoredCredential {
@@ -117,8 +127,37 @@ async function refreshByProvider(
 }
 
 /**
+ * Single-flight wrapper around {@link refreshByProvider} (#76). Concurrent refreshes for
+ * one account share a single in-flight promise, so N callers that hit an expired token (a
+ * sync sweep opening many folders, a burst of reactive 401s) trigger exactly ONE network
+ * refresh and all receive the same freshly-minted token. The slot is cleared once the
+ * refresh settles — success OR failure — so a revoked-token rejection does not poison the
+ * account: the next caller (e.g. after re-auth) starts a fresh attempt, not a dead promise.
+ */
+function dedupRefresh(
+  account: Account,
+  cred: StoredCredential,
+  store: SecretStore,
+  deps: AuthProviderDeps,
+  now: number
+): Promise<AccessToken> {
+  const inflight = deps.inflight ?? globalInflight
+  const existing = inflight.get(account.id)
+  if (existing) return existing
+  // refreshByProvider is async — a sync throw inside it becomes a rejected promise, never a
+  // sync throw here — so `.set` below always runs before `.finally`'s `.delete`. Race-free:
+  // the get/set pair is synchronous, so no second caller interleaves between them.
+  const pending = refreshByProvider(account, cred, store, deps, now).finally(() => {
+    inflight.delete(account.id)
+  })
+  inflight.set(account.id, pending)
+  return pending
+}
+
+/**
  * Return a currently-valid access token for an OAuth account: the stored one if it is
  * more than `SKEW_MS` from expiry, otherwise a freshly refreshed + re-persisted one.
+ * Concurrent refreshes are deduplicated per account (single-flight, #76).
  */
 export async function getAccessToken(
   account: Account,
@@ -130,10 +169,14 @@ export async function getAccessToken(
   if (cred.expiresAt - now > SKEW_MS) {
     return { user: account.email, accessToken: cred.accessToken }
   }
-  return refreshByProvider(account, cred, store, deps, now)
+  return dedupRefresh(account, cred, store, deps, now)
 }
 
-/** Refresh unconditionally (the reactive 401 path), skipping the freshness check. */
+/**
+ * Refresh unconditionally (the reactive 401 path), skipping the freshness check. Still
+ * single-flight (#76): if a refresh for this account is already running it joins that one
+ * rather than minting a redundant second refresh.
+ */
 export async function forceRefresh(
   account: Account,
   store: SecretStore,
@@ -141,5 +184,5 @@ export async function forceRefresh(
 ): Promise<AccessToken> {
   const now = (deps.now ?? Date.now)()
   const cred = readCredential(account, store)
-  return refreshByProvider(account, cred, store, deps, now)
+  return dedupRefresh(account, cred, store, deps, now)
 }

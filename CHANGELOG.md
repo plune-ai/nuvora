@@ -97,6 +97,15 @@ All notable changes to this project are documented here. The format is based on
   consumer of the #89 pipe) shows per-account progress with a Cancel button. The orchestrator stays pure
   (unit-tested with a fake client + node:sqlite); opening the socket and the queue/cancel registry are
   the manager's job. Catching up on _new_ mail after the first sweep is incremental sync (#83).
+- **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
+  token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
+  share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`
+  and `forceRefresh` (`accounts/auth-provider.ts`) route through a per-account promise registry
+  (a process-wide default, injectable for tests); concurrent callers await the same
+  freshly-minted token and it is persisted once. The slot is cleared when the refresh settles —
+  success _or_ failure — so a revoked-token rejection doesn't poison the account: the next
+  attempt (after re-auth) starts clean rather than replaying a dead promise. Made real by the
+  live sync loop (#82), which is the first code to refresh concurrently.
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).
