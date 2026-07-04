@@ -47,6 +47,7 @@ export interface AccountRepo extends Repo<Account, NewAccount> {
 }
 export interface FolderRepo extends Repo<Folder, NewFolder> {
   listByAccount(accountId: number): Folder[]
+  getByName(accountId: number, name: string): Folder | undefined
 }
 export interface ThreadRepo extends Repo<Thread, NewThread> {
   listByAccount(accountId: number): Thread[]
@@ -114,6 +115,8 @@ export function createDao(db: Database): Dao {
       get: (id: number): Folder | undefined => getById<Folder>(db, 'folders', id),
       listByAccount: (accountId: number): Folder[] =>
         all<Folder>('SELECT * FROM folders WHERE account_id = ? ORDER BY name', accountId),
+      getByName: (accountId: number, name: string): Folder | undefined =>
+        one<Folder>('SELECT * FROM folders WHERE account_id = ? AND name = ?', accountId, name),
       update: (id: number, patch: Patch<Folder>): boolean => updateById(db, 'folders', id, patch),
       remove: (id: number): boolean => deleteById(db, 'folders', id)
     },

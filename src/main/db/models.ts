@@ -44,6 +44,10 @@ export interface Folder {
   role: string | null
   uid_validity: number | null
   uid_next: number | null
+  /** IMAP HIGHESTMODSEQ (CONDSTORE); 64-bit, stored as TEXT. NULL without CONDSTORE. */
+  highest_modseq: string | null
+  /** 1 when a UIDVALIDITY change invalidated cached UIDs → folder needs a full resync. */
+  needs_resync: number
   unread_count: number
   total_count: number
   created_at: string
@@ -55,6 +59,7 @@ export type NewFolder = {
   role?: string | null
   uid_validity?: number | null
   uid_next?: number | null
+  highest_modseq?: string | null
   unread_count?: number
   total_count?: number
 }

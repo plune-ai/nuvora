@@ -382,10 +382,11 @@ codes and the reactive retry with injected fakes. **No CI smoke:** a real XOAUTH
 needs live Google/Microsoft tokens, which CI cannot hold — verification is the unit tests
 plus manual dev testing once a real account is signed in.
 
-## Sync (planned)
+## Sync
 
-Email sync is a Phase 1 concern (epic #2) and does not exist yet; this is the
-intended high-level shape so the seams above are built to fit it.
+Email sync is a Phase 1 concern (epic #2), built **bottom-up**: each piece lands as a
+tested module in `src/main/sync/` before it is wired into a live loop, so the seams
+above are built to fit.
 
 A **sync engine** in the main process keeps the local database in step with each
 account's IMAP server:
@@ -396,6 +397,19 @@ account's IMAP server:
   (CONDSTORE / QRESYNC) and receive new mail pushed in real time via **IMAP IDLE**.
 - **Outbox** (#31) — outgoing actions (send, move, delete) are queued locally and
   replayed to the server, so the client works offline and reconciles on reconnect.
+
+Landed so far (tested modules, not yet driven by a live loop):
+
+- **Authenticated connection** (`sync/connection.ts`, #77) — `openImap(account, store)`
+  opens a held-open `ImapFlow`, branching on auth type: a XOAUTH2 access token from the
+  `AuthProvider` (#25) for OAuth accounts, the stored password (#90) otherwise. Unlike the
+  credential probes (`oauth-connect` / `probe`), it does **not** log out — the caller owns
+  the connection's lifecycle.
+- **Folder sync points** (`sync/folders.ts`, #77) — `syncFolder(client, dao, account, name)`
+  EXAMINEs a folder and records its UIDVALIDITY / UIDNEXT / HIGHESTMODSEQ into `folders`
+  (migration v3 adds `highest_modseq` as TEXT — a 64-bit modseq — and a `needs_resync`
+  flag). A changed UIDVALIDITY voids the cached UIDs, so the folder is flagged for a full
+  resync (#79 acts on the flag).
 
 Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database
