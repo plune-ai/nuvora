@@ -55,6 +55,8 @@ export interface ThreadRepo extends Repo<Thread, NewThread> {
 export interface MessageRepo extends Repo<Message, NewMessage> {
   /** Insert, or update in place when (folder_id, uid) already exists. Returns the row id. */
   upsert(data: NewMessage): number
+  /** Every message of an account, across all its folders — the input to threading (#81). */
+  listByAccount(accountId: number): Message[]
   listByFolder(folderId: number): Message[]
   listByThread(threadId: number): Message[]
 }
@@ -141,6 +143,8 @@ export function createDao(db: Database): Dao {
       create: (data: NewMessage): number => insert(db, 'messages', data),
       upsert: (data: NewMessage): number => upsert(db, 'messages', data, ['folder_id', 'uid']),
       get: (id: number): Message | undefined => getById<Message>(db, 'messages', id),
+      listByAccount: (accountId: number): Message[] =>
+        all<Message>('SELECT * FROM messages WHERE account_id = ? ORDER BY date ASC', accountId),
       listByFolder: (folderId: number): Message[] =>
         all<Message>('SELECT * FROM messages WHERE folder_id = ? ORDER BY date DESC', folderId),
       listByThread: (threadId: number): Message[] =>

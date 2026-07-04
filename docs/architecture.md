@@ -430,6 +430,13 @@ messages)` maps each fetched envelope into a `messages` row and **upserts by (fo
   forward instead of orphaning the file. Inline cid images ride along in the HTML as data: URIs, so
   they need no file. The message-open trigger and background prefetch of the last N bodies are the
   loop's job (#82).
+- **Threading** (`sync/threading.ts`, #81) — `rebuildThreads(dao, accountId)` groups the account's
+  messages into `threads` with a union-find over the reply graph: it unites messages by
+  `In-Reply-To` / `References` (JWZ-style, tolerating a missing intermediate) and by a shared
+  Message-ID across folders, then falls back to a normalized subject within a 7-day window. It
+  rewrites the account's `threads` rows (subject, `last_message_at`, counts) idempotently. ENVELOPE
+  carries no `References` header, so `reference_ids` is unpopulated today — threading runs on
+  `In-Reply-To` + subject and strengthens once a follow-up fills it.
 
 Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database
