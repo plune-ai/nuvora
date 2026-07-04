@@ -410,6 +410,13 @@ Landed so far (tested modules, not yet driven by a live loop):
   (migration v3 adds `highest_modseq` as TEXT — a 64-bit modseq — and a `needs_resync`
   flag). A changed UIDVALIDITY voids the cached UIDs, so the folder is flagged for a full
   resync (#79 acts on the flag).
+- **Envelope pagination** (`sync/envelopes.ts`, #78) — `fetchEnvelopes(client, opts)`, an async
+  generator that lists a mailbox's UIDs (`UID SEARCH ALL`) and FETCHes their envelope-level
+  fields (UID, FLAGS, ENVELOPE, BODYSTRUCTURE, INTERNALDATE, RFC822.SIZE) in newest-first pages
+  of 500. Pulling the generator throttles the fetch (backpressure — the next page waits for the
+  current one to be consumed); resume is by UID checkpoint (each page's lowest UID is the
+  `cursor` to pass back as `fromUid`). Fetch-only — parsing + upsert are #79, persisting the
+  cursor is the loop (#82).
 
 Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database
