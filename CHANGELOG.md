@@ -106,6 +106,14 @@ All notable changes to this project are documented here. The format is based on
   success _or_ failure — so a revoked-token rejection doesn't poison the account: the next
   attempt (after re-auth) starts clean rather than replaying a dead promise. Made real by the
   live sync loop (#82), which is the first code to refresh concurrently.
+- **Full-graph message threading via the References header** (#143): initial sync now fetches
+  `BODY.PEEK[HEADER.FIELDS (REFERENCES)]` alongside the envelope (`sync/envelopes.ts`) and parses
+  it into `messages.reference_ids` (`sync/messages.ts`). The IMAP ENVELOPE carries Message-ID and
+  In-Reply-To but **not** References, so threading (#81) had been running on In-Reply-To + subject
+  alone; its reference-graph branch — already implemented and tested but dormant for lack of data —
+  now activates, so replies thread by the full JWZ chain (tolerating missing intermediates and deep
+  quoting) with **no threading-code change**. The header is bundled into the existing FETCH (one
+  round-trip, header-only) and is a PEEK, so syncing never marks mail `\Seen`.
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).

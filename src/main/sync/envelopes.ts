@@ -50,14 +50,22 @@ export interface FetchEnvelopesOptions {
 
 const DEFAULT_PAGE_SIZE = 500
 
-/** Envelope-level fields only — message bodies are fetched lazily later (#80). */
+/**
+ * Envelope-level fields only — message bodies are fetched lazily later (#80).
+ *
+ * `headers: ['references']` adds the one header the parsed ENVELOPE omits (#143): imapflow
+ * maps it to `BODY.PEEK[HEADER.FIELDS (REFERENCES)]` — a PEEK, so reading it during sync
+ * does not set `\Seen` — and returns it as `msg.headers`. `storeEnvelopes` parses it into
+ * `reference_ids`, giving threading (#81) the full reply graph instead of In-Reply-To alone.
+ */
 const ENVELOPE_FIELDS: FetchQueryObject = {
   uid: true,
   flags: true,
   envelope: true,
   bodyStructure: true,
   internalDate: true,
-  size: true
+  size: true,
+  headers: ['references']
 }
 
 /**

@@ -6,7 +6,11 @@ import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema003 from '../src/main/db/migrations/003_folder_sync_state.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
-import { collectAttachments, storeEnvelopes } from '../src/main/sync/messages'
+import {
+  collectAttachments,
+  parseReferencesHeader,
+  storeEnvelopes
+} from '../src/main/sync/messages'
 
 // Same node:sqlite substitution as sync-folders.test.ts (better-sqlite3 can't load
 // under Vitest). Schema comes straight from the shipped migration SQL so the test
@@ -69,6 +73,22 @@ describe('storeEnvelopes', () => {
     })
     expect(rows[0].date).toBe(new Date('2026-01-02T03:04:05Z').getTime())
     expect(JSON.parse(rows[0].to_addresses!)).toEqual([{ name: 'Bob', address: 'bob@x.com' }])
+  })
+
+  it('populates reference_ids from the References header, unfolding continuations (#143)', () => {
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, { headers: Buffer.from('References: <a@x.com>\r\n <b@x.com> <c@x.com>\r\n\r\n') })
+    ])
+    // The folded header collapses to one space-separated list; threading's parseReferences
+    // does the <>-stripping and splitting from there.
+    expect(dao.messages.listByFolder(folderId)[0].reference_ids).toBe(
+      '<a@x.com> <b@x.com> <c@x.com>'
+    )
+  })
+
+  it('leaves reference_ids NULL when no References header is fetched', () => {
+    storeEnvelopes(dao, accountId, folderId, [msg(10)]) // msg() sets no headers
+    expect(dao.messages.listByFolder(folderId)[0].reference_ids).toBeNull()
   })
 
   it('upserts by (folder, uid): re-storing updates in place, not duplicating', () => {
@@ -248,5 +268,31 @@ describe('collectAttachments', () => {
     })
     expect(inlineOnly.rows).toHaveLength(1) // still stored
     expect(inlineOnly.hasRealAttachment).toBe(false) // but no paperclip
+  })
+})
+
+describe('parseReferencesHeader', () => {
+  it('returns null for undefined or empty headers', () => {
+    expect(parseReferencesHeader(undefined)).toBeNull()
+    expect(parseReferencesHeader(Buffer.from(''))).toBeNull()
+  })
+
+  it('returns null when the header block carries no References field', () => {
+    expect(parseReferencesHeader(Buffer.from('\r\n'))).toBeNull()
+  })
+
+  it('reads a single-line References value', () => {
+    expect(parseReferencesHeader(Buffer.from('References: <a@x> <b@x>\r\n\r\n'))).toBe(
+      '<a@x> <b@x>'
+    )
+  })
+
+  it('unfolds a References value wrapped across lines (space- and tab-indented)', () => {
+    const folded = Buffer.from('References: <a@x>\r\n <b@x>\r\n\t<c@x>\r\n\r\n')
+    expect(parseReferencesHeader(folded)).toBe('<a@x> <b@x> <c@x>')
+  })
+
+  it('matches the field name case-insensitively', () => {
+    expect(parseReferencesHeader(Buffer.from('REFERENCES: <a@x>\r\n'))).toBe('<a@x>')
   })
 })
