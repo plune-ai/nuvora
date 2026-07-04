@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
+  Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
+  the picker's routing is a pure, unit-tested module (#136).
 - SASL **XOAUTH2** authentication for IMAP (imapflow) and SMTP (nodemailer) plus
   automatic OAuth token refresh (#25). A unified `AuthProvider`
   (`accounts/auth-provider.ts`) reads the durable `SecretStore` (#24) and returns a
