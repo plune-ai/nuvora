@@ -409,7 +409,7 @@ Landed so far (tested modules, not yet driven by a live loop):
   EXAMINEs a folder and records its UIDVALIDITY / UIDNEXT / HIGHESTMODSEQ into `folders`
   (migration v3 adds `highest_modseq` as TEXT — a 64-bit modseq — and a `needs_resync`
   flag). A changed UIDVALIDITY voids the cached UIDs, so the folder is flagged for a full
-  resync (#79 acts on the flag).
+  resync; a full resync acts on the flag once the loop drives it (#82).
 - **Envelope pagination** (`sync/envelopes.ts`, #78) — `fetchEnvelopes(client, opts)`, an async
   generator that lists a mailbox's UIDs (`UID SEARCH ALL`) and FETCHes their envelope-level
   fields (UID, FLAGS, ENVELOPE, BODYSTRUCTURE, INTERNALDATE, RFC822.SIZE) in newest-first pages
@@ -417,6 +417,19 @@ Landed so far (tested modules, not yet driven by a live loop):
   current one to be consumed); resume is by UID checkpoint (each page's lowest UID is the
   `cursor` to pass back as `fromUid`). Fetch-only — parsing + upsert are #79, persisting the
   cursor is the loop (#82).
+- **Envelope persistence** (`sync/messages.ts`, #79) — `storeEnvelopes(dao, accountId, folderId,
+messages)` maps each fetched envelope into a `messages` row and **upserts by (folder_id, uid)**
+  (generic `crud.upsert` — INSERT … ON CONFLICT … RETURNING id), preserving columns later slices
+  own (`thread_id` #81, bodies #80). BODYSTRUCTURE is walked into `attachments` rows — metadata
+  only (filename, MIME, size, Content-ID, part id); an inline-only cid image is stored for the
+  renderer without lighting up `has_attachments`.
+- **Lazy bodies** (`sync/bodies.ts`, #80) — `ensureBody(client, dao, store, message)` fetches a
+  message's full source on demand (`FETCH BODY[]`) when `body_fetched` is 0, parses the MIME with
+  **mailparser**, and caches the plaintext/HTML body + snippet on the row while writing real
+  attachments' bytes to file storage (`storage_path`); a re-synced envelope carries that path
+  forward instead of orphaning the file. Inline cid images ride along in the HTML as data: URIs, so
+  they need no file. The message-open trigger and background prefetch of the last N bodies are the
+  loop's job (#82).
 
 Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database

@@ -128,12 +128,20 @@ export function storeEnvelopes(
       const messageId = dao.messages.upsert(
         envelopeToMessage(accountId, folderId, msg, hasRealAttachment)
       )
-      // Re-parse is idempotent: drop prior attachment rows, re-insert from BODYSTRUCTURE.
-      // ponytail: full replace is fine pre-#80 (nothing is downloaded yet). Once #80 stores
-      // storage_path, switch to upsert-by-(message_id, part_id) so downloads survive re-sync.
+      // Re-parse is idempotent: drop prior attachment rows and re-insert from BODYSTRUCTURE,
+      // but carry any downloaded storage_path (#80) forward by part_id so a re-synced envelope
+      // never orphans a saved file. ponytail: full replace + carry-forward beats a
+      // UNIQUE(message_id, part_id) migration; add the constraint only if this path turns hot.
+      const savedPaths = new Map<string, string>()
+      for (const prior of dao.attachments.listByMessage(messageId)) {
+        if (prior.part_id != null && prior.storage_path != null) {
+          savedPaths.set(prior.part_id, prior.storage_path)
+        }
+      }
       dao.attachments.removeByMessage(messageId)
       for (const att of rows) {
-        dao.attachments.create({ message_id: messageId, ...att })
+        const storage_path = att.part_id != null ? (savedPaths.get(att.part_id) ?? null) : null
+        dao.attachments.create({ message_id: messageId, ...att, storage_path })
         attachments += 1
       }
     }

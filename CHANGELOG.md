@@ -65,6 +65,15 @@ All notable changes to this project are documented here. The format is based on
   inline-only cid image is stored for the renderer without lighting up `has_attachments`. Backed
   by a generic `crud.upsert` (INSERT … ON CONFLICT … RETURNING id). Still a tested module under
   `src/main/sync/`, not yet wired into a live loop (#82).
+- Sync engine — **lazy message bodies** (#80): `sync/bodies.ts` `ensureBody` fetches a message's
+  full source on demand (`FETCH BODY[]`) when its body isn't cached, parses the MIME with
+  **mailparser**, and caches the plaintext/HTML body + snippet on the `messages` row (`body_fetched`
+  flips to 1) while writing real attachments' bytes to file storage and linking them back onto the
+  #79 `attachments` rows (`storage_path`). Inline cid images ride along in the HTML as data: URIs,
+  so they need no separate file; a re-synced envelope carries a downloaded `storage_path` forward
+  instead of orphaning the file. The message-open trigger and background prefetch of the last N
+  bodies are the sync loop (#82). Still a tested module under `src/main/sync/`, not wired into a
+  live loop.
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).

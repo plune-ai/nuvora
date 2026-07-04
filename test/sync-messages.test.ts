@@ -159,6 +159,34 @@ describe('storeEnvelopes', () => {
     expect(dao.attachments.listByMessage(mid)).toHaveLength(1)
   })
 
+  it('preserves a downloaded storage_path across a re-store (survives re-sync)', () => {
+    const bodyStructure: MessageStructureObject = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 100 },
+        {
+          part: '2',
+          type: 'application/pdf',
+          size: 900,
+          disposition: 'attachment',
+          dispositionParameters: { filename: 'a.pdf' }
+        }
+      ]
+    }
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+    const mid = dao.messages.listByFolder(folderId)[0].id
+    // Simulate #80 downloading the part and recording where it landed.
+    dao.attachments.update(dao.attachments.listByMessage(mid)[0].id, {
+      storage_path: '/store/a.pdf'
+    })
+
+    // Re-sync the same envelope: the row is replaced, but the path must carry over by part_id.
+    storeEnvelopes(dao, accountId, folderId, [msg(10, { bodyStructure })])
+    const after = dao.attachments.listByMessage(mid)
+    expect(after).toHaveLength(1)
+    expect(after[0]).toMatchObject({ part_id: '2', storage_path: '/store/a.pdf' })
+  })
+
   it('captures an inline part with a Content-ID as an attachment', () => {
     const bodyStructure: MessageStructureObject = {
       type: 'multipart/related',
