@@ -47,6 +47,14 @@ All notable changes to this project are documented here. The format is based on
   changes). Migration v3 adds `folders.highest_modseq` (64-bit modseq stored as TEXT) and a
   `needs_resync` flag. Built as tested modules under `src/main/sync/`, not yet wired into a
   live loop (#78+).
+- Sync engine — paginated **envelope FETCH** (#78): `sync/envelopes.ts` `fetchEnvelopes`, an
+  async generator that lists a mailbox's UIDs (`UID SEARCH ALL`) and FETCHes their
+  envelope-level fields (UID, FLAGS, ENVELOPE, BODYSTRUCTURE, INTERNALDATE, RFC822.SIZE) in
+  **newest-first pages of 500**. Pulling the generator is the backpressure — the next page
+  is not fetched until the current one is consumed — with an optional inter-page throttle;
+  **resume is by UID checkpoint** (each page reports its lowest UID as the `cursor` to pass
+  back as `fromUid`). Fetch-only: parsing + DB upsert are #79, persisting the cursor is the
+  sync loop (#82). Still a tested module under `src/main/sync/`, not wired into a live loop.
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).
