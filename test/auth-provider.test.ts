@@ -10,9 +10,10 @@ import {
   forceRefresh,
   credentialFromGoogle,
   credentialFromMicrosoft,
+  type AccessToken,
   type StoredCredential
 } from '../src/main/accounts/auth-provider'
-import type { OAuthTokens } from '../src/main/accounts/oauth'
+import { OAuthError, type OAuthTokens } from '../src/main/accounts/oauth'
 import type { MicrosoftTokens } from '../src/main/accounts/oauth-microsoft'
 
 /** A fake SecretStore backed by a Map — runs the provider with no Electron/DB. */
@@ -211,5 +212,88 @@ describe('forceRefresh', () => {
     })
     expect(refreshGoogle).toHaveBeenCalledOnce()
     expect(token.accessToken).toBe('forced')
+  })
+})
+
+describe('single-flight refresh (#76)', () => {
+  // A Google refresh that suspends on a gate until the test releases it, so every
+  // concurrent caller is guaranteed to pile up on the SAME in-flight refresh.
+  function gatedRefresh(accessToken = 'new-at'): {
+    refreshGoogle: ReturnType<typeof vi.fn>
+    release: () => void
+  } {
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const refreshGoogle = vi.fn(async () => {
+      await gate
+      return { access_token: accessToken, expires_in: 3600, token_type: 'Bearer' } as OAuthTokens
+    })
+    return { refreshGoogle, release }
+  }
+
+  it('collapses concurrent getAccessToken refreshes into one provider call', async () => {
+    const store = fakeStore({ 1: { accessToken: 'stale', refreshToken: 'rt', expiresAt: 1000 } })
+    const { refreshGoogle, release } = gatedRefresh()
+    const inflight = new Map<number, Promise<AccessToken>>()
+    const deps = { now: () => 5000, env: ENV, refreshGoogle, inflight }
+
+    const settled = Promise.all([
+      getAccessToken(gmail, store, deps),
+      getAccessToken(gmail, store, deps),
+      getAccessToken(gmail, store, deps)
+    ])
+    release() // let the single in-flight refresh complete
+    const tokens = await settled
+
+    expect(refreshGoogle).toHaveBeenCalledOnce() // one refresh serves all three callers
+    expect(store.setSpy).toHaveBeenCalledOnce() // persisted exactly once
+    expect(tokens).toEqual([
+      { user: 'me@gmail.com', accessToken: 'new-at' },
+      { user: 'me@gmail.com', accessToken: 'new-at' },
+      { user: 'me@gmail.com', accessToken: 'new-at' }
+    ])
+    expect(inflight.size).toBe(0) // slot cleared after settle
+  })
+
+  it('shares the in-flight refresh between getAccessToken and a reactive forceRefresh', async () => {
+    const store = fakeStore({ 1: { accessToken: 'stale', refreshToken: 'rt', expiresAt: 1000 } })
+    const { refreshGoogle, release } = gatedRefresh()
+    const inflight = new Map<number, Promise<AccessToken>>()
+    const deps = { now: () => 5000, env: ENV, refreshGoogle, inflight }
+
+    const settled = Promise.all([
+      getAccessToken(gmail, store, deps),
+      forceRefresh(gmail, store, deps) // a 401 handler firing during the same window
+    ])
+    release()
+    await settled
+
+    expect(refreshGoogle).toHaveBeenCalledOnce() // forceRefresh joins the running refresh
+  })
+
+  it('clears the slot on failure so a later refresh can retry (revoked token → re-auth)', async () => {
+    const store = fakeStore({ 1: { accessToken: 'stale', refreshToken: 'rt', expiresAt: 1000 } })
+    const refreshGoogle = vi
+      .fn()
+      .mockRejectedValueOnce(new OAuthError('TOKEN_REFRESH_FAILED', 'invalid_grant'))
+      .mockResolvedValueOnce({
+        access_token: 'recovered',
+        expires_in: 3600,
+        token_type: 'Bearer'
+      } as OAuthTokens)
+    const inflight = new Map<number, Promise<AccessToken>>()
+    const deps = { now: () => 5000, env: ENV, refreshGoogle, inflight }
+
+    await expect(getAccessToken(gmail, store, deps)).rejects.toMatchObject({
+      code: 'TOKEN_REFRESH_FAILED'
+    })
+    expect(inflight.size).toBe(0) // a failed refresh leaves no poisoned promise behind
+
+    // A fresh attempt (e.g. after the user re-authorizes) is not stuck replaying the dead one.
+    const token = await getAccessToken(gmail, store, deps)
+    expect(token.accessToken).toBe('recovered')
+    expect(refreshGoogle).toHaveBeenCalledTimes(2)
   })
 })
