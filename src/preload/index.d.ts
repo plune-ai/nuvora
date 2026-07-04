@@ -7,7 +7,8 @@ import type {
   IpcEventMap,
   MailNewEvent,
   ManualAccountInput,
-  OAuthAccountResult
+  OAuthAccountResult,
+  SyncCancelResult
 } from '@shared/ipc'
 
 /** Public bridge exposed on `window.mailAPI` by the preload process. */
@@ -24,6 +25,8 @@ export interface MailbirdApi {
   startGoogleOAuth: () => Promise<OAuthAccountResult>
   /** Run the Microsoft OAuth2 sign-in flow (system browser) and add the account (#22). */
   startMicrosoftOAuth: () => Promise<OAuthAccountResult>
+  /** Cancel an account's in-flight initial sync (#82). */
+  cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Subscribe to a typed push channel (#89); returns an unsubscribe function. */
   on: <C extends keyof IpcEventMap>(
     channel: C,

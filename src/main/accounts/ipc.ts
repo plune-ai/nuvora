@@ -36,6 +36,8 @@ export interface AccountHandlerDeps {
   storeSecret: (accountId: number, plaintext: string) => void
   runGoogleOAuth: () => Promise<GoogleOAuthOutcome>
   runMicrosoftOAuth: () => Promise<MicrosoftOAuthOutcome>
+  /** Kick off the initial sync for a freshly added (or re-authenticated) account (#82). */
+  startSync: (accountId: number) => void
 }
 
 /** Google accounts (consumer and Workspace) all reach IMAP/SMTP through Gmail's hosts. */
@@ -100,6 +102,8 @@ export function registerAccountHandlers(
   const keepSecret = deps.storeSecret ?? createSecretStore(dao.secrets).set
   const startGoogle = deps.runGoogleOAuth ?? runGoogleOAuth
   const startMicrosoft = deps.runMicrosoftOAuth ?? runMicrosoftOAuth
+  // Optional: absent in unit tests (no sync engine wired); a no-op keeps handlers pure there.
+  const startSync = deps.startSync ?? ((): void => {})
 
   handleIpc(ipcMain, IpcChannel.AccountAutoconfig, (req) => resolve(req.email))
 
@@ -117,6 +121,7 @@ export function registerAccountHandlers(
 
     const accountId = dao.accounts.create(toNewAccount(input))
     keepSecret(accountId, input.password)
+    startSync(accountId)
     return { ok: true, accountId }
   })
 
@@ -140,6 +145,7 @@ export function registerAccountHandlers(
         ? credentialFromMicrosoft(tokens as MicrosoftTokens)
         : credentialFromGoogle(tokens as OAuthTokens, now)
       keepSecret(accountId, JSON.stringify(credential))
+      startSync(accountId)
       return { ok: true, accountId, email: normalized }
     } catch (error) {
       if (error instanceof OAuthError)

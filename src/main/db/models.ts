@@ -48,6 +48,10 @@ export interface Folder {
   highest_modseq: string | null
   /** 1 when a UIDVALIDITY change invalidated cached UIDs → folder needs a full resync. */
   needs_resync: number
+  /** Initial-sync resume floor: the lowest UID fetched so far (#82); NULL when not mid-sweep. */
+  sync_cursor: number | null
+  /** 1 once the folder's initial envelope sweep completed (#82). */
+  initial_synced: number
   unread_count: number
   total_count: number
   created_at: string

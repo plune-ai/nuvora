@@ -74,6 +74,9 @@ const mailAPI = {
   /** Run the Microsoft OAuth2 sign-in flow (system browser) and add the account (#22). */
   startMicrosoftOAuth: () => invokeIpc(IpcChannel.AccountStartOauth, { provider: 'microsoft' }),
 
+  /** Cancel an account's in-flight initial sync (#82). */
+  cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
+
   /** Subscribe to any typed push channel; returns an unsubscribe function. */
   on: subscribe,
 

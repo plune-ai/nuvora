@@ -1,8 +1,11 @@
 import { app, session, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { registerIpcHandlers } from '@main/ipc'
+import { registerIpcHandlers, handleIpc } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
+import { createSecretStore } from '@main/accounts/secrets'
+import { createSyncManager } from '@main/sync/manager'
+import { IpcChannel } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -62,6 +65,17 @@ app.whenReady().then(() => {
   // Open the local SQLite engine in the main process (#11). Schema/DAO are #17/#18.
   const dao = createDao(initDatabase())
 
+  // One shared secret store for onboarding (writes) and the sync manager (reads for
+  // XOAUTH2/password), so the keychain-unavailable in-memory fallback tier is shared.
+  const secretStore = createSecretStore(dao.secrets)
+  // The live initial-sync driver (#82): auto-started per account on add, streaming
+  // progress to whatever window is open.
+  const syncManager = createSyncManager({
+    dao,
+    store: secretStore,
+    getWindow: () => BrowserWindow.getAllWindows()[0] ?? null
+  })
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -71,8 +85,16 @@ app.whenReady().then(() => {
 
   // Register the typed request/response IPC handlers (@shared/ipc contract).
   registerIpcHandlers(ipcMain)
-  // Onboarding: autoconfig, connection probe, add-account (#20/#90).
-  registerAccountHandlers(ipcMain, { dao })
+  // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
+  handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
+    cancelled: syncManager.cancel(accountId)
+  }))
+  // Onboarding: autoconfig, connection probe, add-account (#20/#90); auto-starts a sync on add.
+  registerAccountHandlers(ipcMain, {
+    dao,
+    storeSecret: secretStore.set,
+    startSync: syncManager.start
+  })
 
   createWindow()
 
