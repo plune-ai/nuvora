@@ -384,9 +384,9 @@ plus manual dev testing once a real account is signed in.
 
 ## Sync
 
-Email sync is a Phase 1 concern (epic #2), built **bottom-up**: each piece lands as a
-tested module in `src/main/sync/` before it is wired into a live loop, so the seams
-above are built to fit.
+Email sync is a Phase 1 concern (epic #2), built **bottom-up**: each piece landed as a
+tested module in `src/main/sync/` before being wired into the live **initial-sync loop**
+(#82), so the seams above were built to fit.
 
 A **sync engine** in the main process keeps the local database in step with each
 account's IMAP server:
@@ -398,7 +398,7 @@ account's IMAP server:
 - **Outbox** (#31) — outgoing actions (send, move, delete) are queued locally and
   replayed to the server, so the client works offline and reconciles on reconnect.
 
-Landed so far (tested modules, not yet driven by a live loop):
+Landed so far — the bottom-up modules, now driven by the **initial-sync loop** (#82):
 
 - **Authenticated connection** (`sync/connection.ts`, #77) — `openImap(account, store)`
   opens a held-open `ImapFlow`, branching on auth type: a XOAUTH2 access token from the
@@ -437,6 +437,19 @@ messages)` maps each fetched envelope into a `messages` row and **upserts by (fo
   rewrites the account's `threads` rows (subject, `last_message_at`, counts) idempotently. ENVELOPE
   carries no `References` header, so `reference_ids` is unpopulated today — threading runs on
   `In-Reply-To` + subject and strengthens once a follow-up fills it.
+- **Initial-sync loop** (`sync/engine.ts` + `sync/manager.ts`, #82) — the driver that wires the
+  modules above into a running sweep. `syncAccount` (pure orchestrator) lists an account's folders and,
+  per folder, records sync points (#77), pages envelopes (#78) and upserts them (#79) — advancing a
+  **resume checkpoint** after every committed page — then threads the account (#81), emitting progress
+  and honouring an `AbortSignal`. Migration **v4** adds `folders.sync_cursor` (the resume floor) and
+  `initial_synced` (a completed folder is skipped); the cursor advances only _after_ a page is fully
+  committed, so an abort or crash resumes strictly below a persisted page — a cancel can't corrupt
+  state. `createSyncManager` is the IO glue: a **queue with a concurrency limit** (one account at a
+  time) that opens the connection (#77), streams progress to the window, and cancels an in-flight or
+  queued sweep via per-account `AbortController`s (a new `sync:cancel` IPC). It auto-starts when an
+  account is added (manual or OAuth); a renderer banner (`components/SyncProgress.tsx`) is the first
+  consumer of the #89 progress pipe. Catching up on _new_ mail after the first sweep is incremental
+  sync (#27).
 
 Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database

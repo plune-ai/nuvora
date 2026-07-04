@@ -83,6 +83,20 @@ All notable changes to this project are documented here. The format is based on
   Note: ENVELOPE has no `References` header, so `reference_ids` is unpopulated today — threading runs
   on `In-Reply-To` + subject and strengthens once a follow-up fills `reference_ids`. Still a tested
   module under `src/main/sync/`, not wired into a live loop (#82).
+- Sync engine — **live initial-sync loop: progress, cancel, resume** (#82): the slice that finally
+  wires the bottom-up modules (#77–#81) into a **running loop**. `sync/engine.ts` `syncAccount` sweeps
+  an account's folders — record sync points (#77), page envelopes (#78), upsert (#79), thread (#81) —
+  emitting **event-driven progress** (current folder, folder X of Y, messages stored) over the #89 push
+  pipe and honouring an **AbortSignal**. `sync/manager.ts` is the main-process driver: a **queue with a
+  concurrency limit** (one account at a time) that opens the authenticated connection (#77), streams
+  progress to the window, and exposes **cancel** (a new `sync:cancel` IPC). **Resume is durable** —
+  migration v4 adds `folders.sync_cursor` (the resume floor, advanced only _after_ a page is fully
+  committed) and `initial_synced` (a completed folder is skipped wholesale); an abort or crash resumes
+  strictly below a persisted page, never mid-page, so a cancel can't corrupt state. Auto-starts when an
+  account is added (manual or OAuth). A renderer banner (`components/SyncProgress.tsx`, the first
+  consumer of the #89 pipe) shows per-account progress with a Cancel button. The orchestrator stays pure
+  (unit-tested with a fake client + node:sqlite); opening the socket and the queue/cancel registry are
+  the manager's job. Catching up on _new_ mail after the first sweep is incremental sync (#83).
 - Provider-first onboarding picker: choose Google / Microsoft / Other, with Yahoo and
   Exchange shown as coming-soon. Reuses the existing OAuth and manual IMAP/SMTP flows;
   the picker's routing is a pure, unit-tested module (#136).

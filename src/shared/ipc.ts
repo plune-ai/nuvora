@@ -29,7 +29,9 @@ export const IpcChannel = {
   /** Push (main → renderer): sync progress for an account/folder (#89). */
   SyncProgress: 'sync:progress',
   /** Push (main → renderer): an account's connection state changed (#89). */
-  SyncConnection: 'sync:connection'
+  SyncConnection: 'sync:connection',
+  /** Request/response: cancel an account's in-flight initial sync (#82). */
+  SyncCancel: 'sync:cancel'
 } as const
 
 /** Union of all known IPC channel names. */
@@ -71,21 +73,25 @@ export interface MailFlagsEvent {
 }
 
 /**
- * Payload for {@link IpcChannel.SyncProgress}: sync advanced for an account/folder.
+ * Payload for {@link IpcChannel.SyncProgress}: initial sync advanced for an account.
  * High-frequency — renderers should throttle it (see `useIpcEvent`).
  *
- * ponytail: provisional shape — the real phases/counters are owned by the initial-sync
- * issues (#77–#82); widen there rather than guessing the full progress model now.
+ * Shape settled in #82 (the first slice that drives the loop). `accountId` is the DB
+ * row id (number, matching {@link AddAccountResult}); a folder-of-folders counter plus a
+ * per-folder message tally are enough for the progress indicator without a second SEARCH.
  */
 export interface SyncProgressEvent {
-  accountId: string
-  /** Folder being synced, when the phase is folder-scoped. */
-  folder?: string
-  /** Coarse phase label, e.g. `'connecting' | 'headers' | 'bodies' | 'idle'`. */
-  phase: string
-  /** Items processed so far and the total, when known (drives a progress bar). */
-  done: number
-  total: number
+  accountId: number
+  /** Folder being swept now; null on the terminal `done` event. */
+  folder: string | null
+  /** 1-based index of the current folder within {@link folderCount}. */
+  folderIndex: number
+  /** Total selectable folders queued for this account. */
+  folderCount: number
+  /** Messages stored in the current folder so far. */
+  stored: number
+  /** True only on the terminal event: the account's initial sweep finished. */
+  done: boolean
 }
 
 /**
@@ -98,6 +104,11 @@ export interface ConnectionStateEvent {
   state: 'connecting' | 'online' | 'offline' | 'error'
   /** Optional human detail (e.g. an error reason) for a status line. */
   detail?: string
+}
+
+/** Result of {@link IpcChannel.SyncCancel}: whether an in-flight sync was found and aborted. */
+export interface SyncCancelResult {
+  cancelled: boolean
 }
 
 /** An IMAP or SMTP endpoint the user entered (or autoconfig resolved). */
@@ -178,6 +189,7 @@ export interface IpcRequestMap {
     request: { provider: 'google' | 'microsoft' }
     response: OAuthAccountResult
   }
+  'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
 }
 
 /**
