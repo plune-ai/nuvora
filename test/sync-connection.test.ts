@@ -87,6 +87,19 @@ describe('openImap', () => {
     expect(cap.options().auth).toEqual({ user: 'me@gmail.com', accessToken: 'ya29.token' })
   })
 
+  it('keeps the push watcher alive: enables QRESYNC and an IDLE keepalive (#84/#86)', async () => {
+    const cap = capture()
+    await openImap(account({ auth_type: 'password' }), store({ 1: 'hunter2' }), {
+      createClient: cap.createClient
+    })
+    const opts = cap.options()
+    expect(opts.qresync).toBe(true) // VANISHED rides the CHANGEDSINCE fetch (#84)
+    // imapflow breaks + re-issues IDLE every maxIdleTime, refreshing it before the ~29-min
+    // server timeout (#86). Kept well under 29 min for NAT/firewall margin.
+    expect(opts.maxIdleTime).toBeGreaterThan(0)
+    expect(opts.maxIdleTime).toBeLessThanOrEqual(29 * 60_000)
+  })
+
   it('throws when a password account has no stored secret', async () => {
     const cap = capture()
     await expect(
