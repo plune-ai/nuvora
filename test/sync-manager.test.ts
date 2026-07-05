@@ -35,6 +35,8 @@ function harness(
     closeFirst?: number
     /** When true the fake backoff `sleep` blocks until abort (to test unwatch mid-backoff). */
     blockingSleep?: boolean
+    /** Per-account connection cap forwarded to the manager (#86). */
+    maxConnectionsPerAccount?: number
   } = {}
 ): {
   manager: SyncManager
@@ -108,7 +110,8 @@ function harness(
     syncAccount: fakeSync,
     watchFolder: fakeWatch,
     sleep: fakeSleep,
-    concurrency: opts.concurrency
+    concurrency: opts.concurrency,
+    maxConnectionsPerAccount: opts.maxConnectionsPerAccount
   })
 
   return {
@@ -390,6 +393,31 @@ describe('createSyncManager — re-arm watchers on OS wake / network restore (#8
     await h.flush()
     expect(h.opens()).toBe(2) // retried at once instead of waiting the backoff out
     expect(h.watchCalls).toHaveLength(1) // the second connect succeeded → watching
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+})
+
+describe('createSyncManager — per-account connection limit (#86)', () => {
+  it('lets the watch and a sweep hold a connection at once, and frees each sweep permit', async () => {
+    // Cap 2: the held-open IDLE watch takes one permit; a sweep must still get the other
+    // (a lower cap would starve the sweep), and must give it back so the next sweep can run.
+    const h = harness({ maxConnectionsPerAccount: 2 })
+    h.manager.watch(1)
+    await h.flush()
+    expect(h.opens()).toBe(1) // the watch connection holds permit #1
+
+    h.triggerActivity() // push → sweep acquires permit #2 (at the cap) alongside the watch
+    await h.flush()
+    expect(h.ids()).toEqual([1]) // the sweep ran — it was not starved by the watch
+    h.complete(1) // sweep done → its permit is released
+    await h.flush()
+
+    h.triggerActivity() // another sweep must be able to re-acquire the freed slot
+    await h.flush()
+    expect(h.ids()).toEqual([1, 1]) // it ran — the permit was released, not leaked
+    h.complete(1)
+    await h.flush()
     h.manager.unwatch(1)
     await h.flush()
   })
