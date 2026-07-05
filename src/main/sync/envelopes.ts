@@ -18,13 +18,19 @@
  */
 import type { FetchMessageObject, FetchQueryObject, SearchObject } from 'imapflow'
 
-/** The subset of an IMAP client this module drives; `ImapFlow` satisfies it. */
+/**
+ * The subset of an IMAP client this module drives; `ImapFlow` satisfies it.
+ *
+ * `fetch` mirrors ImapFlow's real width: a UID range is either an explicit list (#78's
+ * pages) or a range string like `'1:*'` (#83's CONDSTORE flag sweep), and `changedSince`
+ * asks the server for only the messages whose MODSEQ advanced past a checkpoint.
+ */
 export interface FetchClient {
   search(query: SearchObject, options: { uid: true }): Promise<number[] | false>
   fetch(
-    range: number[],
+    range: number[] | string,
     query: FetchQueryObject,
-    options: { uid: true }
+    options: { uid: true; changedSince?: bigint }
   ): AsyncIterable<FetchMessageObject>
 }
 
@@ -58,7 +64,7 @@ const DEFAULT_PAGE_SIZE = 500
  * does not set `\Seen` — and returns it as `msg.headers`. `storeEnvelopes` parses it into
  * `reference_ids`, giving threading (#81) the full reply graph instead of In-Reply-To alone.
  */
-const ENVELOPE_FIELDS: FetchQueryObject = {
+export const ENVELOPE_FIELDS: FetchQueryObject = {
   uid: true,
   flags: true,
   envelope: true,

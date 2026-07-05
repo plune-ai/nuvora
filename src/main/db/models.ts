@@ -102,6 +102,8 @@ export interface Message {
   date: number | null
   seen: number
   flagged: number
+  answered: number
+  deleted: number
   has_attachments: number
   snippet: string | null
   body_text: string | null
@@ -126,12 +128,25 @@ export type NewMessage = {
   date?: number | null
   seen?: number
   flagged?: number
+  answered?: number
+  deleted?: number
   has_attachments?: number
   snippet?: string | null
   body_text?: string | null
   body_html?: string | null
   body_fetched?: number
   size?: number | null
+}
+
+/**
+ * The four IMAP system flags mirrored as 0|1 columns — the unit an incremental flag
+ * sweep (#83) writes back when a CONDSTORE FETCH reports changed flags for a known UID.
+ */
+export interface MessageFlags {
+  seen: number
+  flagged: number
+  answered: number
+  deleted: number
 }
 
 export interface Contact {

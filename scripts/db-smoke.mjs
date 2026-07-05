@@ -84,6 +84,19 @@ try {
     assert.ok(folderCols.has(col), `missing folders.${col} after applying schema v3`)
   }
 
+  // Apply migrations v4 (#82, sync checkpoint) and v5 (#83, message flags) from the same
+  // shipped .sql, then confirm v5's new columns exist. Like v3, this is the only place the
+  // v4/v5 DDL runs against the real (better-sqlite3 / Electron ABI) engine; Vitest exercises
+  // it on node:sqlite.
+  const migrationsDir = dirname(schema3Path)
+  for (const name of ['004_sync_checkpoint.sql', '005_message_flags.sql']) {
+    db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
+  }
+  const messageCols = new Set(db.pragma('table_info(messages)').map((c) => c.name))
+  for (const col of ['answered', 'deleted']) {
+    assert.ok(messageCols.has(col), `missing messages.${col} after applying schema v5`)
+  }
+
   const expectedTables = [
     'accounts',
     'folders',

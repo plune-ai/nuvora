@@ -11,17 +11,19 @@ import { fetchEnvelopes, type EnvelopePage, type FetchClient } from '../src/main
 function fakeClient(
   uids: number[],
   opts: { vanished?: Set<number>; searchResult?: number[] | false } = {}
-): FetchClient & { queries: unknown[]; ranges: number[][] } {
+): FetchClient & { queries: unknown[]; ranges: Array<number[] | string> } {
   const queries: unknown[] = []
-  const ranges: number[][] = []
+  const ranges: Array<number[] | string> = []
   return {
     queries,
     ranges,
     search: async () => opts.searchResult ?? uids,
+    // fetchEnvelopes only ever passes an explicit UID list; the `string` arm exists so the
+    // fake satisfies the widened FetchClient (a '1:*' range is #83's incremental path).
     async *fetch(range, query) {
       ranges.push(range)
       queries.push(query)
-      for (const uid of range) {
+      for (const uid of typeof range === 'string' ? uids : range) {
         if (opts.vanished?.has(uid)) continue
         yield { seq: uid, uid, flags: new Set(['\\Seen']) } as FetchMessageObject
       }

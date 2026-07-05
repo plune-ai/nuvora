@@ -8,6 +8,7 @@ import type {
   Contact,
   Folder,
   Message,
+  MessageFlags,
   NewAccount,
   NewAttachment,
   NewContact,
@@ -55,6 +56,8 @@ export interface ThreadRepo extends Repo<Thread, NewThread> {
 export interface MessageRepo extends Repo<Message, NewMessage> {
   /** Insert, or update in place when (folder_id, uid) already exists. Returns the row id. */
   upsert(data: NewMessage): number
+  /** Overwrite just the flag columns for a (folder, uid); returns true if a row matched (#83). */
+  setFlags(folderId: number, uid: number, flags: MessageFlags): boolean
   /** Every message of an account, across all its folders — the input to threading (#81). */
   listByAccount(accountId: number): Message[]
   listByFolder(folderId: number): Message[]
@@ -142,6 +145,13 @@ export function createDao(db: Database): Dao {
     messages: {
       create: (data: NewMessage): number => insert(db, 'messages', data),
       upsert: (data: NewMessage): number => upsert(db, 'messages', data, ['folder_id', 'uid']),
+      setFlags: (folderId: number, uid: number, flags: MessageFlags): boolean =>
+        db
+          .prepare(
+            `UPDATE messages SET seen = ?, flagged = ?, answered = ?, deleted = ?
+             WHERE folder_id = ? AND uid = ?`
+          )
+          .run(flags.seen, flags.flagged, flags.answered, flags.deleted, folderId, uid).changes > 0,
       get: (id: number): Message | undefined => getById<Message>(db, 'messages', id),
       listByAccount: (accountId: number): Message[] =>
         all<Message>('SELECT * FROM messages WHERE account_id = ? ORDER BY date ASC', accountId),

@@ -14,7 +14,7 @@
 import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
 
 import type { Dao } from '@main/db/dao'
-import type { NewAttachment, NewMessage } from '@main/db/models'
+import type { MessageFlags, NewAttachment, NewMessage } from '@main/db/models'
 
 export interface StoreResult {
   /** Messages inserted or updated in place. */
@@ -61,6 +61,20 @@ export function parseReferencesHeader(headers: Buffer | undefined): string | nul
 }
 
 /**
+ * Map an IMAP flag set to the four mirrored 0|1 flag columns. The single source of truth
+ * for flag→column mapping, shared by the initial envelope store (below) and the #83
+ * incremental flag sweep (`incremental.ts`), so the two can never diverge.
+ */
+export function toFlags(flags: Set<string> | undefined): MessageFlags {
+  return {
+    seen: flags?.has('\\Seen') ? 1 : 0,
+    flagged: flags?.has('\\Flagged') ? 1 : 0,
+    answered: flags?.has('\\Answered') ? 1 : 0,
+    deleted: flags?.has('\\Deleted') ? 1 : 0
+  }
+}
+
+/**
  * Map an ImapFlow envelope + flags to a `messages` row. Prefers the header Date; falls
  * back to the server's INTERNALDATE when a message carries no Date header.
  */
@@ -85,8 +99,7 @@ export function envelopeToMessage(
     // Snapshot of To: recipients ({name,address}[]) for list display; NULL when none.
     to_addresses: env.to?.length ? JSON.stringify(env.to) : null,
     date: toEpochMs(env.date) ?? toEpochMs(msg.internalDate),
-    seen: msg.flags?.has('\\Seen') ? 1 : 0,
-    flagged: msg.flags?.has('\\Flagged') ? 1 : 0,
+    ...toFlags(msg.flags),
     has_attachments: hasAttachments ? 1 : 0,
     size: msg.size ?? null
   }
