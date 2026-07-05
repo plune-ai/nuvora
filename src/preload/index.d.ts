@@ -1,9 +1,11 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
+  AccountSummary,
   AddAccountResult,
   AppInfo,
   AutoconfigResult,
   ConnectionTestResult,
+  InboxMessage,
   IpcEventMap,
   MailNewEvent,
   ManualAccountInput,
@@ -26,6 +28,10 @@ export interface MailbirdApi {
   startGoogleOAuth: () => Promise<OAuthAccountResult>
   /** Run the Microsoft OAuth2 sign-in flow (system browser) and add the account (#22). */
   startMicrosoftOAuth: () => Promise<OAuthAccountResult>
+  /** Unified inbox feed; pass an accountId to scope it to one account, omit for all (#28). */
+  listInbox: (accountId?: number) => Promise<InboxMessage[]>
+  /** Accounts + folders + unread counts for the sidebar (#28). */
+  listAccounts: () => Promise<AccountSummary[]>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

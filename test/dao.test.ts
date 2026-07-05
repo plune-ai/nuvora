@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
+import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 
 // The DAO targets better-sqlite3 (Electron-ABI native, can't load under Vitest),
@@ -17,6 +18,7 @@ beforeEach(() => {
   raw = new DatabaseSync(':memory:')
   raw.exec('PRAGMA foreign_keys = ON')
   raw.exec(schema001)
+  raw.exec(schema005) // adds messages.answered / messages.deleted (the inbox feed filters on deleted)
   dao = createDao(raw as unknown as Database)
 })
 
@@ -116,6 +118,68 @@ describe('folders / messages / threads finders', () => {
     expect(dao.attachments.listByMessage(m1)).toHaveLength(0) // cascaded with the message
     expect(dao.messages.uidsByFolder(folder)).toEqual([2])
     expect(dao.messages.removeByUids(folder, [])).toBe(0) // empty set is a no-op
+  })
+})
+
+describe('unified inbox reads (#28)', () => {
+  it('lists INBOX messages across accounts newest-first, skipping other folders and deleted', () => {
+    const a = makeAccount('a@x.com')
+    const b = makeAccount('b@x.com')
+    const aInbox = dao.folders.create({ account_id: a, name: 'INBOX' })
+    const aSent = dao.folders.create({ account_id: a, name: 'Sent' })
+    const bInbox = dao.folders.create({ account_id: b, name: 'INBOX' })
+
+    const aOld = dao.messages.create({
+      account_id: a,
+      folder_id: aInbox,
+      date: 1000,
+      subject: 'a-old'
+    })
+    const bNew = dao.messages.create({
+      account_id: b,
+      folder_id: bInbox,
+      date: 3000,
+      subject: 'b-new'
+    })
+    const aMid = dao.messages.create({
+      account_id: a,
+      folder_id: aInbox,
+      date: 2000,
+      subject: 'a-mid'
+    })
+    dao.messages.create({ account_id: a, folder_id: aSent, date: 5000, subject: 'sent' }) // not INBOX
+    dao.messages.create({ account_id: b, folder_id: bInbox, date: 9000, deleted: 1 }) // locally deleted
+
+    const feed = dao.messages.listInbox()
+    expect(feed.map((m) => m.id)).toEqual([bNew, aMid, aOld]) // date DESC, INBOX only, no deleted
+    expect(feed[0]).not.toHaveProperty('body_text') // lean projection — body stays out
+  })
+
+  it('filters the feed to a single account', () => {
+    const a = makeAccount('a@x.com')
+    const b = makeAccount('b@x.com')
+    const aInbox = dao.folders.create({ account_id: a, name: 'INBOX' })
+    const bInbox = dao.folders.create({ account_id: b, name: 'INBOX' })
+    dao.messages.create({ account_id: a, folder_id: aInbox, date: 1, subject: 'a1' })
+    dao.messages.create({ account_id: b, folder_id: bInbox, date: 2, subject: 'b1' })
+
+    expect(dao.messages.listInbox({ accountId: a }).map((m) => m.subject)).toEqual(['a1'])
+  })
+
+  it('tallies unread by account (INBOX only) and by folder', () => {
+    const a = makeAccount('a@x.com')
+    const aInbox = dao.folders.create({ account_id: a, name: 'INBOX' })
+    const aSent = dao.folders.create({ account_id: a, name: 'Sent' })
+    dao.messages.create({ account_id: a, folder_id: aInbox }) // unread (seen defaults to 0)
+    dao.messages.create({ account_id: a, folder_id: aInbox, seen: 1 }) // read
+    dao.messages.create({ account_id: a, folder_id: aInbox, deleted: 1 }) // unread but deleted → excluded
+    dao.messages.create({ account_id: a, folder_id: aSent }) // unread but Sent → out of the account tally
+
+    expect(dao.messages.inboxUnreadByAccount()).toEqual([{ id: a, unread: 1 }])
+
+    const byFolder = dao.messages.unreadByFolder()
+    expect(byFolder.find((t) => t.id === aInbox)?.unread).toBe(1)
+    expect(byFolder.find((t) => t.id === aSent)?.unread).toBe(1) // folder tally isn't INBOX-scoped
   })
 })
 

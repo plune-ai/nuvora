@@ -1,0 +1,122 @@
+import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'better-sqlite3'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import schema001 from '../src/main/db/migrations/001_init.sql?raw'
+import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
+import { createDao, type Dao } from '../src/main/db/dao'
+import { registerMailHandlers } from '../src/main/mail/ipc'
+import { IpcChannel, type AccountSummary, type InboxMessage } from '../src/shared/ipc'
+
+// Mirrors dao.test.ts: the mail read handlers are pure DAO shaping, so exercise them
+// against the real node:sqlite engine (better-sqlite3 can't load under Vitest) with a
+// fake ipcMain — this covers the SQL, the snake_case→camelCase / 0|1→boolean mapping,
+// and the sidebar tree assembly end to end.
+function createFakeIpcMain(): {
+  handlers: Record<string, (...args: unknown[]) => unknown>
+  handle(channel: string, cb: (...args: unknown[]) => unknown): void
+} {
+  const handlers: Record<string, (...args: unknown[]) => unknown> = {}
+  return {
+    handlers,
+    handle(channel, cb) {
+      handlers[channel] = cb
+    }
+  }
+}
+
+let raw: DatabaseSync
+let dao: Dao
+let ipcMain: ReturnType<typeof createFakeIpcMain>
+
+beforeEach(() => {
+  raw = new DatabaseSync(':memory:')
+  raw.exec('PRAGMA foreign_keys = ON')
+  raw.exec(schema001)
+  raw.exec(schema005) // messages.deleted — the inbox feed filters on it
+  dao = createDao(raw as unknown as Database)
+  ipcMain = createFakeIpcMain()
+  registerMailHandlers(ipcMain as never, { dao })
+})
+
+const makeAccount = (email: string, display_name: string | null = null): number =>
+  dao.accounts.create({ email, provider: 'imap', auth_type: 'password', display_name })
+
+const listInbox = (req: { accountId?: number } = {}): InboxMessage[] =>
+  ipcMain.handlers[IpcChannel.MailListInbox]({}, req) as InboxMessage[]
+const listAccounts = (): AccountSummary[] =>
+  ipcMain.handlers[IpcChannel.MailAccounts]({}, undefined) as AccountSummary[]
+
+describe('registerMailHandlers — mail:listInbox', () => {
+  it('maps INBOX rows to the wire shape (camelCase, boolean flags), newest-first', () => {
+    const acc = makeAccount('a@x.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 1000,
+      subject: 'old',
+      from_name: 'A',
+      from_address: 'a@x.com',
+      seen: 1,
+      has_attachments: 1,
+      snippet: 'hi'
+    })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 2000, subject: 'new' })
+
+    const feed = listInbox()
+    expect(feed.map((m) => m.subject)).toEqual(['new', 'old']) // date DESC
+
+    const old = feed[1]
+    expect(old).toMatchObject({
+      accountId: acc,
+      subject: 'old',
+      fromName: 'A',
+      fromAddress: 'a@x.com',
+      date: 1000,
+      seen: true,
+      hasAttachments: true,
+      flagged: false,
+      snippet: 'hi'
+    })
+    expect(old).not.toHaveProperty('body_text') // lean wire shape — no body leaks
+    expect(old).not.toHaveProperty('account_id') // snake_case row keys don't cross the boundary
+  })
+
+  it('scopes the feed to one account when accountId is given', () => {
+    const a = makeAccount('a@x.com')
+    const b = makeAccount('b@x.com')
+    const ai = dao.folders.create({ account_id: a, name: 'INBOX' })
+    const bi = dao.folders.create({ account_id: b, name: 'INBOX' })
+    dao.messages.create({ account_id: a, folder_id: ai, date: 1, subject: 'a' })
+    dao.messages.create({ account_id: b, folder_id: bi, date: 2, subject: 'b' })
+
+    expect(listInbox({ accountId: a }).map((m) => m.subject)).toEqual(['a'])
+    expect(listInbox().map((m) => m.subject)).toEqual(['b', 'a'])
+  })
+})
+
+describe('registerMailHandlers — mail:accounts', () => {
+  it('returns accounts with folders and unread counts for the sidebar', () => {
+    const a = makeAccount('a@x.com', 'Ann')
+    const b = makeAccount('b@x.com')
+    const ai = dao.folders.create({ account_id: a, name: 'INBOX' })
+    const asent = dao.folders.create({ account_id: a, name: 'Sent' })
+    dao.folders.create({ account_id: b, name: 'INBOX' })
+
+    dao.messages.create({ account_id: a, folder_id: ai }) // unread (INBOX)
+    dao.messages.create({ account_id: a, folder_id: ai, seen: 1 }) // read
+    dao.messages.create({ account_id: a, folder_id: asent }) // unread but Sent → out of account badge
+
+    const accounts = listAccounts()
+    expect(accounts.map((x) => x.email)).toEqual(['a@x.com', 'b@x.com']) // accounts ORDER BY id
+
+    const ann = accounts[0]
+    expect(ann).toMatchObject({ email: 'a@x.com', displayName: 'Ann', unread: 1 })
+    expect(ann.folders.map((f) => f.name)).toEqual(['INBOX', 'Sent']) // folders ORDER BY name
+    expect(ann.folders.find((f) => f.name === 'INBOX')?.unread).toBe(1)
+    expect(ann.folders.find((f) => f.name === 'Sent')?.unread).toBe(1)
+
+    expect(accounts[1]).toMatchObject({ email: 'b@x.com', displayName: null, unread: 0 })
+  })
+})

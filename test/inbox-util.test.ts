@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ACCOUNT_COLORS,
+  accountColor,
+  accountLabel,
+  formatMessageTime,
+  initial,
+  senderLabel,
+  totalUnread
+} from '../src/renderer/src/inbox/util'
+
+// Pure presentation logic for the unified inbox (#28). The React components around it are
+// untested glue (no DOM under Vitest), so every decision lives here where it can be checked.
+
+describe('accountColor', () => {
+  it('is stable, in-palette, and cycles by id', () => {
+    expect(accountColor(1)).toBe(ACCOUNT_COLORS[1])
+    expect(accountColor(1)).toBe(accountColor(1))
+    expect(ACCOUNT_COLORS).toContain(accountColor(999))
+    expect(accountColor(1 + ACCOUNT_COLORS.length)).toBe(accountColor(1)) // wraps the palette
+  })
+  it('never indexes out of range for 0 or large ids', () => {
+    for (const id of [0, 1, 7, 8, 100]) expect(ACCOUNT_COLORS).toContain(accountColor(id))
+  })
+})
+
+describe('label helpers', () => {
+  it('accountLabel prefers a display name, falling back to the email', () => {
+    expect(accountLabel({ displayName: 'Ann', email: 'a@x.com' })).toBe('Ann')
+    expect(accountLabel({ displayName: null, email: 'a@x.com' })).toBe('a@x.com')
+    expect(accountLabel({ displayName: '  ', email: 'a@x.com' })).toBe('a@x.com') // blank ignored
+  })
+  it('senderLabel prefers name, then address, then a placeholder', () => {
+    expect(senderLabel({ fromName: 'Bob', fromAddress: 'b@x.com' })).toBe('Bob')
+    expect(senderLabel({ fromName: null, fromAddress: 'b@x.com' })).toBe('b@x.com')
+    expect(senderLabel({ fromName: null, fromAddress: null })).toBe('(unknown sender)')
+  })
+  it('initial is the first upper-case letter or a placeholder', () => {
+    expect(initial('ann')).toBe('A')
+    expect(initial('  bob')).toBe('B')
+    expect(initial('')).toBe('?')
+  })
+  it('totalUnread sums account badges', () => {
+    expect(totalUnread([{ unread: 3 }, { unread: 0 }, { unread: 5 }])).toBe(8)
+    expect(totalUnread([])).toBe(0)
+  })
+})
+
+describe('formatMessageTime', () => {
+  const now = new Date(2026, 5, 15, 12, 0, 0).getTime() // 2026-06-15 12:00 local
+
+  it('returns empty for a null date', () => {
+    expect(formatMessageTime(null, now)).toBe('')
+  })
+  it('shows HH:MM for the same day', () => {
+    expect(formatMessageTime(new Date(2026, 5, 15, 9, 5, 0).getTime(), now)).toBe('09:05')
+  })
+  it('shows day + month within the same year', () => {
+    expect(formatMessageTime(new Date(2026, 2, 5, 8, 0, 0).getTime(), now)).toBe('5 Mar')
+  })
+  it('shows day + month + year for older messages', () => {
+    expect(formatMessageTime(new Date(2024, 11, 31, 8, 0, 0).getTime(), now)).toBe('31 Dec 2024')
+  })
+})

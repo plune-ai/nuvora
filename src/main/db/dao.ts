@@ -34,6 +34,32 @@ import type {
 
 type Patch<T> = Partial<Omit<T, 'id' | 'created_at' | 'updated_at'>>
 
+/**
+ * Lean inbox-feed row (#28): the columns the unified message list renders — never
+ * the message body/headers. Keeping the body out of the SELECT keeps a "thousands of
+ * messages" feed cheap to read and to ship across IPC.
+ */
+export type InboxListRow = Pick<
+  Message,
+  | 'id'
+  | 'account_id'
+  | 'thread_id'
+  | 'subject'
+  | 'from_name'
+  | 'from_address'
+  | 'date'
+  | 'seen'
+  | 'flagged'
+  | 'has_attachments'
+  | 'snippet'
+>
+
+/** An `(id, unread)` count row — `id` is an account or folder id depending on the finder (#28). */
+export interface UnreadTally {
+  id: number
+  unread: number
+}
+
 /** Shared create/get/update/delete surface every entity exposes. */
 export interface Repo<Row, New> {
   create(data: New): number
@@ -62,6 +88,16 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
   listByAccount(accountId: number): Message[]
   listByFolder(folderId: number): Message[]
   listByThread(threadId: number): Message[]
+  /**
+   * Unified inbox feed (#28): INBOX-folder messages across every account (or one, when
+   * `accountId` is given), newest first, projected to the lean {@link InboxListRow}.
+   * Excludes locally-deleted rows; the body is never selected.
+   */
+  listInbox(opts?: { accountId?: number }): InboxListRow[]
+  /** Per-account unread INBOX count for the sidebar badges (#28). Accounts with none are absent. */
+  inboxUnreadByAccount(): UnreadTally[]
+  /** Per-folder unread count for the sidebar folder badges (#28). Folders with none are absent. */
+  unreadByFolder(): UnreadTally[]
   /** UIDs currently stored for a folder — the local side of the deletion scan (#84). */
   uidsByFolder(folderId: number): number[]
   /** Hard-delete rows for the given folder UIDs (expunged on the server); returns rows removed (#84). */
@@ -163,6 +199,36 @@ export function createDao(db: Database): Dao {
         all<Message>('SELECT * FROM messages WHERE folder_id = ? ORDER BY date DESC', folderId),
       listByThread: (threadId: number): Message[] =>
         all<Message>('SELECT * FROM messages WHERE thread_id = ? ORDER BY date ASC', threadId),
+      listInbox: (opts: { accountId?: number } = {}): InboxListRow[] => {
+        // ponytail: the inbox is scoped by folder NAME = 'INBOX' (RFC 3501's mandated,
+        // canonical mailbox name that imapflow returns and the sync stores) — folders.role
+        // isn't populated yet (#77 only records sync points). Switch to role='inbox' once set.
+        const filter = opts.accountId != null ? ' AND m.account_id = ?' : ''
+        const params = opts.accountId != null ? [opts.accountId] : []
+        // NULL dates sort last under DESC (SQLite orders NULLs first in ASC); id breaks ties
+        // so paging/rendering order is stable when two messages share a date.
+        return all<InboxListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet
+           FROM messages m JOIN folders f ON f.id = m.folder_id
+           WHERE f.name = 'INBOX' AND m.deleted = 0${filter}
+           ORDER BY m.date DESC, m.id DESC`,
+          ...params
+        )
+      },
+      inboxUnreadByAccount: (): UnreadTally[] =>
+        all<UnreadTally>(
+          `SELECT m.account_id AS id, COUNT(*) AS unread
+           FROM messages m JOIN folders f ON f.id = m.folder_id
+           WHERE f.name = 'INBOX' AND m.seen = 0 AND m.deleted = 0
+           GROUP BY m.account_id`
+        ),
+      unreadByFolder: (): UnreadTally[] =>
+        all<UnreadTally>(
+          `SELECT folder_id AS id, COUNT(*) AS unread
+           FROM messages WHERE seen = 0 AND deleted = 0
+           GROUP BY folder_id`
+        ),
       uidsByFolder: (folderId: number): number[] =>
         all<{ uid: number }>(
           'SELECT uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL',
