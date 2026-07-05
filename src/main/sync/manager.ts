@@ -9,8 +9,14 @@
  * `start` picks up where it stopped. Auto-started after an account is added
  * (accounts/ipc.ts).
  *
- * The IMAP open and the orchestrator are injected (defaulting to the real ones) so the
- * queue + cancel registry unit-test with fakes — no socket, Electron or DB engine.
+ * `watch(accountId)` / `unwatch(accountId)` add live push (#85): a *separate* held-open IMAP
+ * connection sits in IMAP IDLE on INBOX (`./idle`), and each server push (new mail / expunge)
+ * triggers a `start` — an incremental catch-up. It is a distinct connection so IDLE never
+ * blocks the sweep's command connection, and `start`'s dedupe coalesces a burst into one pass.
+ *
+ * The IMAP open, the orchestrator and the IDLE watch are injected (defaulting to the real
+ * ones) so the queue + cancel + watch registries unit-test with fakes — no socket, Electron
+ * or DB engine.
  */
 import type { BrowserWindow } from 'electron'
 import { IpcChannel, type SyncProgressEvent } from '@shared/ipc'
@@ -19,6 +25,7 @@ import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { openImap } from './connection'
 import { SyncCancelledError, syncAccount, type SyncClient } from './engine'
+import { watchFolder, type WatchClient } from './idle'
 
 /** ponytail: one account at a time — sequential, one live connection. Raise if throughput needs it. */
 const SYNC_CONCURRENCY = 1
@@ -32,6 +39,8 @@ export interface SyncManagerDeps {
   openImap?: typeof openImap
   /** Injected for tests. Defaults to the real {@link syncAccount}. */
   syncAccount?: typeof syncAccount
+  /** Injected for tests (fake IDLE). Defaults to the real {@link watchFolder}. */
+  watchFolder?: typeof watchFolder
   /** Max accounts swept concurrently. Defaults to {@link SYNC_CONCURRENCY}. */
   concurrency?: number
 }
@@ -41,16 +50,25 @@ export interface SyncManager {
   start(accountId: number): void
   /** Abort an account's in-flight or queued sync. Returns true if one was found. */
   cancel(accountId: number): boolean
+  /** Begin IMAP-IDLE push on a dedicated connection (fire-and-forget; deduped while active). */
+  watch(accountId: number): void
+  /** Stop an account's push watcher and close its connection. True if one was active. */
+  unwatch(accountId: number): boolean
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
   const openConn = deps.openImap ?? openImap
   const runSync = deps.syncAccount ?? syncAccount
+  const runWatch = deps.watchFolder ?? watchFolder
   const limit = Math.max(1, deps.concurrency ?? SYNC_CONCURRENCY)
 
   const controllers = new Map<number, AbortController>()
   const queue: number[] = []
   let running = 0
+
+  // Live-push watchers (#85): one dedicated IDLE connection per watched account.
+  type Watcher = { controller: AbortController; client?: Awaited<ReturnType<typeof openImap>> }
+  const watchers = new Map<number, Watcher>()
 
   const emit = (progress: SyncProgressEvent): void => {
     const win = deps.getWindow()
@@ -101,13 +119,64 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  const start = (accountId: number): void => {
+    if (controllers.has(accountId)) return // already queued or running — dedupe
+    controllers.set(accountId, new AbortController())
+    queue.push(accountId)
+    pump()
+  }
+
+  // #85: hold INBOX open in IDLE on a *dedicated* connection so the server pushes new mail /
+  // expunges. Each push → start() (an incremental catch-up), whose dedupe coalesces a burst into
+  // one pass. A separate connection means IDLE never blocks the sweep's command connection.
+  const startWatch = (accountId: number): void => {
+    if (watchers.has(accountId)) return // already watching — dedupe
+    const controller = new AbortController()
+    const entry: Watcher = { controller }
+    watchers.set(accountId, entry)
+    void (async (): Promise<void> => {
+      const account = deps.dao.accounts.get(accountId)
+      if (!account) {
+        watchers.delete(accountId)
+        return
+      }
+      let client: Awaited<ReturnType<typeof openImap>> | undefined
+      try {
+        client = await openConn(account, deps.store)
+        entry.client = client
+        await runWatch(client as unknown as WatchClient, {
+          signal: controller.signal,
+          onActivity: () => start(accountId)
+        })
+      } catch (error) {
+        // A failed/dropped IDLE connection just ends the watch; reconnect/backoff is #86.
+        if (!controller.signal.aborted) {
+          console.error(`[sync] watch for account ${accountId} failed:`, error)
+        }
+      } finally {
+        if (client) {
+          try {
+            await client.logout()
+          } catch {
+            client.close()
+          }
+        }
+        // Clear only if still the active watcher — a later re-watch may have replaced this entry.
+        if (watchers.get(accountId) === entry) watchers.delete(accountId)
+      }
+    })()
+  }
+
+  const stopWatch = (accountId: number): boolean => {
+    const entry = watchers.get(accountId)
+    if (!entry) return false
+    // Abort resolves watchFolder's wait; the runner's finally logs the connection out.
+    entry.controller.abort()
+    return true
+  }
+
   return {
-    start(accountId: number): void {
-      if (controllers.has(accountId)) return // already queued or running — dedupe
-      controllers.set(accountId, new AbortController())
-      queue.push(accountId)
-      pump()
-    },
+    start,
     cancel(accountId: number): boolean {
       const controller = controllers.get(accountId)
       if (!controller) return false
@@ -119,6 +188,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         controllers.delete(accountId)
       }
       return true
-    }
+    },
+    watch: startWatch,
+    unwatch: stopWatch
   }
 }

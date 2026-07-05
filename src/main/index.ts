@@ -89,11 +89,17 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
   }))
-  // Onboarding: autoconfig, connection probe, add-account (#20/#90); auto-starts a sync on add.
+  // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
+  // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
+  // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on
+  // launch pairs with a startup sweep that doesn't exist yet (#82 also only runs on add).
   registerAccountHandlers(ipcMain, {
     dao,
     storeSecret: secretStore.set,
-    startSync: syncManager.start
+    startSync: (accountId: number): void => {
+      syncManager.start(accountId)
+      syncManager.watch(accountId)
+    }
   })
 
   createWindow()

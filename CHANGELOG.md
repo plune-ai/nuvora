@@ -122,6 +122,19 @@ All notable changes to this project are documented here. The format is based on
   correct. Deletes run _before_ the checkpoint advances, so an abort re-detects the same set next pass
   (idempotent). Pure orchestration, unit-tested with a fake client (both VANISHED and scan paths) +
   node:sqlite.
+- Sync engine — **live push via IMAP IDLE** (#85), extending incremental sync (#27). Once an account
+  is synced, new mail no longer waits for a poll: a **dedicated** held-open IMAP connection sits in
+  IMAP IDLE on INBOX (`sync/idle.ts` `watchFolder`) and each server push — `'exists'` (a message-count
+  rise = new mail) or `'expunge'` (a deletion) — triggers an **incremental catch-up** (#83/#84), so the
+  push path reuses the same reconcile logic rather than fetching inline. The connection is separate from
+  the sweep's command connection so IDLE never blocks it, and the manager's `start()` dedupe **coalesces
+  a burst** of pushes into a single pass. `sync/manager.ts` gains `watch(accountId)` / `unwatch(accountId)`
+  (a per-account IDLE-connection registry mirroring the sweep's queue); an account added (manual or OAuth)
+  now both syncs and starts watching. imapflow's auto-IDLE keeps the folder in IDLE and re-enters after
+  each break; a dropped socket ends the watch (reconnect/backoff is #86). The watcher is pure event
+  plumbing over a structural client, unit-tested with a fake emitter — no socket. _Follow-ups:_ resuming
+  watch for pre-existing accounts on launch (pairs with a startup sweep), IDLE on secondary folders, and
+  re-triggering a push that lands mid-sweep.
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`

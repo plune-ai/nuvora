@@ -4,6 +4,7 @@ import type { Dao } from '../src/main/db/dao'
 import type { SecretStore } from '../src/main/accounts/secrets'
 import { createSyncManager, type SyncManager, type SyncManagerDeps } from '../src/main/sync/manager'
 import { SyncCancelledError, syncAccount } from '../src/main/sync/engine'
+import type { WatchActivity } from '../src/main/sync/idle'
 
 // The manager is pure scheduling glue: a queue, a per-account AbortController registry,
 // and a concurrency gate. Both IO seams — opening the IMAP connection and running the
@@ -31,6 +32,9 @@ function harness(opts: { concurrency?: number } = {}): {
   ids: () => number[]
   complete: (id: number) => void
   flush: () => Promise<void>
+  watchCalls: Array<{ signal?: AbortSignal; onActivity: (a: WatchActivity) => void }>
+  triggerActivity: (index?: number) => void
+  logouts: () => number
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
   const gates = new Map<number, Deferred>()
@@ -46,13 +50,28 @@ function harness(opts: { concurrency?: number } = {}): {
     await gate.promise
   }) as typeof syncAccount
 
-  const fakeClient = { logout: async (): Promise<void> => {}, close: (): void => {} }
+  // A fake IDLE watch: records the call and blocks until its signal aborts — mirroring the real
+  // watchFolder holding the folder in IDLE until unwatch. `triggerActivity` simulates a push.
+  const watchCalls: Array<{ signal?: AbortSignal; onActivity: (a: WatchActivity) => void }> = []
+  const fakeWatch = (async (_client, o) => {
+    watchCalls.push({ signal: o.signal, onActivity: o.onActivity })
+    await new Promise<void>((resolve) => o.signal?.addEventListener('abort', () => resolve()))
+  }) as SyncManagerDeps['watchFolder']
+
+  let logouts = 0
+  const fakeClient = {
+    logout: async (): Promise<void> => {
+      logouts += 1
+    },
+    close: (): void => {}
+  }
   const manager = createSyncManager({
     dao: { accounts: { get: (id: number) => ({ id }) } } as unknown as Dao,
     store: {} as SecretStore,
     getWindow: () => null,
     openImap: (async () => fakeClient) as unknown as SyncManagerDeps['openImap'],
     syncAccount: fakeSync,
+    watchFolder: fakeWatch,
     concurrency: opts.concurrency
   })
 
@@ -62,7 +81,11 @@ function harness(opts: { concurrency?: number } = {}): {
     ids: (): number[] => calls.map((c) => c.accountId),
     complete: (id: number): void => gates.get(id)?.resolve(),
     // One macrotask drains the manager's pending microtask chain (open → run → pump).
-    flush: (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+    flush: (): Promise<void> => new Promise((r) => setTimeout(r, 0)),
+    watchCalls,
+    triggerActivity: (index = 0): void =>
+      watchCalls[index]?.onActivity({ path: 'INBOX', reason: 'exists' }),
+    logouts: (): number => logouts
   }
 }
 
@@ -155,5 +178,82 @@ describe('createSyncManager', () => {
   it('cancel returns false for an unknown account', () => {
     const h = harness()
     expect(h.manager.cancel(42)).toBe(false)
+  })
+})
+
+describe('createSyncManager — live push (#85)', () => {
+  it('watch opens a dedicated IDLE connection; unwatch aborts it and logs out', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    await h.flush()
+    expect(h.watchCalls).toHaveLength(1)
+    expect(h.watchCalls[0].signal?.aborted).toBe(false)
+
+    expect(h.manager.unwatch(1)).toBe(true)
+    expect(h.watchCalls[0].signal?.aborted).toBe(true) // abort ends the watch
+    await h.flush() // the runner's finally logs the connection out
+    expect(h.logouts()).toBe(1)
+  })
+
+  it('dedupes a watch while the account is already watched', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    h.manager.watch(1) // ignored — already watching
+    await h.flush()
+    expect(h.watchCalls).toHaveLength(1)
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('a server push triggers an incremental sync for the account', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    await h.flush()
+    expect(h.ids()).toEqual([]) // watching, but no sweep until something is pushed
+
+    h.triggerActivity() // 'exists' push → start(1)
+    await h.flush()
+    expect(h.ids()).toEqual([1])
+
+    h.complete(1)
+    await h.flush()
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('coalesces a burst of pushes into a single sweep via start() dedupe', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    await h.flush()
+
+    h.triggerActivity() // starts sweep 1
+    h.triggerActivity() // deduped — sweep 1 still running
+    h.triggerActivity()
+    await h.flush()
+    expect(h.calls).toHaveLength(1)
+
+    h.complete(1)
+    await h.flush()
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('a re-watch after unwatch opens a fresh connection', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    await h.flush()
+    h.manager.unwatch(1)
+    await h.flush() // runner settles, watcher entry cleared
+
+    h.manager.watch(1) // controller was cleared → a fresh start works
+    await h.flush()
+    expect(h.watchCalls).toHaveLength(2)
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('unwatch returns false for an account that is not watched', () => {
+    const h = harness()
+    expect(h.manager.unwatch(42)).toBe(false)
   })
 })
