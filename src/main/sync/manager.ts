@@ -16,6 +16,8 @@
  * The watch self-heals (#86): a dropped socket or failed connect reconnects after an
  * exponential backoff (`unwatch` stops it), while imapflow's `maxIdleTime` (#connection) re-issues
  * IDLE before the server's ~29-min timeout — so the two together keep push alive without a poll.
+ * `rearmWatchers()` forces every watcher to reconnect at once when connectivity changed under a
+ * live socket (OS wake / network restore, #86) — a frozen socket can outlive the backoff otherwise.
  *
  * The IMAP open, the orchestrator and the IDLE watch are injected (defaulting to the real
  * ones) so the queue + cancel + watch registries unit-test with fakes — no socket, Electron
@@ -79,6 +81,13 @@ export interface SyncManager {
   watch(accountId: number): void
   /** Stop an account's push watcher and close its connection. True if one was active. */
   unwatch(accountId: number): boolean
+  /**
+   * Re-arm every active watcher now: drop its (possibly frozen) connection and reconnect
+   * immediately with the backoff reset. Call when connectivity likely changed out from under
+   * a live socket — OS wake or network restore (#86) — so push recovers at once instead of
+   * waiting out a backoff or a slept socket's slow TCP timeout.
+   */
+  rearmWatchers(): void
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -212,6 +221,22 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     return true
   }
 
+  // #86: OS wake / network restore. A slept or dropped socket can stay half-open (no clean
+  // 'close') until a slow TCP timeout, and a watcher mid-backoff won't retry until its wait
+  // ends — either way push is stalled. Re-arm proactively: abort the stale runner (its finally
+  // logs the old connection out) and start a fresh one at once. Deleting before startWatch
+  // sidesteps its has() dedupe; the aborted runner's tail sees a different entry and won't touch
+  // the new one (same entry-replacement the re-watch path already relies on).
+  const rearmWatchers = (): void => {
+    for (const accountId of [...watchers.keys()]) {
+      const entry = watchers.get(accountId)
+      if (!entry) continue
+      entry.controller.abort()
+      watchers.delete(accountId)
+      startWatch(accountId)
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -227,6 +252,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       return true
     },
     watch: startWatch,
-    unwatch: stopWatch
+    unwatch: stopWatch,
+    rearmWatchers
   }
 }

@@ -7,6 +7,7 @@ import type {
   IpcEventMap,
   MailNewEvent,
   ManualAccountInput,
+  NetworkChangedResult,
   OAuthAccountResult,
   SyncCancelResult
 } from '@shared/ipc'
@@ -27,6 +28,8 @@ export interface MailbirdApi {
   startMicrosoftOAuth: () => Promise<OAuthAccountResult>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
+  /** Report a network online/offline transition so main can re-arm push on restore (#86). */
+  notifyNetworkChanged: (online: boolean) => Promise<NetworkChangedResult>
   /** Subscribe to a typed push channel (#89); returns an unsubscribe function. */
   on: <C extends keyof IpcEventMap>(
     channel: C,

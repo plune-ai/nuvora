@@ -147,6 +147,15 @@ All notable changes to this project are documented here. The format is based on
   (no real timers or socket). _Remaining #86 slices:_ react to OS sleep/wake + network loss/restore,
   per-account concurrent-connection limits, and a global sync-state (idle/syncing/error) indicator in the
   UI.
+- Sync engine — **push recovery on OS wake + network restore** (#86, second slice). A slept or
+  network-dropped socket can sit half-open with no clean `'close'` until a slow TCP timeout, and a
+  watcher already mid-backoff won't retry until its wait ends — either way live push stalls. The sync
+  manager gains **`rearmWatchers()`**, which drops every active watcher's connection and reconnects it
+  immediately with the backoff reset. It is wired to two triggers: Electron **`powerMonitor`'s `resume`**
+  event (main process) and the renderer forwarding the browser's **`online`/`offline`** transitions over a
+  new typed `network:changed` IPC channel. Both just re-arm — the reconnect loop (first slice) does the
+  actual recovery. `rearmWatchers` is unit-tested (re-arms every watcher on a fresh connection, no-op when
+  nothing is watched, and rescues a watcher parked in backoff).
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`
