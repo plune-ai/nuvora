@@ -69,8 +69,8 @@ export async function syncAccount(
   const { signal, onProgress, pageSize } = opts
   const folders = await defaultListFolders(client)
 
-  // Only new messages (an initial sweep or an incremental new-mail pickup) change thread
-  // membership; a flag-only incremental pass must not trigger a full rebuild below.
+  // New mail (an initial sweep or an incremental pickup) or an expunge (#84) changes thread
+  // membership; a flag-only incremental pass leaves it untouched and must not trigger a rebuild.
   let storedAny = false
   let folderIndex = 0
   for (const name of folders) {
@@ -83,7 +83,7 @@ export async function syncAccount(
     const synced = dao.folders.getByName(account.id, name)
     if (synced?.initial_synced) {
       const res = await incrementalSyncFolder(client, dao, account, synced, { signal })
-      if (res.newMessages > 0) storedAny = true
+      if (res.newMessages > 0 || res.deletions > 0) storedAny = true
       onProgress?.({
         accountId: account.id,
         folder: name,

@@ -99,6 +99,24 @@ describe('folders / messages / threads finders', () => {
     dao.messages.update(msg, { seen: 1 })
     expect(dao.messages.get(msg)?.seen).toBe(1)
   })
+
+  it('lists folder UIDs and hard-deletes by UID, cascading attachments (#84)', () => {
+    const acc = makeAccount()
+    const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const m1 = dao.messages.create({ account_id: acc, folder_id: folder, uid: 1 })
+    dao.messages.create({ account_id: acc, folder_id: folder, uid: 2 })
+    dao.messages.create({ account_id: acc, folder_id: folder }) // no UID → excluded from the scan
+    dao.attachments.create({ message_id: m1, filename: 'a.pdf' })
+
+    expect(dao.messages.uidsByFolder(folder).sort((a, b) => a - b)).toEqual([1, 2])
+
+    const removed = dao.messages.removeByUids(folder, [1, 999]) // 999 absent → ignored
+    expect(removed).toBe(1)
+    expect(dao.messages.get(m1)).toBeUndefined()
+    expect(dao.attachments.listByMessage(m1)).toHaveLength(0) // cascaded with the message
+    expect(dao.messages.uidsByFolder(folder)).toEqual([2])
+    expect(dao.messages.removeByUids(folder, [])).toBe(0) // empty set is a no-op
+  })
 })
 
 describe('contacts / attachments / outbox', () => {

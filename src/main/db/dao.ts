@@ -62,6 +62,10 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
   listByAccount(accountId: number): Message[]
   listByFolder(folderId: number): Message[]
   listByThread(threadId: number): Message[]
+  /** UIDs currently stored for a folder — the local side of the deletion scan (#84). */
+  uidsByFolder(folderId: number): number[]
+  /** Hard-delete rows for the given folder UIDs (expunged on the server); returns rows removed (#84). */
+  removeByUids(folderId: number, uids: number[]): number
 }
 export interface ContactRepo extends Repo<Contact, NewContact> {
   listByAccount(accountId: number): Contact[]
@@ -159,6 +163,26 @@ export function createDao(db: Database): Dao {
         all<Message>('SELECT * FROM messages WHERE folder_id = ? ORDER BY date DESC', folderId),
       listByThread: (threadId: number): Message[] =>
         all<Message>('SELECT * FROM messages WHERE thread_id = ? ORDER BY date ASC', threadId),
+      uidsByFolder: (folderId: number): number[] =>
+        all<{ uid: number }>(
+          'SELECT uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL',
+          folderId
+        ).map((r) => r.uid),
+      removeByUids: (folderId: number, uids: number[]): number => {
+        // Chunk to stay under SQLite's bound-variable limit on a large VANISHED / scan diff;
+        // attachments cascade with each row (FK ON DELETE CASCADE, PRAGMA foreign_keys=ON).
+        let removed = 0
+        for (let i = 0; i < uids.length; i += 500) {
+          const chunk = uids.slice(i, i + 500)
+          const placeholders = chunk.map(() => '?').join(', ')
+          removed += Number(
+            db
+              .prepare(`DELETE FROM messages WHERE folder_id = ? AND uid IN (${placeholders})`)
+              .run(folderId, ...chunk).changes
+          )
+        }
+        return removed
+      },
       update: (id: number, patch: Patch<Message>): boolean => updateById(db, 'messages', id, patch),
       remove: (id: number): boolean => deleteById(db, 'messages', id)
     },

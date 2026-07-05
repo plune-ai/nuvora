@@ -1,6 +1,7 @@
+import { EventEmitter } from 'node:events'
 import { DatabaseSync } from 'node:sqlite'
 import type { Database } from 'better-sqlite3'
-import type { FetchMessageObject } from 'imapflow'
+import type { ExpungeEvent, FetchMessageObject, SearchObject } from 'imapflow'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
@@ -88,16 +89,36 @@ function msg(uid: number, over: Partial<FetchMessageObject> = {}): FetchMessageO
  * A single-mailbox fake IMAP client. `fetch` records the options it was called with and
  * models the server: a `'1:*'` range with `changedSince` yields only messages whose MODSEQ
  * advanced past it (how CONDSTORE filters server-side); without it, every message; an
- * explicit UID list yields exactly those (the new-mail envelope fetch).
+ * explicit UID list yields exactly those (the new-mail envelope fetch). `search({all})`
+ * returns the mailbox's current UIDs — the server side of the fallback deletion scan (#84).
+ *
+ * `qresync` marks the connection QRESYNC-capable (sets `enabled`): a CHANGEDSINCE `'1:*'`
+ * fetch then also emits an `'expunge'` event per `vanished` UID, mirroring how imapflow
+ * surfaces the server's `VANISHED (EARLIER)` response.
  */
 function fakeClient(mailbox: {
   view: MailboxView
   messages: FetchMessageObject[]
-}): IncrementalClient & { fetchOpts: Array<{ changedSince?: bigint }> } {
+  qresync?: boolean
+  vanished?: number[]
+}): IncrementalClient & {
+  fetchOpts: Array<{ changedSince?: bigint }>
+  searchQueries: SearchObject[]
+} {
   const fetchOpts: Array<{ changedSince?: bigint }> = []
+  const searchQueries: SearchObject[] = []
+  const emitter = new EventEmitter()
   let open = false
   return {
     fetchOpts,
+    searchQueries,
+    enabled: mailbox.qresync ? new Set(['CONDSTORE', 'QRESYNC']) : undefined,
+    on(event: 'expunge', listener: (e: ExpungeEvent) => void): void {
+      emitter.on(event, listener)
+    },
+    removeListener(event: 'expunge', listener: (e: ExpungeEvent) => void): void {
+      emitter.removeListener(event, listener)
+    },
     async mailboxOpen(): Promise<MailboxView> {
       open = true
       return mailbox.view
@@ -105,11 +126,22 @@ function fakeClient(mailbox: {
     async mailboxClose(): Promise<void> {
       open = false
     },
+    async search(query: SearchObject): Promise<number[] | false> {
+      searchQueries.push(query)
+      return mailbox.messages.map((m) => m.uid).filter((u): u is number => u != null)
+    },
     async *fetch(range, _query, options): AsyncGenerator<FetchMessageObject> {
       if (!open) throw new Error('fetch with no mailbox open')
       fetchOpts.push(options)
       if (typeof range === 'string') {
         const since = options.changedSince
+        // A QRESYNC CHANGEDSINCE fetch also delivers VANISHED (EARLIER) UIDs as 'expunge'
+        // events; emit them before streaming the changed flags, as the real server would.
+        if (mailbox.qresync && since != null) {
+          for (const uid of mailbox.vanished ?? []) {
+            emitter.emit('expunge', { path: 'INBOX', uid, vanished: true, earlier: true })
+          }
+        }
         for (const m of mailbox.messages) {
           if (since == null || (m.modseq != null && m.modseq > since)) yield m
         }
@@ -220,5 +252,90 @@ describe('incrementalSyncFolder', () => {
 
     // Checkpoint untouched → the re-run uses the same CHANGEDSINCE window (flag writes idempotent).
     expect(dao.folders.get(folder.id)!.highest_modseq).toBe('1000')
+  })
+
+  it('deletes expunged UIDs from QRESYNC VANISHED (EARLIER), without a UID scan', async () => {
+    const folder = seedFolder({ uidNext: 10, highestModseq: '1000' })
+    seedMessage(folder.id, 1, {})
+    seedMessage(folder.id, 2, {})
+    seedMessage(folder.id, 3, {})
+
+    const client = fakeClient({
+      view: view({ highestModseq: 2000n, uidNext: 10 }),
+      qresync: true,
+      vanished: [2], // server expunged UID 2 since the stored MODSEQ
+      messages: [msg(1, { flags: new Set(['\\Seen']), modseq: 1500n })] // 1 also changed flags
+    })
+
+    const res = await incrementalSyncFolder(client, dao, account, folder)
+
+    expect(res).toMatchObject({ usedCondstore: true, flagUpdates: 1, deletions: 1 })
+    const uids = dao.messages
+      .listByFolder(folder.id)
+      .map((r) => r.uid)
+      .sort((a, b) => a! - b!)
+    expect(uids).toEqual([1, 3]) // 2 gone; 1 and 3 kept
+    // QRESYNC reports deletions inline → no fallback SEARCH ALL.
+    expect(client.searchQueries).toHaveLength(0)
+  })
+
+  it('detects deletions by comparing the server UID set with the local one (no QRESYNC)', async () => {
+    const folder = seedFolder({ uidNext: 10, highestModseq: '1000' })
+    seedMessage(folder.id, 1, {})
+    seedMessage(folder.id, 2, {})
+    seedMessage(folder.id, 3, {})
+
+    // CONDSTORE but no QRESYNC (Gmail): the CHANGEDSINCE fetch never mentions the expunged UID 2.
+    const client = fakeClient({
+      view: view({ highestModseq: 2000n, uidNext: 10 }),
+      messages: [msg(1, { modseq: 1500n }), msg(3, { modseq: 1500n })] // server set = {1, 3}
+    })
+
+    const res = await incrementalSyncFolder(client, dao, account, folder)
+
+    expect(res).toMatchObject({ usedCondstore: true, deletions: 1 })
+    expect(client.searchQueries).toHaveLength(1) // one UID SEARCH ALL for the diff
+    const uids = dao.messages
+      .listByFolder(folder.id)
+      .map((r) => r.uid)
+      .sort((a, b) => a! - b!)
+    expect(uids).toEqual([1, 3])
+  })
+
+  it('deletes nothing when the server UID set still matches local (no false positives)', async () => {
+    const folder = seedFolder({ uidNext: 10, highestModseq: '1000' })
+    seedMessage(folder.id, 1, {})
+    seedMessage(folder.id, 2, {})
+
+    const client = fakeClient({
+      view: view({ highestModseq: 2000n, uidNext: 10 }),
+      messages: [msg(1, { modseq: 500n }), msg(2, { modseq: 500n })] // server set = {1, 2} = local
+    })
+
+    const res = await incrementalSyncFolder(client, dao, account, folder)
+
+    expect(res.deletions).toBe(0)
+    expect(dao.messages.listByFolder(folder.id)).toHaveLength(2)
+  })
+
+  it('handles a large expunge set, chunking the delete past the SQL variable limit', async () => {
+    const folder = seedFolder({ uidNext: 2000, highestModseq: '1000' })
+    for (let uid = 1; uid <= 1500; uid += 1) seedMessage(folder.id, uid, {})
+
+    // Server kept only three of the 1500 — the rest were expunged. Fallback scan (no QRESYNC).
+    const survivors = [10, 500, 1500]
+    const client = fakeClient({
+      view: view({ highestModseq: 2000n, uidNext: 2000 }),
+      messages: survivors.map((uid) => msg(uid, { modseq: 500n })) // below the floor → no flag work
+    })
+
+    const res = await incrementalSyncFolder(client, dao, account, folder)
+
+    expect(res.deletions).toBe(1497) // 1500 − 3, deleted across chunks of 500
+    const uids = dao.messages
+      .listByFolder(folder.id)
+      .map((r) => r.uid)
+      .sort((a, b) => a! - b!)
+    expect(uids).toEqual(survivors)
   })
 })

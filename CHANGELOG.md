@@ -109,6 +109,19 @@ All notable changes to this project are documented here. The format is based on
   back to a full flag scan; a UIDVALIDITY change demotes the folder to a fresh initial sweep. Migration
   v5 adds the `messages.answered` / `messages.deleted` columns the sweep reconciles. Pure orchestration,
   unit-tested with a fake client + node:sqlite.
+- Sync engine — **deletion detection: QRESYNC VANISHED + fallback UID scan** (#84), extending
+  incremental sync (#27). An expunged message just disappears from the mailbox, so #83's CHANGEDSINCE
+  flag sweep never sees it. Two paths recover them: on a **QRESYNC** connection (`sync/connection.ts`
+  now opens IMAP with `qresync: true`) imapflow appends `VANISHED` to the same CHANGEDSINCE fetch and
+  the server's `VANISHED (EARLIER)` UIDs arrive as `'expunge'` events, which `incrementalSyncFolder`
+  collects; without QRESYNC (Gmail, Yahoo, or no CONDSTORE at all) one `UID SEARCH ALL` lists the
+  mailbox's current UIDs and any locally-stored UID the server no longer has is treated as expunged.
+  Either way the vanished rows are **hard-deleted** (`dao.messages.removeByUids`, chunked past SQLite's
+  bound-variable limit for a large expunge; attachments cascade) — distinct from the `\Deleted` _flag_
+  the sweep mirrors — and a deletion pass now triggers the thread rebuild so thread aggregates stay
+  correct. Deletes run _before_ the checkpoint advances, so an abort re-detects the same set next pass
+  (idempotent). Pure orchestration, unit-tested with a fake client (both VANISHED and scan paths) +
+  node:sqlite.
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`
