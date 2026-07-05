@@ -19,6 +19,14 @@ import { getAccessToken } from '@main/accounts/auth-provider'
 /** Mirrors the connect timeouts used by the credential probes (oauth-connect / probe). */
 const CONNECT_TIMEOUT_MS = 10_000
 
+/**
+ * How long imapflow holds a single IDLE before breaking and re-issuing it (#86). RFC 2177 says
+ * a client SHOULD renew IDLE at least every 29 min; many servers/NATs drop an idle socket sooner,
+ * so we refresh well under that. Inert for the sweep connection (it runs commands then logs out
+ * and never idles this long); it keeps the push watcher's IDLE alive across the server timeout.
+ */
+const IDLE_KEEPALIVE_MS = 9 * 60_000
+
 type ImapOptions = ConstructorParameters<typeof ImapFlow>[0]
 
 export interface OpenImapDeps {
@@ -67,7 +75,11 @@ export async function openImap(
     // incremental CHANGEDSINCE fetch also report expunged UIDs via VANISHED (EARLIER) and
     // carry UIDs on EXPUNGE — the cheap deletion-detection path for #84. Servers without
     // QRESYNC (Gmail, Yahoo) fall back to a UID-set comparison in incrementalSyncFolder.
-    qresync: true
+    qresync: true,
+    // Break and re-issue IDLE every IDLE_KEEPALIVE_MS so the push watcher (#85) keeps its
+    // IDLE fresh across the server's ~29-min timeout (#86); the sweep connection never idles
+    // this long, so it's inert there.
+    maxIdleTime: IDLE_KEEPALIVE_MS
   })
   await client.connect()
   return client

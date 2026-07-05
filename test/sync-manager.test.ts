@@ -26,7 +26,17 @@ function deferred(): Deferred {
   return { promise, resolve, reject }
 }
 
-function harness(opts: { concurrency?: number } = {}): {
+function harness(
+  opts: {
+    concurrency?: number
+    /** Number of leading openImap calls that throw before one succeeds (#86 reconnect). */
+    failOpens?: number
+    /** Number of leading watchFolder calls that resolve at once (simulating a dropped socket). */
+    closeFirst?: number
+    /** When true the fake backoff `sleep` blocks until abort (to test unwatch mid-backoff). */
+    blockingSleep?: boolean
+  } = {}
+): {
   manager: SyncManager
   calls: Array<{ accountId: number; signal?: AbortSignal }>
   ids: () => number[]
@@ -35,6 +45,8 @@ function harness(opts: { concurrency?: number } = {}): {
   watchCalls: Array<{ signal?: AbortSignal; onActivity: (a: WatchActivity) => void }>
   triggerActivity: (index?: number) => void
   logouts: () => number
+  opens: () => number
+  sleeps: () => number[]
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
   const gates = new Map<number, Deferred>()
@@ -50,14 +62,31 @@ function harness(opts: { concurrency?: number } = {}): {
     await gate.promise
   }) as typeof syncAccount
 
-  // A fake IDLE watch: records the call and blocks until its signal aborts — mirroring the real
-  // watchFolder holding the folder in IDLE until unwatch. `triggerActivity` simulates a push.
+  // A fake IDLE watch: records the call, then (after the first `closeFirst` calls resolve at once,
+  // mimicking a dropped socket) blocks until its signal aborts. `triggerActivity` simulates a push.
+  let watches = 0
   const watchCalls: Array<{ signal?: AbortSignal; onActivity: (a: WatchActivity) => void }> = []
   const fakeWatch = (async (_client, o) => {
+    watches += 1
     watchCalls.push({ signal: o.signal, onActivity: o.onActivity })
+    if (watches <= (opts.closeFirst ?? 0)) return // unexpected 'close' → manager reconnects
     await new Promise<void>((resolve) => o.signal?.addEventListener('abort', () => resolve()))
   }) as SyncManagerDeps['watchFolder']
 
+  // A fake backoff: records each requested delay; resolves at once unless `blockingSleep`, in
+  // which case it waits for the abort so a test can unwatch while the loop is mid-backoff.
+  const sleeps: number[] = []
+  const fakeSleep = async (ms: number, signal: AbortSignal): Promise<void> => {
+    sleeps.push(ms)
+    if (opts.blockingSleep) {
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) return resolve()
+        signal.addEventListener('abort', () => resolve(), { once: true })
+      })
+    }
+  }
+
+  let opens = 0
   let logouts = 0
   const fakeClient = {
     logout: async (): Promise<void> => {
@@ -65,13 +94,20 @@ function harness(opts: { concurrency?: number } = {}): {
     },
     close: (): void => {}
   }
+  const openImapFake = (async () => {
+    opens += 1
+    if (opens <= (opts.failOpens ?? 0)) throw new Error(`connect failure #${opens}`)
+    return fakeClient
+  }) as unknown as SyncManagerDeps['openImap']
+
   const manager = createSyncManager({
     dao: { accounts: { get: (id: number) => ({ id }) } } as unknown as Dao,
     store: {} as SecretStore,
     getWindow: () => null,
-    openImap: (async () => fakeClient) as unknown as SyncManagerDeps['openImap'],
+    openImap: openImapFake,
     syncAccount: fakeSync,
     watchFolder: fakeWatch,
+    sleep: fakeSleep,
     concurrency: opts.concurrency
   })
 
@@ -85,7 +121,9 @@ function harness(opts: { concurrency?: number } = {}): {
     watchCalls,
     triggerActivity: (index = 0): void =>
       watchCalls[index]?.onActivity({ path: 'INBOX', reason: 'exists' }),
-    logouts: (): number => logouts
+    logouts: (): number => logouts,
+    opens: (): number => opens,
+    sleeps: (): number[] => sleeps
   }
 }
 
@@ -255,5 +293,57 @@ describe('createSyncManager — live push (#85)', () => {
   it('unwatch returns false for an account that is not watched', () => {
     const h = harness()
     expect(h.manager.unwatch(42)).toBe(false)
+  })
+})
+
+describe('createSyncManager — watch reconnect/backoff (#86)', () => {
+  it('reconnects after failed connects, growing the backoff, and connects on a later attempt', async () => {
+    const h = harness({ failOpens: 2 }) // first two connects throw, the third succeeds
+    h.manager.watch(1)
+    await h.flush()
+
+    expect(h.opens()).toBe(3) // retried until a connection opened
+    expect(h.sleeps()).toEqual([1000, 2000]) // exponential backoff between attempts
+    expect(h.watchCalls).toHaveLength(1) // watching on the successful connect
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('caps the backoff at the maximum after repeated failures', async () => {
+    const h = harness({ failOpens: 11 }) // enough doublings to saturate the 5-min cap
+    h.manager.watch(1)
+    await h.flush()
+
+    const s = h.sleeps()
+    expect(h.opens()).toBe(12)
+    expect(s.slice(0, 3)).toEqual([1000, 2000, 4000])
+    expect(s[s.length - 1]).toBe(5 * 60_000) // saturated at the cap
+    expect(Math.max(...s)).toBe(5 * 60_000) // never exceeds it
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('reconnects after an unexpected close, resetting the backoff on each successful connect', async () => {
+    const h = harness({ closeFirst: 1 }) // first watch resolves (dropped socket), second holds
+    h.manager.watch(1)
+    await h.flush()
+
+    expect(h.opens()).toBe(2) // reconnected after the drop
+    expect(h.watchCalls).toHaveLength(2)
+    expect(h.sleeps()).toEqual([1000]) // one backoff, at BASE — the reconnect reset it
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('unwatch during a backoff wait stops the loop without another reconnect', async () => {
+    const h = harness({ failOpens: 100, blockingSleep: true }) // always fails; parked in backoff
+    h.manager.watch(1)
+    await h.flush()
+    expect(h.opens()).toBe(1) // first connect failed, now waiting to retry
+    expect(h.sleeps()).toEqual([1000])
+
+    expect(h.manager.unwatch(1)).toBe(true) // abort mid-backoff
+    await h.flush()
+    expect(h.opens()).toBe(1) // the loop broke — never attempted again
   })
 })

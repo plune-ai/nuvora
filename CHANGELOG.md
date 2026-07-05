@@ -135,6 +135,18 @@ All notable changes to this project are documented here. The format is based on
   plumbing over a structural client, unit-tested with a fake emitter — no socket. _Follow-ups:_ resuming
   watch for pre-existing accounts on launch (pairs with a startup sweep), IDLE on secondary folders, and
   re-triggering a push that lands mid-sweep.
+- Sync engine — **self-healing push: IDLE keepalive + reconnect with backoff** (#86, first slice),
+  making the #85 watcher resilient. Two timeouts are handled: the server's **~29-min IDLE limit** — the
+  IMAP connection now sets imapflow's **`maxIdleTime`** (`sync/connection.ts`, ~9 min) so IDLE is broken
+  and re-issued well before it, inert on the sweep connection which never idles that long — and a
+  **dropped socket / failed connect**, where `sync/manager.ts`'s watcher is now a **reconnect loop**:
+  on any drop that wasn't a user `unwatch`, it waits an **exponential backoff** (1 s → ×2 → capped at
+  5 min) and reconnects, resetting the backoff on each successful connect so a long-lived connection
+  that finally drops retries fast while an unreachable server backs off. The backoff wait is abortable —
+  `unwatch` mid-backoff stops the loop at once. Deterministic unit tests inject the connect/backoff seams
+  (no real timers or socket). _Remaining #86 slices:_ react to OS sleep/wake + network loss/restore,
+  per-account concurrent-connection limits, and a global sync-state (idle/syncing/error) indicator in the
+  UI.
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`

@@ -13,6 +13,9 @@
  * connection sits in IMAP IDLE on INBOX (`./idle`), and each server push (new mail / expunge)
  * triggers a `start` — an incremental catch-up. It is a distinct connection so IDLE never
  * blocks the sweep's command connection, and `start`'s dedupe coalesces a burst into one pass.
+ * The watch self-heals (#86): a dropped socket or failed connect reconnects after an
+ * exponential backoff (`unwatch` stops it), while imapflow's `maxIdleTime` (#connection) re-issues
+ * IDLE before the server's ~29-min timeout — so the two together keep push alive without a poll.
  *
  * The IMAP open, the orchestrator and the IDLE watch are injected (defaulting to the real
  * ones) so the queue + cancel + watch registries unit-test with fakes — no socket, Electron
@@ -30,6 +33,26 @@ import { watchFolder, type WatchClient } from './idle'
 /** ponytail: one account at a time — sequential, one live connection. Raise if throughput needs it. */
 const SYNC_CONCURRENCY = 1
 
+/** Push-watcher reconnect backoff (#86): exponential from BASE, doubling up to MAX. */
+const WATCH_BACKOFF_BASE_MS = 1_000
+const WATCH_BACKOFF_MAX_MS = 5 * 60_000
+
+/** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export interface SyncManagerDeps {
   dao: Dao
   store: SecretStore
@@ -41,6 +64,8 @@ export interface SyncManagerDeps {
   syncAccount?: typeof syncAccount
   /** Injected for tests (fake IDLE). Defaults to the real {@link watchFolder}. */
   watchFolder?: typeof watchFolder
+  /** Injected for tests. Defaults to a real abortable delay (the reconnect backoff wait). */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   /** Max accounts swept concurrently. Defaults to {@link SYNC_CONCURRENCY}. */
   concurrency?: number
 }
@@ -60,6 +85,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
   const openConn = deps.openImap ?? openImap
   const runSync = deps.syncAccount ?? syncAccount
   const runWatch = deps.watchFolder ?? watchFolder
+  const sleep = deps.sleep ?? delay
   const limit = Math.max(1, deps.concurrency ?? SYNC_CONCURRENCY)
 
   const controllers = new Map<number, AbortController>()
@@ -140,30 +166,41 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         watchers.delete(accountId)
         return
       }
-      let client: Awaited<ReturnType<typeof openImap>> | undefined
-      try {
-        client = await openConn(account, deps.store)
-        entry.client = client
-        await runWatch(client as unknown as WatchClient, {
-          signal: controller.signal,
-          onActivity: () => start(accountId)
-        })
-      } catch (error) {
-        // A failed/dropped IDLE connection just ends the watch; reconnect/backoff is #86.
-        if (!controller.signal.aborted) {
-          console.error(`[sync] watch for account ${accountId} failed:`, error)
-        }
-      } finally {
-        if (client) {
-          try {
-            await client.logout()
-          } catch {
-            client.close()
+      // #86 reconnect loop: hold IDLE, and on an unexpected drop/failure — not a user unwatch —
+      // wait an (abortable) exponential backoff and reconnect. A successful connect resets it, so
+      // a long-lived connection that finally drops retries fast while an unreachable server backs off.
+      let backoff = WATCH_BACKOFF_BASE_MS
+      while (!controller.signal.aborted) {
+        let client: Awaited<ReturnType<typeof openImap>> | undefined
+        try {
+          client = await openConn(account, deps.store)
+          entry.client = client
+          backoff = WATCH_BACKOFF_BASE_MS
+          await runWatch(client as unknown as WatchClient, {
+            signal: controller.signal,
+            onActivity: () => start(accountId)
+          })
+          // watchFolder resolved: a clean unwatch (aborted → loop exits) or an unexpected 'close'.
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            console.error(`[sync] watch for account ${accountId} dropped; retrying:`, error)
+          }
+        } finally {
+          entry.client = undefined
+          if (client) {
+            try {
+              await client.logout()
+            } catch {
+              client.close()
+            }
           }
         }
-        // Clear only if still the active watcher — a later re-watch may have replaced this entry.
-        if (watchers.get(accountId) === entry) watchers.delete(accountId)
+        if (controller.signal.aborted) break
+        await sleep(backoff, controller.signal) // abortable — unwatch during backoff stops here
+        backoff = Math.min(backoff * 2, WATCH_BACKOFF_MAX_MS)
       }
+      // Clear only if still the active watcher — a later re-watch may have replaced this entry.
+      if (watchers.get(accountId) === entry) watchers.delete(accountId)
     })()
   }
 
