@@ -20,13 +20,15 @@
  * live socket (OS wake / network restore, #86) — a frozen socket can outlive the backoff otherwise.
  * Every connection an account opens (sweep or watch) first takes a per-account permit from a
  * connection limiter (`./connection-limit`, #86), so overlap can never exceed the provider's cap.
+ * The manager also rolls every account's sweep + push-connection health into one **global**
+ * sync-state (`idle` / `syncing` / `error`) pushed over `sync:connection` (#86) for the UI indicator.
  *
  * The IMAP open, the orchestrator and the IDLE watch are injected (defaulting to the real
  * ones) so the queue + cancel + watch registries unit-test with fakes — no socket, Electron
  * or DB engine.
  */
 import type { BrowserWindow } from 'electron'
-import { IpcChannel, type SyncProgressEvent } from '@shared/ipc'
+import { IpcChannel, type ConnectionStateEvent, type SyncProgressEvent } from '@shared/ipc'
 import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
@@ -128,6 +130,25 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     if (win) emitToWindow(win, IpcChannel.SyncProgress, progress)
   }
 
+  // #86 global sync-state rollup for the UI indicator: `syncing` while any sweep is in flight,
+  // `error` when the latest sweep or push connection failed and hasn't recovered, else `idle`.
+  // `connError` doubles as the error flag and its detail (undefined = healthy). Emitted only on a
+  // state change (deduped) so a busy sweep — one progress event per page — doesn't spam identical states.
+  let connError: string | undefined
+  let lastConn: ConnectionStateEvent['state'] | undefined
+  const publishConn = (): void => {
+    const state: ConnectionStateEvent['state'] =
+      running > 0 ? 'syncing' : connError ? 'error' : 'idle'
+    if (state === lastConn) return
+    const win = deps.getWindow()
+    if (!win) return // no window to notify — don't record it as sent, so it emits once one opens
+    lastConn = state
+    emitToWindow(win, IpcChannel.SyncConnection, {
+      state,
+      detail: state === 'error' ? connError : undefined
+    })
+  }
+
   const pump = (): void => {
     while (running < limit && queue.length > 0) {
       const accountId = queue.shift()!
@@ -138,6 +159,9 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         pump()
       })
     }
+    // pump() runs on every start and after each sweep's finally, so this one call covers both
+    // the idle→syncing and syncing→idle/error edges of the global indicator (#86).
+    publishConn()
   }
 
   const runOne = async (accountId: number): Promise<void> => {
@@ -156,12 +180,14 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         signal: controller.signal,
         onProgress: emit
       })
+      connError = undefined // a clean sweep clears any prior sync/connection error (#86)
     } catch (error) {
       // A cancel is a clean stop (the checkpoint is intact); anything else is logged and
       // dropped — a failed sweep also leaves a valid checkpoint, so the next start resumes
       // it (reconnect/backoff is #86). Either way, clear the account's progress in the UI.
       if (!(error instanceof SyncCancelledError)) {
         console.error(`[sync] account ${accountId} failed:`, error)
+        connError = error instanceof Error ? error.message : String(error) // → global 'error' state (#86)
       }
       emit({ accountId, folder: null, folderIndex: 0, folderCount: 0, stored: 0, done: true })
     } finally {
@@ -209,6 +235,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
           client = await openConn(account, deps.store)
           entry.client = client
           backoff = WATCH_BACKOFF_BASE_MS
+          connError = undefined // push connection is live → healthy; clear any prior error (#86)
+          publishConn()
           await runWatch(client as unknown as WatchClient, {
             signal: controller.signal,
             onActivity: () => start(accountId)
@@ -217,6 +245,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         } catch (error) {
           if (!controller.signal.aborted) {
             console.error(`[sync] watch for account ${accountId} dropped; retrying:`, error)
+            connError = error instanceof Error ? error.message : String(error) // → global 'error' (#86)
+            publishConn()
           }
         } finally {
           entry.client = undefined

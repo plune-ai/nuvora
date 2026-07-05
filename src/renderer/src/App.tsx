@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import AddAccount from './onboarding/AddAccount'
 import SyncProgress from './components/SyncProgress'
+import SyncStatus from './components/SyncStatus'
 
 function App(): React.JSX.Element {
   // #86: forward the browser's network transitions to main, which re-arms the IMAP-IDLE
@@ -18,6 +19,7 @@ function App(): React.JSX.Element {
   return (
     <>
       <AddAccount />
+      <SyncStatus />
       <SyncProgress />
     </>
   )

@@ -1,0 +1,50 @@
+/* Small fixed status pill (top-right): the app-wide sync state (#86). Theme-neutral, subtle. */
+.sync-status {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: #c7ccd8;
+  background: #232733;
+  border: 1px solid #333a48;
+  border-radius: 999px;
+  z-index: 50;
+}
+
+.sync-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b7488; /* idle: muted grey */
+}
+
+.sync-status--syncing .sync-status__dot {
+  background: #4c8dff; /* syncing: blue, pulsing */
+  animation: sync-status-pulse 1s ease-in-out infinite;
+}
+
+.sync-status--error .sync-status__dot {
+  background: #e5534b; /* error: red */
+}
+
+.sync-status--error {
+  color: #f0a8a3;
+  border-color: #5a3130;
+}
+
+@keyframes sync-status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Respect reduced-motion: hold the dot steady rather than pulse it. */
+@media (prefers-reduced-motion: reduce) {
+  .sync-status--syncing .sync-status__dot {
+    animation: none;
+  }
+}
