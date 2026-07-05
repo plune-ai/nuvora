@@ -62,7 +62,12 @@ export async function openImap(
     auth,
     logger: false,
     connectionTimeout: CONNECT_TIMEOUT_MS,
-    greetingTimeout: CONNECT_TIMEOUT_MS
+    greetingTimeout: CONNECT_TIMEOUT_MS,
+    // Enable QRESYNC where the server supports it (a no-op otherwise). This makes the
+    // incremental CHANGEDSINCE fetch also report expunged UIDs via VANISHED (EARLIER) and
+    // carry UIDs on EXPUNGE — the cheap deletion-detection path for #84. Servers without
+    // QRESYNC (Gmail, Yahoo) fall back to a UID-set comparison in incrementalSyncFolder.
+    qresync: true
   })
   await client.connect()
   return client

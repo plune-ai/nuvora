@@ -1,5 +1,5 @@
 /**
- * Incremental (CONDSTORE) catch-up for an already-synced folder (#83).
+ * Incremental (CONDSTORE) catch-up for an already-synced folder (#83, #84).
  *
  * Once #82's initial sweep marks a folder `initial_synced`, re-listing every UID on each
  * pass is wasteful — almost nothing changed. `incrementalSyncFolder` asks the server only
@@ -10,10 +10,21 @@
  *    Their \Seen/\Flagged/\Answered/\Deleted are written back via `dao.messages.setFlags`.
  *  - **New mail** — any UID at or above the stored UIDNEXT is one we have never seen; its full
  *    envelope is fetched (reusing #78's `ENVELOPE_FIELDS`) and stored (reusing #79's `storeEnvelopes`).
+ *  - **Deletions (#84)** — an expunged message just disappears from the mailbox; a plain
+ *    CHANGEDSINCE fetch never mentions it. Two paths recover them:
+ *      - *QRESYNC*: on a QRESYNC connection (`connection.ts` sets `qresync: true`), imapflow adds
+ *        `VANISHED` to the CHANGEDSINCE fetch, and the server's `VANISHED (EARLIER)` UIDs arrive as
+ *        `'expunge'` events during it. We collect those and hard-delete the rows.
+ *      - *Fallback* (Gmail/Yahoo — CONDSTORE but no QRESYNC, or no CONDSTORE at all): one
+ *        `UID SEARCH ALL` lists the mailbox's current UIDs; any locally-stored UID the server no
+ *        longer has was expunged. See `scanDeletedUids`.
+ *    Either way the vanished rows are hard-deleted (their attachments cascade); this reflects an
+ *    expunge, distinct from the `\Deleted` *flag* the flag sweep mirrors.
  *
  * The checkpoint (`highest_modseq`, `uid_next`) is advanced only AFTER a clean pass — the same
  * "persist the work, then move the checkpoint" invariant #82 applied to `sync_cursor`, so an
- * abort mid-pass just re-runs the same CHANGEDSINCE next time (flag writes are idempotent).
+ * abort mid-pass just re-runs the same CHANGEDSINCE next time (flag writes and deletes are both
+ * idempotent).
  *
  * Fallback: a server without CONDSTORE (no HIGHESTMODSEQ), or a folder synced before a MODSEQ
  * was recorded (`highest_modseq` NULL), gets a full `FETCH 1:* (UID FLAGS)` and every flag is
@@ -25,7 +36,7 @@
  * Pure orchestration over a structural client (ImapFlow satisfies it) + the Dao, so it
  * unit-tests against a fake client + node:sqlite with no socket or Electron.
  */
-import type { FetchMessageObject } from 'imapflow'
+import type { ExpungeEvent, FetchMessageObject } from 'imapflow'
 
 import type { Account, Folder } from '@main/db/models'
 import type { Dao } from '@main/db/dao'
@@ -37,6 +48,12 @@ import { storeEnvelopes, toFlags } from './messages'
 /** The IMAP surface an incremental pass drives; ImapFlow (and the engine's `SyncClient`) satisfies it. */
 export interface IncrementalClient extends FolderClient {
   fetch: FetchClient['fetch']
+  /** Current server UID set — the server side of the fallback deletion scan (#84). */
+  search: FetchClient['search']
+  /** Enabled IMAP extensions; `QRESYNC` here means VANISHED (EARLIER) arrives via `'expunge'`. */
+  enabled?: Set<string>
+  on?(event: 'expunge', listener: (e: ExpungeEvent) => void): void
+  removeListener?(event: 'expunge', listener: (e: ExpungeEvent) => void): void
 }
 
 export interface IncrementalOptions {
@@ -49,6 +66,8 @@ export interface IncrementalResult {
   flagUpdates: number
   /** New-UID envelopes fetched and stored. */
   newMessages: number
+  /** Rows hard-deleted because the server expunged them (VANISHED or scan diff, #84). */
+  deletions: number
   /** True when the CONDSTORE fast path ran; false on the full-scan fallback. */
   usedCondstore: boolean
   /** True when a UIDVALIDITY change demoted the folder — the caller must run a full resync. */
@@ -56,8 +75,9 @@ export interface IncrementalResult {
 }
 
 /**
- * Catch a fully-synced folder up to the server: reconcile changed flags and pull new mail
- * since the stored checkpoint. See the module header for the CONDSTORE / fallback / resync paths.
+ * Catch a fully-synced folder up to the server: reconcile changed flags, pull new mail, and
+ * remove expunged messages since the stored checkpoint. See the module header for the
+ * CONDSTORE / QRESYNC / fallback / resync paths.
  */
 export async function incrementalSyncFolder(
   client: IncrementalClient,
@@ -74,7 +94,7 @@ export async function incrementalSyncFolder(
     // initial sweep; the caller re-runs it (syncFolder records the new validity + clears state).
     if (folder.uid_validity != null && Number(mbox.uidValidity) !== folder.uid_validity) {
       dao.folders.update(folder.id, { initial_synced: 0 })
-      return { flagUpdates: 0, newMessages: 0, usedCondstore: false, resynced: true }
+      return { flagUpdates: 0, newMessages: 0, deletions: 0, usedCondstore: false, resynced: true }
     }
 
     // The CONDSTORE fast path needs both a server MODSEQ and a stored floor to compare against.
@@ -83,11 +103,30 @@ export async function incrementalSyncFolder(
       ? { uid: true as const, changedSince: BigInt(folder.highest_modseq!) }
       : { uid: true as const }
 
+    // QRESYNC deletion path: on a QRESYNC connection the CHANGEDSINCE fetch below also carries
+    // VANISHED, so the server's expunged UIDs surface as 'expunge' events while we iterate it.
+    // Collect them here; without QRESYNC (or without CONDSTORE) we scan for deletions instead.
+    const useVanished =
+      usedCondstore &&
+      (client.enabled?.has('QRESYNC') ?? false) &&
+      typeof client.on === 'function' &&
+      typeof client.removeListener === 'function'
+    const vanished: number[] = []
+    const onExpunge = (e: ExpungeEvent): void => {
+      if (e.vanished && e.uid != null) vanished.push(e.uid)
+    }
+    if (useVanished) client.on!('expunge', onExpunge)
+
     // FLAGS for the changed (CONDSTORE) or all (fallback) messages. '1:*' = the whole mailbox.
     const changed: FetchMessageObject[] = []
-    for await (const m of client.fetch('1:*', { uid: true, flags: true }, fetchOpts)) {
-      throwIfAborted(signal)
-      changed.push(m)
+    try {
+      for await (const m of client.fetch('1:*', { uid: true, flags: true }, fetchOpts)) {
+        throwIfAborted(signal)
+        changed.push(m)
+      }
+    } finally {
+      // Always detach — the engine reuses one client across every folder of the account.
+      if (useVanished) client.removeListener!('expunge', onExpunge)
     }
 
     // Partition: a UID at/above the last-seen UIDNEXT is new mail; anything below is a known
@@ -113,14 +152,40 @@ export async function incrementalSyncFolder(
       newMessages = storeEnvelopes(dao, account.id, folder.id, envelopes).upserted
     }
 
+    // Deletions (#84): QRESYNC already handed us the vanished UIDs via 'expunge'; otherwise diff
+    // the server's full UID set against the local one. Remove BEFORE advancing the checkpoint so an
+    // abort/crash re-detects the same set next run (deletes are idempotent), as with the flag sweep.
+    const gone = useVanished ? vanished : await scanDeletedUids(client, dao, folder, signal)
+    const deletions = gone.length ? dao.messages.removeByUids(folder.id, gone) : 0
+
     // Clean pass → advance the checkpoint to the mailbox's current sync points. (An abort threw
     // above, leaving the old checkpoint so the next run re-fetches the same CHANGEDSINCE window.)
     dao.folders.update(folder.id, {
       highest_modseq: mbox.highestModseq != null ? String(mbox.highestModseq) : null,
       uid_next: mbox.uidNext
     })
-    return { flagUpdates, newMessages, usedCondstore, resynced: false }
+    return { flagUpdates, newMessages, deletions, usedCondstore, resynced: false }
   } finally {
     await client.mailboxClose()
   }
+}
+
+/**
+ * Fallback deletion detection for a server without QRESYNC (Gmail, Yahoo): one `UID SEARCH ALL`
+ * lists the mailbox's current UIDs, and we return the locally-stored ones the server no longer
+ * has. A UID-only scan is cheap next to re-fetching envelopes, but still O(mailbox) per pass —
+ * hence QRESYNC servers take the VANISHED path instead. A failed SEARCH deletes nothing (the
+ * server state is unknown; better to keep stale rows than drop a whole folder).
+ */
+async function scanDeletedUids(
+  client: IncrementalClient,
+  dao: Dao,
+  folder: Folder,
+  signal: AbortSignal | undefined
+): Promise<number[]> {
+  const serverUids = await client.search({ all: true }, { uid: true })
+  throwIfAborted(signal)
+  if (!serverUids) return []
+  const serverSet = new Set(serverUids)
+  return dao.messages.uidsByFolder(folder.id).filter((uid) => !serverSet.has(uid))
 }
