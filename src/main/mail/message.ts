@@ -1,0 +1,72 @@
+import type { IpcMain } from 'electron'
+import { IpcChannel, type AttachmentMeta, type DownloadResult, type MessageBody } from '@shared/ipc'
+import { handleIpc } from '@main/ipc'
+import type { Dao } from '@main/db/dao'
+import type { Attachment } from '@main/db/models'
+
+/**
+ * Reading-pane message handlers (#29): the one part of the mail read surface that touches the
+ * network / filesystem, kept apart from the pure-DAO reads in `registerMailHandlers`.
+ *
+ * `mail:messageBody` fetches a message's body on demand (the deferred #80 open trigger) and
+ * returns body + attachments; `mail:downloadAttachment` writes a stored attachment to a path the
+ * user picks. Both IO seams are injected — `fetchBody` (the sync manager's on-open fetch) and
+ * `saveAttachment` (the save dialog + copy) — so the handler logic unit-tests against a real
+ * node:sqlite DAO with fakes, no IMAP socket or Electron dialog.
+ */
+
+/** Persist one attachment to a user-chosen path. Injected so the handler tests without a dialog/fs. */
+export type SaveAttachment = (defaultName: string, sourcePath: string) => Promise<DownloadResult>
+
+export interface MessageHandlerDeps {
+  dao: Dao
+  /** Fetch + cache a message's body/attachments on demand (sync manager's `fetchBody`, #29). */
+  fetchBody: (messageId: number) => Promise<void>
+  saveAttachment: SaveAttachment
+}
+
+function toAttachmentMeta(a: Attachment): AttachmentMeta {
+  return { id: a.id, filename: a.filename, mimeType: a.mime_type, size: a.size }
+}
+
+export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
+  const { dao, fetchBody, saveAttachment } = deps
+
+  handleIpc(ipcMain, IpcChannel.MailMessageBody, async (req): Promise<MessageBody> => {
+    // Best-effort live fetch (no-op if already cached / no UID). A failure — offline, auth — is
+    // logged, not thrown: the pane still renders whatever body/attachments are on hand.
+    try {
+      await fetchBody(req.messageId)
+    } catch (error) {
+      console.error(`[mail] body fetch failed for message ${req.messageId}:`, error)
+    }
+    const msg = dao.messages.get(req.messageId)
+    if (!msg) {
+      return { id: req.messageId, bodyHtml: null, bodyText: null, fetched: false, attachments: [] }
+    }
+    return {
+      id: msg.id,
+      bodyHtml: msg.body_html,
+      bodyText: msg.body_text,
+      fetched: msg.body_fetched === 1,
+      attachments: dao.attachments.listByMessage(msg.id).map(toAttachmentMeta)
+    }
+  })
+
+  handleIpc(ipcMain, IpcChannel.MailDownloadAttachment, async (req): Promise<DownloadResult> => {
+    let att = dao.attachments.get(req.attachmentId)
+    if (!att) return { saved: false }
+    // Bytes land on disk only when the message body is fetched (#80) — materialize it first if the
+    // attachment was never downloaded (its storage_path is still NULL).
+    if (!att.storage_path) {
+      try {
+        await fetchBody(att.message_id)
+      } catch (error) {
+        console.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
+      }
+      att = dao.attachments.get(req.attachmentId)
+    }
+    if (!att?.storage_path) return { saved: false }
+    return saveAttachment(att.filename ?? 'attachment', att.storage_path)
+  })
+}

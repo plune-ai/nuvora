@@ -32,6 +32,7 @@ import { IpcChannel, type ConnectionStateEvent, type SyncProgressEvent } from '@
 import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
+import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { openImap } from './connection'
 import { createConnectionLimiter } from './connection-limit'
 import { SyncCancelledError, syncAccount, type SyncClient } from './engine'
@@ -52,6 +53,9 @@ const WATCH_BACKOFF_MAX_MS = 5 * 60_000
  */
 const MAX_CONNECTIONS_PER_ACCOUNT = 3
 
+/** A never-aborting signal for connection waits with no cancellation seam (#29 on-open body fetch). */
+const NEVER_ABORT = new AbortController().signal
+
 /** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -71,6 +75,8 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 export interface SyncManagerDeps {
   dao: Dao
   store: SecretStore
+  /** Writes fetched attachment bytes to disk (#80); used by the on-open body fetch (#29). */
+  attachmentStore: AttachmentStore
   /** Resolve the window to emit progress into; null when none is open. */
   getWindow: () => BrowserWindow | null
   /** Injected for tests (fake IMAP). Defaults to the real {@link openImap}. */
@@ -79,6 +85,8 @@ export interface SyncManagerDeps {
   syncAccount?: typeof syncAccount
   /** Injected for tests (fake IDLE). Defaults to the real {@link watchFolder}. */
   watchFolder?: typeof watchFolder
+  /** Injected for tests (fake body fetch). Defaults to the real {@link ensureBody} (#29). */
+  ensureBody?: typeof ensureBody
   /** Injected for tests. Defaults to a real abortable delay (the reconnect backoff wait). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   /** Max accounts swept concurrently. Defaults to {@link SYNC_CONCURRENCY}. */
@@ -103,12 +111,21 @@ export interface SyncManager {
    * waiting out a backoff or a slept socket's slow TCP timeout.
    */
   rearmWatchers(): void
+  /**
+   * Fetch and cache a message's full body + attachments on demand — the reading pane's
+   * open-a-message trigger (#29). No-op when the body is already cached or the message has no
+   * server UID. Opens a short-lived connection under the per-account cap (#86), selects the
+   * message's folder, and delegates to {@link ensureBody} (#80). Best-effort: a fetch failure
+   * throws to the caller (the IPC handler logs it) and leaves the body un-cached to retry later.
+   */
+  fetchBody(messageId: number): Promise<void>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
   const openConn = deps.openImap ?? openImap
   const runSync = deps.syncAccount ?? syncAccount
   const runWatch = deps.watchFolder ?? watchFolder
+  const runEnsureBody = deps.ensureBody ?? ensureBody
   const sleep = deps.sleep ?? delay
   const limit = Math.max(1, deps.concurrency ?? SYNC_CONCURRENCY)
   // Per-account connection cap (#86): every openImap for an account takes a permit, freed on
@@ -292,6 +309,48 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #29: fetch a message's body on demand when the reading pane opens it. The heavy lifting
+  // (FETCH BODY[], MIME parse, attachment write-out) is #80's ensureBody — this only opens a
+  // short-lived connection (under the per-account cap) and selects the message's folder for it.
+  const fetchBody = async (messageId: number): Promise<void> => {
+    const message = deps.dao.messages.get(messageId)
+    if (!message || message.body_fetched || message.uid == null) return // already cached / no UID → nothing to open
+    const account = deps.dao.accounts.get(message.account_id)
+    const folder = deps.dao.folders.get(message.folder_id)
+    if (!account || !folder) return
+
+    // Wait on a permit with a never-aborting signal: a UI-triggered open has no cancel seam, and
+    // the limiter waits (FIFO) rather than rejecting, so this simply queues behind sweep/watch.
+    const release = await connLimiter.acquire(account.id, NEVER_ABORT)
+    if (!release) return
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      // ensureBody's fetchOne needs the mailbox open (like the sweep's #78 fetch); read-only —
+      // opening a body must never implicitly mark it \Seen (that's #32's explicit read action).
+      await client.mailboxOpen(folder.name, { readOnly: true })
+      try {
+        await runEnsureBody(
+          client as unknown as BodyClient,
+          deps.dao,
+          deps.attachmentStore,
+          message
+        )
+      } finally {
+        await client.mailboxClose()
+      }
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release() // free the account's connection permit
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -308,6 +367,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     },
     watch: startWatch,
     unwatch: stopWatch,
-    rearmWatchers
+    rearmWatchers,
+    fetchBody
   }
 }

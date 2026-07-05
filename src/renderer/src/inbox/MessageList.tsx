@@ -9,25 +9,47 @@ interface RowData {
   messages: InboxMessage[]
   /** One clock per render so every visible row formats its timestamp consistently. */
   now: number
+  /** Open a message's thread in the reading pane (#29). */
+  onOpen: (id: number) => void
+  /** The message currently open in the reading pane, highlighted here. */
+  selectedId: number | null
 }
 
 /**
  * One virtualized inbox row. react-window positions it absolutely and hands us `style`
  * (top/height/width) plus `ariaAttributes` — both MUST be applied, or rows stack at 0,0
- * and screen readers lose the list semantics.
+ * and screen readers lose the list semantics. Clicking (or Enter/Space) opens the thread.
  */
 function Row({
   index,
   style,
   ariaAttributes,
   messages,
-  now
+  now,
+  onOpen,
+  selectedId
 }: RowComponentProps<RowData>): React.JSX.Element {
   const m = messages[index]
   const sender = senderLabel(m)
   const color = accountColor(m.accountId)
+  const selected = m.id === selectedId
+  const classes =
+    'msg-row' + (m.seen ? '' : ' msg-row--unread') + (selected ? ' msg-row--selected' : '')
   return (
-    <div className={`msg-row${m.seen ? '' : ' msg-row--unread'}`} style={style} {...ariaAttributes}>
+    <div
+      className={classes}
+      style={style}
+      {...ariaAttributes}
+      tabIndex={0}
+      aria-selected={selected}
+      onClick={() => onOpen(m.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen(m.id)
+        }
+      }}
+    >
       <span className="msg-row__stripe" style={{ background: color }} aria-hidden="true" />
       <span className="msg-row__avatar" style={{ background: color }} aria-hidden="true">
         {initial(sender)}
@@ -60,6 +82,10 @@ export interface MessageListProps {
   state: 'loading' | 'ready' | 'error'
   error: string | null
   onRetry: () => void
+  /** Open a message's thread in the reading pane (#29). */
+  onOpen: (id: number) => void
+  /** The message currently open in the reading pane, highlighted in the list. */
+  selectedId: number | null
 }
 
 /**
@@ -72,7 +98,9 @@ function MessageList({
   now,
   state,
   error,
-  onRetry
+  onRetry,
+  onOpen,
+  selectedId
 }: MessageListProps): React.JSX.Element {
   if (messages.length === 0) {
     if (state === 'loading') {
@@ -107,7 +135,7 @@ function MessageList({
       rowComponent={Row}
       rowCount={messages.length}
       rowHeight={ROW_HEIGHT}
-      rowProps={{ messages, now }}
+      rowProps={{ messages, now, onOpen, selectedId }}
       style={{ height: '100%' }}
     />
   )

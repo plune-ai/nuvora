@@ -3,6 +3,7 @@ import {
   ACCOUNT_COLORS,
   accountColor,
   accountLabel,
+  errorText,
   formatMessageTime,
   initial,
   senderLabel,
@@ -43,6 +44,18 @@ describe('label helpers', () => {
   it('totalUnread sums account badges', () => {
     expect(totalUnread([{ unread: 3 }, { unread: 0 }, { unread: 5 }])).toBe(8)
     expect(totalUnread([])).toBe(0)
+  })
+})
+
+describe('errorText', () => {
+  it('reads .message off an IpcError envelope', () => {
+    expect(errorText({ code: 'INTERNAL', message: 'boom' })).toBe('boom')
+    expect(errorText(new Error('nope'))).toBe('nope')
+  })
+  it('stringifies a non-envelope reason', () => {
+    expect(errorText('plain string')).toBe('plain string')
+    expect(errorText(42)).toBe('42')
+    expect(errorText(null)).toBe('null')
   })
 })
 

@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import { IpcChannel, type AccountSummary, type InboxMessage } from '@shared/ipc'
+import { IpcChannel, type AccountSummary, type InboxMessage, type ThreadView } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
 import type { Dao, InboxListRow } from '@main/db/dao'
 
@@ -36,6 +36,18 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.MailListInbox, (req): InboxMessage[] =>
     dao.messages.listInbox(req).map(toInboxMessage)
   )
+
+  // #29: a thread's messages for the reading pane. Pure DAO read (no network) — the heavy
+  // bodies load per-message on expand via mail:messageBody. An unthreaded message (thread_id
+  // NULL, e.g. threading hasn't grouped it) opens as a one-message thread.
+  handleIpc(ipcMain, IpcChannel.MailThread, (req): ThreadView => {
+    const base = dao.messages.get(req.messageId)
+    if (!base) return { subject: null, messages: [] }
+    const rows = base.thread_id != null ? dao.messages.listByThread(base.thread_id) : [base]
+    // listByThread is oldest-first (date ASC); the pane collapses newest-first ("останній лист першим").
+    const messages = rows.map(toInboxMessage).reverse()
+    return { subject: messages[0]?.subject ?? null, messages }
+  })
 
   handleIpc(ipcMain, IpcChannel.MailAccounts, (): AccountSummary[] => {
     // One grouped tally each, then O(1) lookups while shaping — avoids a per-account

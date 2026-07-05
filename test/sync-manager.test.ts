@@ -7,6 +7,7 @@ import type { SecretStore } from '../src/main/accounts/secrets'
 import { createSyncManager, type SyncManager, type SyncManagerDeps } from '../src/main/sync/manager'
 import { SyncCancelledError, syncAccount } from '../src/main/sync/engine'
 import type { WatchActivity } from '../src/main/sync/idle'
+import type { Folder, Message } from '../src/main/db/models'
 
 // The manager is pure scheduling glue: a queue, a per-account AbortController registry,
 // and a concurrency gate. Both IO seams — opening the IMAP connection and running the
@@ -39,6 +40,8 @@ function harness(
     blockingSleep?: boolean
     /** Per-account connection cap forwarded to the manager (#86). */
     maxConnectionsPerAccount?: number
+    /** When true the fake `ensureBody` rejects — to test fetchBody's cleanup on failure (#29). */
+    failBodyFetch?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -52,9 +55,20 @@ function harness(
   opens: () => number
   sleeps: () => number[]
   conn: () => Array<ConnectionStateEvent['state']>
+  seedMessage: (m: Partial<Message>) => void
+  seedFolder: (f: Partial<Folder>) => void
+  bodyFetches: () => Array<{ id: number }>
+  mailboxOpens: () => Array<{ path: string; readOnly?: boolean }>
+  mailboxCloses: () => number
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
   const gates = new Map<number, Deferred>()
+
+  // Seeded rows for the on-open body fetch (#29): fetchBody reads message + folder (account
+  // falls back to `{ id }`, like the sweep tests). Empty by default — the other tests never
+  // touch these getters, so the existing behaviour is unchanged.
+  const messageRows = new Map<number, Partial<Message>>()
+  const folderRows = new Map<number, Partial<Folder>>()
 
   // A fake sweep: records the call (with its signal), then blocks on a per-account gate
   // the test resolves via `complete`. A cancel aborts the signal → we reject, mimicking
@@ -93,17 +107,37 @@ function harness(
 
   let opens = 0
   let logouts = 0
+  // The on-open body fetch (#29) selects the message's folder read-only, then closes it.
+  const mailboxOpens: Array<{ path: string; readOnly?: boolean }> = []
+  let mailboxCloses = 0
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
     },
-    close: (): void => {}
+    close: (): void => {},
+    mailboxOpen: async (path: string, o?: { readOnly?: boolean }): Promise<unknown> => {
+      mailboxOpens.push({ path, readOnly: o?.readOnly })
+      return {}
+    },
+    mailboxClose: async (): Promise<void> => {
+      mailboxCloses += 1
+    }
   }
   const openImapFake = (async () => {
     opens += 1
     if (opens <= (opts.failOpens ?? 0)) throw new Error(`connect failure #${opens}`)
     return fakeClient
   }) as unknown as SyncManagerDeps['openImap']
+
+  // Fake body fetch (#29): records the target and (optionally) fails, so fetchBody's own
+  // orchestration — permit, folder select, cleanup — is what's under test here, not ensureBody
+  // (that's sync-bodies.test.ts). Matches the injected-seam style of fakeSync / fakeWatch.
+  const bodyFetches: Array<{ id: number }> = []
+  const fakeEnsureBody = (async (_client, _dao, _store, target) => {
+    bodyFetches.push({ id: target.id })
+    if (opts.failBodyFetch) throw new Error('body fetch failure')
+    return true
+  }) as SyncManagerDeps['ensureBody']
 
   // Capture pushed events so tests can assert the global sync-state rollup (#86).
   const emitted: Array<{ channel: string; payload: unknown }> = []
@@ -114,12 +148,18 @@ function harness(
   } as unknown as BrowserWindow
 
   const manager = createSyncManager({
-    dao: { accounts: { get: (id: number) => ({ id }) } } as unknown as Dao,
+    dao: {
+      accounts: { get: (id: number) => ({ id }) },
+      messages: { get: (id: number) => messageRows.get(id) },
+      folders: { get: (id: number) => folderRows.get(id) }
+    } as unknown as Dao,
     store: {} as SecretStore,
+    attachmentStore: { save: () => '/store/x' } as unknown as SyncManagerDeps['attachmentStore'],
     getWindow: () => fakeWindow,
     openImap: openImapFake,
     syncAccount: fakeSync,
     watchFolder: fakeWatch,
+    ensureBody: fakeEnsureBody,
     sleep: fakeSleep,
     concurrency: opts.concurrency,
     maxConnectionsPerAccount: opts.maxConnectionsPerAccount
@@ -142,7 +182,12 @@ function harness(
     conn: (): Array<ConnectionStateEvent['state']> =>
       emitted
         .filter((e) => e.channel === IpcChannel.SyncConnection)
-        .map((e) => (e.payload as ConnectionStateEvent).state)
+        .map((e) => (e.payload as ConnectionStateEvent).state),
+    seedMessage: (m: Partial<Message>): void => void messageRows.set(m.id as number, m),
+    seedFolder: (f: Partial<Folder>): void => void folderRows.set(f.id as number, f),
+    bodyFetches: (): Array<{ id: number }> => bodyFetches,
+    mailboxOpens: (): Array<{ path: string; readOnly?: boolean }> => mailboxOpens,
+    mailboxCloses: (): number => mailboxCloses
   }
 }
 
@@ -486,5 +531,63 @@ describe('createSyncManager — global sync-state indicator (#86)', () => {
     h.complete(2)
     await h.flush()
     expect(h.conn()).toEqual(['syncing', 'idle']) // only the last one clears to idle
+  })
+})
+
+describe('createSyncManager — on-open body fetch (#29)', () => {
+  it('opens the message folder read-only, fetches the body, then closes and logs out', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, body_fetched: 0 })
+
+    await h.manager.fetchBody(1)
+
+    expect(h.opens()).toBe(1)
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: true }]) // never marks \Seen
+    expect(h.bodyFetches().map((t) => t.id)).toEqual([1])
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.logouts()).toBe(1)
+  })
+
+  it('skips (no connection) when the body is already cached', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, body_fetched: 1 })
+
+    await h.manager.fetchBody(1)
+    expect(h.opens()).toBe(0)
+    expect(h.bodyFetches()).toHaveLength(0)
+  })
+
+  it('skips when the message has no server UID to fetch by', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: null, body_fetched: 0 })
+
+    await h.manager.fetchBody(1)
+    expect(h.opens()).toBe(0)
+  })
+
+  it('skips an unknown message', async () => {
+    const h = harness()
+    await h.manager.fetchBody(404)
+    expect(h.opens()).toBe(0)
+  })
+
+  it('skips when the folder row is missing (nothing to select)', async () => {
+    const h = harness()
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, body_fetched: 0 }) // no folder seeded
+    await h.manager.fetchBody(1)
+    expect(h.opens()).toBe(0)
+  })
+
+  it('still closes the mailbox and logs out when the body fetch throws', async () => {
+    const h = harness({ failBodyFetch: true })
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, body_fetched: 0 })
+
+    await expect(h.manager.fetchBody(1)).rejects.toThrow() // rethrown for the IPC handler to log
+    expect(h.mailboxCloses()).toBe(1) // finally ran — no leaked mailbox
+    expect(h.logouts()).toBe(1) // finally ran — no leaked connection/permit
   })
 })

@@ -99,6 +99,9 @@ describe('buildContentSecurityPolicy', () => {
     expect(policy).toContain("script-src 'self'")
     expect(policy).toContain("object-src 'none'")
     expect(policy).toContain("frame-src 'none'")
+    // #29: remote email images are permitted at the app level so the reading pane's sandboxed
+    // iframe can widen to them on user opt-in (blocked by default by the iframe's own <meta> CSP).
+    expect(policy).toContain("img-src 'self' data: https:")
     expect(policy).not.toContain('unsafe-eval')
     // style-src is the only place inline is allowed.
     expect(policy).toMatch(/style-src 'self' 'unsafe-inline'/)

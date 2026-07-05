@@ -38,6 +38,24 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Reading a thread — sandboxed HTML rendering** (#29): clicking a message opens a reading
+  pane beside the list. The thread is a newest-first accordion (`ThreadView`), one message
+  expanded at a time ("останній лист першим"). A message's body + attachments load on demand
+  when it expands, via a new read-path that also wires up the previously-inert lazy body fetch
+  (#80): `mail:messageBody` calls the sync manager's `fetchBody`, which opens a short-lived,
+  connection-limited (#86), **read-only** IMAP connection (opening a body never marks it `\Seen`)
+  and delegates to `ensureBody` — so bodies are fetched and cached the first time they're read,
+  not up front. HTML bodies render inside an `<iframe sandbox="" srcdoc>`: an opaque origin with
+  scripts, forms and navigation disabled by the sandbox, under a strict per-document `<meta>`
+  CSP — untrusted email markup never touches the app DOM, and no HTML sanitizer is needed.
+  **Remote images are blocked by default** (privacy — no tracking pixels) via that CSP
+  (`img-src data:`), with a "Show images" banner that widens it to `data: https:` on demand; the
+  app-level CSP now permits `https:` images so the opt-in can take effect (a srcdoc frame's
+  effective policy is the intersection of the parent's and its own). Attachments are listed under
+  the message with human-readable sizes and a **Download** action (`mail:downloadAttachment` →
+  a native save dialog, materializing the body first if the bytes aren't cached yet). The pure
+  rendering logic (`reading.ts`) and the new handlers are unit-tested; auto-sizing the frame,
+  multi-message expansion and marking-read on open are follow-ups.
 - **Unified inbox — the app's first real screen** (#28): once an account exists, onboarding
   hands off to a two-pane inbox instead of the add-account form. A read-only IPC surface
   (`mail:listInbox`, `mail:accounts` in `src/main/mail/ipc.ts`) exposes a lean cross-account
