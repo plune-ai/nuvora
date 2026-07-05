@@ -18,6 +18,8 @@
  * IDLE before the server's ~29-min timeout — so the two together keep push alive without a poll.
  * `rearmWatchers()` forces every watcher to reconnect at once when connectivity changed under a
  * live socket (OS wake / network restore, #86) — a frozen socket can outlive the backoff otherwise.
+ * Every connection an account opens (sweep or watch) first takes a per-account permit from a
+ * connection limiter (`./connection-limit`, #86), so overlap can never exceed the provider's cap.
  *
  * The IMAP open, the orchestrator and the IDLE watch are injected (defaulting to the real
  * ones) so the queue + cancel + watch registries unit-test with fakes — no socket, Electron
@@ -29,6 +31,7 @@ import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { openImap } from './connection'
+import { createConnectionLimiter } from './connection-limit'
 import { SyncCancelledError, syncAccount, type SyncClient } from './engine'
 import { watchFolder, type WatchClient } from './idle'
 
@@ -38,6 +41,14 @@ const SYNC_CONCURRENCY = 1
 /** Push-watcher reconnect backoff (#86): exponential from BASE, doubling up to MAX. */
 const WATCH_BACKOFF_BASE_MS = 1_000
 const WATCH_BACKOFF_MAX_MS = 5 * 60_000
+
+/**
+ * Cap on simultaneous IMAP connections per account (#86): one held-open IDLE watch + one sweep
+ * + one connection of headroom for a reconnect/re-arm overlap. Well under every provider's
+ * per-account cap (Gmail ~15). Must stay ≥ 2 — the watch holds a permit for its whole life, so a
+ * lower cap would starve the sweep of the account's only slot.
+ */
+const MAX_CONNECTIONS_PER_ACCOUNT = 3
 
 /** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
 function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -70,6 +81,8 @@ export interface SyncManagerDeps {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   /** Max accounts swept concurrently. Defaults to {@link SYNC_CONCURRENCY}. */
   concurrency?: number
+  /** Max simultaneous IMAP connections per account. Defaults to {@link MAX_CONNECTIONS_PER_ACCOUNT}. */
+  maxConnectionsPerAccount?: number
 }
 
 export interface SyncManager {
@@ -96,6 +109,11 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
   const runWatch = deps.watchFolder ?? watchFolder
   const sleep = deps.sleep ?? delay
   const limit = Math.max(1, deps.concurrency ?? SYNC_CONCURRENCY)
+  // Per-account connection cap (#86): every openImap for an account takes a permit, freed on
+  // logout — so sweep + watch + reconnect overlap can never exceed a provider's per-account limit.
+  const connLimiter = createConnectionLimiter(
+    Math.max(2, deps.maxConnectionsPerAccount ?? MAX_CONNECTIONS_PER_ACCOUNT)
+  )
 
   const controllers = new Map<number, AbortController>()
   const queue: number[] = []
@@ -128,6 +146,9 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     const account = deps.dao.accounts.get(accountId)
     if (!account) return
 
+    const release = await connLimiter.acquire(accountId, controller.signal)
+    if (!release) return // cancelled while queued for a connection permit — nothing opened yet
+
     let client: Awaited<ReturnType<typeof openImap>> | undefined
     try {
       client = await openConn(account, deps.store)
@@ -151,6 +172,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
           client.close()
         }
       }
+      release() // free the account's connection permit
     }
   }
 
@@ -180,6 +202,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       // a long-lived connection that finally drops retries fast while an unreachable server backs off.
       let backoff = WATCH_BACKOFF_BASE_MS
       while (!controller.signal.aborted) {
+        const release = await connLimiter.acquire(accountId, controller.signal)
+        if (!release) break // aborted while queued for a connection permit
         let client: Awaited<ReturnType<typeof openImap>> | undefined
         try {
           client = await openConn(account, deps.store)
@@ -203,6 +227,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
               client.close()
             }
           }
+          release() // free the permit — a backing-off watch holds no connection, so the sweep can use the slot
         }
         if (controller.signal.aborted) break
         await sleep(backoff, controller.signal) // abortable — unwatch during backoff stops here

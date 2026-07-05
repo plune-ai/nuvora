@@ -156,6 +156,16 @@ All notable changes to this project are documented here. The format is based on
   new typed `network:changed` IPC channel. Both just re-arm — the reconnect loop (first slice) does the
   actual recovery. `rearmWatchers` is unit-tested (re-arms every watcher on a fresh connection, no-op when
   nothing is watched, and rescues a watcher parked in backoff).
+- Sync engine — **per-account connection limit** (#86, third slice). A new `sync/connection-limit.ts`
+  semaphore caps how many IMAP connections one account may hold open at once, so an overlapping sweep,
+  IDLE watch and reconnect can never trip a provider's per-account connection cap. Every `openImap` for
+  an account — sweep (`runOne`) or watch — first `acquire`s a permit and frees it on logout; at the cap
+  a caller **waits** (a sweep must never fail merely because the watch holds a slot) rather than
+  rejecting, and a caller that aborts while queued simply skips opening. The default cap is **3** (one
+  held-open watch + one sweep + reconnect/re-arm headroom, well under Gmail's ~15) with a hard floor of
+  2, since the watch holds its permit for its whole life. Unit-tested at the limiter (cap / FIFO wait /
+  abort-while-queued / idempotent release / per-account isolation) and the manager (watch + sweep hold
+  at once, each sweep permit freed — no leak).
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`
