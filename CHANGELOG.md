@@ -97,6 +97,18 @@ All notable changes to this project are documented here. The format is based on
   consumer of the #89 pipe) shows per-account progress with a Cancel button. The orchestrator stays pure
   (unit-tested with a fake client + node:sqlite); opening the socket and the queue/cancel registry are
   the manager's job. Catching up on _new_ mail after the first sweep is incremental sync (#83).
+- Sync engine — **incremental sync via CONDSTORE** (#83), the first slice of incremental sync (#27).
+  A folder whose initial sweep already finished is no longer skipped wholesale: `syncAccount` runs
+  `sync/incremental.ts` `incrementalSyncFolder`, which asks the server only for what moved since the
+  stored checkpoint. `FETCH 1:* (UID FLAGS) (CHANGEDSINCE <HIGHESTMODSEQ>)` returns just the messages
+  whose MODSEQ advanced — their `\Seen`/`\Flagged`/`\Answered`/`\Deleted` are written back
+  (`dao.messages.setFlags`) — while any UID at or above the stored UIDNEXT is new mail whose envelope
+  is fetched and stored (reusing #78/#79). The checkpoint (`highest_modseq`, `uid_next`) advances only
+  _after_ a clean pass, so an abort simply re-runs the same CHANGEDSINCE window next time (flag writes
+  are idempotent). A server without CONDSTORE — or a folder synced before a MODSEQ was recorded — falls
+  back to a full flag scan; a UIDVALIDITY change demotes the folder to a fresh initial sweep. Migration
+  v5 adds the `messages.answered` / `messages.deleted` columns the sweep reconciles. Pure orchestration,
+  unit-tested with a fake client + node:sqlite.
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`

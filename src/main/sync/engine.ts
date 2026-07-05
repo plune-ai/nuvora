@@ -16,10 +16,16 @@
 import type { Account } from '@main/db/models'
 import type { Dao } from '@main/db/dao'
 import type { SyncProgressEvent } from '@shared/ipc'
+import { throwIfAborted } from './cancel'
 import { type FetchClient, fetchEnvelopes } from './envelopes'
 import { type FolderClient, syncFolder } from './folders'
+import { incrementalSyncFolder } from './incremental'
 import { storeEnvelopes } from './messages'
 import { rebuildThreads } from './threading'
+
+// SyncCancelledError lives in ./cancel now (shared with the incremental pass); re-export it
+// so callers and tests keep importing it — and syncAccount — from the orchestrator.
+export { SyncCancelledError } from './cancel'
 
 /** One entry of an IMAP LIST response; ImapFlow's `ListResponse` satisfies it. */
 export interface MailboxListEntry {
@@ -39,18 +45,6 @@ export interface SyncAccountOptions {
   onProgress?: (progress: SyncProgressEvent) => void
   /** Envelope page size, forwarded to #78. */
   pageSize?: number
-}
-
-/** Thrown by `syncAccount` when its AbortSignal fires — a clean stop, not a failure. */
-export class SyncCancelledError extends Error {
-  constructor() {
-    super('sync cancelled')
-    this.name = 'SyncCancelledError'
-  }
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new SyncCancelledError()
 }
 
 /**
@@ -75,18 +69,36 @@ export async function syncAccount(
   const { signal, onProgress, pageSize } = opts
   const folders = await defaultListFolders(client)
 
+  // Only new messages (an initial sweep or an incremental new-mail pickup) change thread
+  // membership; a flag-only incremental pass must not trigger a full rebuild below.
+  let storedAny = false
   let folderIndex = 0
   for (const name of folders) {
     folderIndex += 1
     throwIfAborted(signal)
 
+    // #83: a folder whose initial sweep already finished gets a cheap incremental catch-up
+    // (CONDSTORE flag changes + new mail) instead of being re-swept. Only a UIDVALIDITY
+    // change — which voids every cached UID — demotes it back to a full initial sweep below.
+    const synced = dao.folders.getByName(account.id, name)
+    if (synced?.initial_synced) {
+      const res = await incrementalSyncFolder(client, dao, account, synced, { signal })
+      if (res.newMessages > 0) storedAny = true
+      onProgress?.({
+        accountId: account.id,
+        folder: name,
+        folderIndex,
+        folderCount: folders.length,
+        stored: res.newMessages,
+        done: false
+      })
+      if (!res.resynced) continue
+    }
+
     // #77: EXAMINE + record UIDVALIDITY/UIDNEXT/HIGHESTMODSEQ (and flag a resync on a
     // UIDVALIDITY change). syncFolder opens *and closes* the mailbox, so we re-open below.
     const { folderId, needsResync } = await syncFolder(client, dao, account, name)
     const folder = dao.folders.get(folderId)
-
-    // Resume: a completed folder with no pending resync is skipped wholesale.
-    if (folder?.initial_synced && !needsResync) continue
 
     // A UIDVALIDITY change voided the cached UIDs — restart this folder from the top.
     let fromUid: number | undefined
@@ -117,15 +129,18 @@ export async function syncAccount(
           done: false
         })
       }
-      // Swept end to end — mark done and clear the resume floor.
-      dao.folders.update(folderId, { initial_synced: 1, sync_cursor: null })
+      // Swept end to end — mark done, clear the resume floor and any stale resync flag.
+      dao.folders.update(folderId, { initial_synced: 1, sync_cursor: null, needs_resync: 0 })
     } finally {
       await client.mailboxClose()
     }
+    if (stored > 0) storedAny = true
   }
 
-  // #81: (re)group the account's messages once its folders are populated.
-  rebuildThreads(dao, account.id)
+  // #81: (re)group the account's messages — but only when new mail actually landed. A sweep
+  // that touched nothing but flags leaves thread membership unchanged, so a rebuild would
+  // only churn thread ids (the stable-id reconcile is #85's follow-up, per the #81 note).
+  if (storedAny) rebuildThreads(dao, account.id)
   onProgress?.({
     accountId: account.id,
     folder: null,

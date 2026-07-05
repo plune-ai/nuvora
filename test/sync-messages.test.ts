@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema003 from '../src/main/db/migrations/003_folder_sync_state.sql?raw'
+import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import {
   collectAttachments,
@@ -27,6 +28,7 @@ beforeEach(() => {
   raw.exec('PRAGMA foreign_keys = ON')
   raw.exec(schema001)
   raw.exec(schema003)
+  raw.exec(schema005) // #83: messages.answered / messages.deleted
   dao = createDao(raw as unknown as Database)
   accountId = dao.accounts.create({ email: 'a@x.com', provider: 'imap', auth_type: 'password' })
   folderId = dao.folders.create({ account_id: accountId, name: 'INBOX' })
@@ -68,6 +70,8 @@ describe('storeEnvelopes', () => {
       from_address: 'alice@x.com',
       seen: 1,
       flagged: 0,
+      answered: 0,
+      deleted: 0,
       has_attachments: 0,
       size: 1000
     })
@@ -89,6 +93,18 @@ describe('storeEnvelopes', () => {
   it('leaves reference_ids NULL when no References header is fetched', () => {
     storeEnvelopes(dao, accountId, folderId, [msg(10)]) // msg() sets no headers
     expect(dao.messages.listByFolder(folderId)[0].reference_ids).toBeNull()
+  })
+
+  it('mirrors all four IMAP flags into their columns (#83)', () => {
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, { flags: new Set(['\\Seen', '\\Flagged', '\\Answered', '\\Deleted']) })
+    ])
+    expect(dao.messages.listByFolder(folderId)[0]).toMatchObject({
+      seen: 1,
+      flagged: 1,
+      answered: 1,
+      deleted: 1
+    })
   })
 
   it('upserts by (folder, uid): re-storing updates in place, not duplicating', () => {

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema003 from '../src/main/db/migrations/003_folder_sync_state.sql?raw'
 import schema004 from '../src/main/db/migrations/004_sync_checkpoint.sql?raw'
+import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import type { Account } from '../src/main/db/models'
 import type { SyncProgressEvent } from '@shared/ipc'
@@ -19,9 +20,9 @@ import {
 } from '../src/main/sync/engine'
 
 // Same node:sqlite substitution as the other sync tests (better-sqlite3 can't load under
-// Vitest). Schema is the shipped migration SQL — 001 + 003 sync-state + 004 checkpoint —
-// so the test can't drift from production DDL. The IMAP side is a fake SyncClient driven
-// entirely from per-folder fixtures.
+// Vitest). Schema is the shipped migration SQL — 001 + 003 sync-state + 004 checkpoint +
+// 005 flag columns — so the test can't drift from production DDL. The IMAP side is a fake
+// SyncClient driven entirely from per-folder fixtures.
 
 let raw: DatabaseSync
 let dao: Dao
@@ -32,6 +33,7 @@ beforeEach(() => {
   raw.exec(schema001)
   raw.exec(schema003)
   raw.exec(schema004)
+  raw.exec(schema005)
   dao = createDao(raw as unknown as Database)
 })
 
@@ -99,10 +101,16 @@ function fakeClient(
       if (!open) throw new Error('search with no mailbox open')
       return byPath.get(open)!.messages.map((m) => m.uid)
     },
-    async *fetch(uids: number[]): AsyncGenerator<FetchMessageObject> {
+    async *fetch(range: number[] | string): AsyncGenerator<FetchMessageObject> {
       if (!open) throw new Error('fetch with no mailbox open')
       const msgs = byPath.get(open)!.messages
-      for (const uid of uids) {
+      // '1:*' (the incremental flag sweep, #83) → every message in the open mailbox. This
+      // fixture reports no HIGHESTMODSEQ, so the incremental pass takes its fallback path.
+      if (typeof range === 'string') {
+        for (const m of msgs) yield m
+        return
+      }
+      for (const uid of range) {
         const m = msgs.find((x) => x.uid === uid)
         if (m) yield m
       }
@@ -168,15 +176,37 @@ describe('syncAccount', () => {
     expect(dao.folders.get(folderId)).toMatchObject({ sync_cursor: 3, initial_synced: 0 })
   })
 
-  it('skips a folder that is already fully synced (no re-fetch)', async () => {
+  it('incrementally catches a synced folder up with new mail (#83)', async () => {
     const account = makeAccount()
     await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([1]) }]), dao, account)
     expect(dao.messages.listByAccount(account.id)).toHaveLength(1)
 
-    // INBOX now has a newer UID, but the folder is initial_synced → skipped wholesale.
-    // Catching up new mail is incremental sync (#83), not initial sync's job.
+    // INBOX now has a newer UID (2). The folder is initial_synced, so the second sweep runs
+    // an incremental pass (#83): UID 2 is at/above the stored UIDNEXT → fetched and stored,
+    // rather than the folder being skipped wholesale as initial sync did.
     await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([2, 1]) }]), dao, account)
-    expect(dao.messages.listByAccount(account.id)).toHaveLength(1)
+    expect(
+      dao.messages
+        .listByAccount(account.id)
+        .map((r) => r.uid)
+        .sort((a, b) => a - b)
+    ).toEqual([1, 2])
+  })
+
+  it('skips the thread rebuild on a flag-only incremental sweep (no id churn)', async () => {
+    const account = makeAccount()
+    await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([1]) }]), dao, account)
+
+    // Mark the thread with a sentinel a full rebuild would overwrite (it recomputes the
+    // subject from the earliest message). The threads PK reuses ids, so the subject — not the
+    // id — is the reliable tell of whether a rebuild ran.
+    const thread = dao.threads.listByAccount(account.id)[0]
+    dao.threads.update(thread.id, { subject: 'SENTINEL' })
+
+    // Re-sweep the same UIDs: an incremental flag-only pass, no new mail → the rebuild is
+    // skipped, so the sentinel survives (a rebuild would have reset it to 'Subject 1').
+    await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([1]) }]), dao, account)
+    expect(dao.threads.listByAccount(account.id)[0].subject).toBe('SENTINEL')
   })
 
   it('resumes from a folder checkpoint, fetching only UIDs below the cursor', async () => {
