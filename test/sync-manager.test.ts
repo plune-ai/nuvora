@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { BrowserWindow } from 'electron'
+import { IpcChannel, type ConnectionStateEvent } from '../src/shared/ipc'
 import type { Dao } from '../src/main/db/dao'
 import type { SecretStore } from '../src/main/accounts/secrets'
 import { createSyncManager, type SyncManager, type SyncManagerDeps } from '../src/main/sync/manager'
@@ -49,6 +51,7 @@ function harness(
   logouts: () => number
   opens: () => number
   sleeps: () => number[]
+  conn: () => Array<ConnectionStateEvent['state']>
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
   const gates = new Map<number, Deferred>()
@@ -102,10 +105,18 @@ function harness(
     return fakeClient
   }) as unknown as SyncManagerDeps['openImap']
 
+  // Capture pushed events so tests can assert the global sync-state rollup (#86).
+  const emitted: Array<{ channel: string; payload: unknown }> = []
+  const fakeWindow = {
+    webContents: {
+      send: (channel: string, payload: unknown): void => void emitted.push({ channel, payload })
+    }
+  } as unknown as BrowserWindow
+
   const manager = createSyncManager({
     dao: { accounts: { get: (id: number) => ({ id }) } } as unknown as Dao,
     store: {} as SecretStore,
-    getWindow: () => null,
+    getWindow: () => fakeWindow,
     openImap: openImapFake,
     syncAccount: fakeSync,
     watchFolder: fakeWatch,
@@ -126,7 +137,12 @@ function harness(
       watchCalls[index]?.onActivity({ path: 'INBOX', reason: 'exists' }),
     logouts: (): number => logouts,
     opens: (): number => opens,
-    sleeps: (): number[] => sleeps
+    sleeps: (): number[] => sleeps,
+    // The sequence of global sync-states pushed over sync:connection (#86), in emit order.
+    conn: (): Array<ConnectionStateEvent['state']> =>
+      emitted
+        .filter((e) => e.channel === IpcChannel.SyncConnection)
+        .map((e) => (e.payload as ConnectionStateEvent).state)
   }
 }
 
@@ -420,5 +436,55 @@ describe('createSyncManager — per-account connection limit (#86)', () => {
     await h.flush()
     h.manager.unwatch(1)
     await h.flush()
+  })
+})
+
+describe('createSyncManager — global sync-state indicator (#86)', () => {
+  it('rolls idle → syncing → idle across a clean sweep', async () => {
+    const h = harness()
+    h.manager.start(1)
+    await h.flush()
+    expect(h.conn()).toEqual(['syncing']) // a sweep is in flight
+    h.complete(1)
+    await h.flush()
+    expect(h.conn()).toEqual(['syncing', 'idle']) // finished cleanly → back to idle
+  })
+
+  it('surfaces error when a sweep fails, and no error on cancel', async () => {
+    const failed = harness({ failOpens: 1 }) // the sweep's openImap throws
+    failed.manager.start(1)
+    await failed.flush()
+    expect(failed.conn()).toEqual(['syncing', 'error']) // the failure surfaced
+
+    const cancelled = harness()
+    cancelled.manager.start(1)
+    await cancelled.flush()
+    cancelled.manager.cancel(1) // a cancel is a clean stop, not an error
+    await cancelled.flush()
+    expect(cancelled.conn()).toEqual(['syncing', 'idle']) // returns to idle, never 'error'
+  })
+
+  it('shows error while a push reconnect is failing, then idle once it connects', async () => {
+    const h = harness({ failOpens: 1 }) // first watch connect fails, the retry succeeds
+    h.manager.watch(1)
+    await h.flush()
+    // failed connect → error, then the backoff retry connects → idle (no sweep, so never 'syncing')
+    expect(h.conn()).toEqual(['error', 'idle'])
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+
+  it('deduplicates: two overlapping sweeps emit one syncing and one idle', async () => {
+    const h = harness({ concurrency: 2 })
+    h.manager.start(1)
+    h.manager.start(2)
+    await h.flush()
+    expect(h.conn()).toEqual(['syncing']) // both accounts syncing → a single state
+    h.complete(1)
+    await h.flush()
+    expect(h.conn()).toEqual(['syncing']) // one still running → no spurious re-emit
+    h.complete(2)
+    await h.flush()
+    expect(h.conn()).toEqual(['syncing', 'idle']) // only the last one clears to idle
   })
 })

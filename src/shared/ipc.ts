@@ -98,14 +98,16 @@ export interface SyncProgressEvent {
 }
 
 /**
- * Payload for {@link IpcChannel.SyncConnection}: an account's connection changed.
+ * Payload for {@link IpcChannel.SyncConnection}: the app-wide sync-state rollup (#86).
  *
- * ponytail: provisional shape — reconnect/backoff detail is owned by #86; widen there.
+ * A single **global** indicator, not per-account: the manager collapses every account's
+ * sweep + push-connection health into one tri-state — `syncing` while any initial/incremental
+ * sweep is in flight, `error` when the latest sweep or push connection failed and has not
+ * recovered, else `idle`. Per-account sweep detail rides the separate `sync:progress` banner.
  */
 export interface ConnectionStateEvent {
-  accountId: string
-  state: 'connecting' | 'online' | 'offline' | 'error'
-  /** Optional human detail (e.g. an error reason) for a status line. */
+  state: 'idle' | 'syncing' | 'error'
+  /** Optional human detail (e.g. an error reason) for the status line / tooltip. */
   detail?: string
 }
 

@@ -166,6 +166,17 @@ All notable changes to this project are documented here. The format is based on
   2, since the watch holds its permit for its whole life. Unit-tested at the limiter (cap / FIFO wait /
   abort-while-queued / idempotent release / per-account isolation) and the manager (watch + sweep hold
   at once, each sweep permit freed — no leak).
+- Sync engine — **global sync-state indicator** (#86, final slice — closes #86). The sync manager now
+  rolls every account's sweep + push-connection health into one **app-wide** tri-state and pushes it over
+  the previously-emitterless `sync:connection` channel: **`syncing`** while any initial/incremental sweep
+  is in flight, **`error`** when the latest sweep or a push reconnect failed and hasn't recovered, else
+  **`idle`**. It is deduped (emitted only on a change, so a busy sweep's per-page progress doesn't spam
+  identical states) and a cancel counts as a clean stop, never an error. A small always-present
+  `SyncStatus` pill (top-right) renders it — the sole consumer of `sync:connection`, sitting apart from
+  the per-account `SyncProgress` banner. The provisional per-account `ConnectionStateEvent` shape is
+  finalized to this global `{ state: 'idle' | 'syncing' | 'error'; detail? }`. The rollup is unit-tested
+  in the manager (idle→syncing→idle, sweep-failure→error, cancel-stays-idle, push-reconnect error→idle,
+  dedupe); the thin renderer pill follows the untested-glue pattern (no DOM test infra).
 - **Single-flight** OAuth token refresh (#76): when several callers hit an expired access
   token at once — a sync sweep opening many folders, or a burst of reactive 401s — they now
   share **one** in-flight refresh per account instead of each firing its own. `getAccessToken`
