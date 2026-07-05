@@ -1,0 +1,323 @@
+/*
+ * Unified inbox (#28) — Nuvora light theme, scoped to `.inbox-app` so it never touches
+ * the dark onboarding surface (base.css). A full-viewport `position: fixed` shell paints
+ * its own off-white background over the body, so the global centred #root layout is moot.
+ * Design tokens follow design/nuvora_project_concept.md (off-white / graphite / soft-blue).
+ * A full app-wide light/dark theme is a separate MVP1 task.
+ */
+.inbox-app {
+  --nv-bg: #f4f6f9;
+  --nv-surface: #ffffff;
+  --nv-border: #e6e8ec;
+  --nv-text: #2b2f36;
+  --nv-text-muted: #6b7280;
+  --nv-text-faint: #9aa0aa;
+  --nv-action: #4c8dff;
+  --nv-selected: #eaf1ff;
+  --nv-hover: #f0f2f5;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  color: var(--nv-text);
+  background: var(--nv-bg);
+  font-size: 14px;
+  user-select: none;
+}
+
+/* ---- Sidebar ---------------------------------------------------------- */
+.inbox-sidebar {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  overflow-y: auto;
+  background: var(--nv-surface);
+  border-right: 1px solid var(--nv-border);
+}
+
+.sidebar__title {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar__item:hover {
+  background: var(--nv-hover);
+}
+
+.sidebar__item--active {
+  background: var(--nv-selected);
+}
+
+.sidebar__square {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+}
+
+.sidebar__square--all {
+  background: linear-gradient(135deg, #4c8dff 0%, #3fb984 100%);
+}
+
+.sidebar__label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar__badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--nv-action);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sidebar__badge--muted {
+  background: var(--nv-border);
+  color: var(--nv-text-muted);
+}
+
+.sidebar__folders {
+  margin: 0 0 6px 30px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.sidebar__folder-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar__folder-count {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+/* ---- Message pane ----------------------------------------------------- */
+.inbox-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inbox-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.inbox-header__title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.inbox-header__count {
+  color: var(--nv-text-muted);
+  font-weight: 600;
+}
+
+.inbox-header__scope {
+  margin-left: auto;
+  color: var(--nv-text-faint);
+  font-size: 13px;
+}
+
+.msg-list-wrap {
+  flex: 1 1 auto;
+  min-height: 0; /* let the virtualized list own the scroll, not the flex item */
+}
+
+.msg-list {
+  background: var(--nv-bg);
+}
+
+/* ---- Message row ------------------------------------------------------ */
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 0 20px 0 0;
+  border-bottom: 1px solid var(--nv-border);
+  cursor: default;
+}
+
+.msg-row:hover {
+  background: var(--nv-hover);
+}
+
+.msg-row__stripe {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 3px;
+  background: var(--stripe, transparent);
+}
+
+.msg-row__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 14px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.msg-row__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.msg-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.msg-row__sender {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+}
+
+.msg-row__time {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.msg-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+}
+
+.msg-row__snippet {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+/* Unread rows read heavier; a soft-blue dot marks them (mockup). */
+.msg-row--unread .msg-row__sender,
+.msg-row--unread .msg-row__subject {
+  font-weight: 700;
+}
+
+.msg-row__dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--nv-action);
+}
+
+.msg-row__dot--placeholder {
+  background: transparent;
+}
+
+.msg-row__attach {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 13px;
+}
+
+/* ---- States (loading / empty / error) -------------------------------- */
+.inbox-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.inbox-state__spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--nv-border);
+  border-top-color: var(--nv-action);
+  border-radius: 50%;
+  animation: inbox-spin 0.8s linear infinite;
+}
+
+.inbox-state__retry {
+  padding: 6px 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes inbox-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-state__spinner {
+    animation: none;
+  }
+}

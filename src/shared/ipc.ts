@@ -22,6 +22,10 @@ export const IpcChannel = {
   AccountAdd: 'account:add',
   /** Request/response: run the OAuth2 sign-in flow for a provider and add the account (#21). */
   AccountStartOauth: 'account:startOAuth',
+  /** Request/response: the unified inbox feed — INBOX messages across accounts, or one (#28). */
+  MailListInbox: 'mail:listInbox',
+  /** Request/response: accounts + folders + unread counts for the sidebar (#28). */
+  MailAccounts: 'mail:accounts',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -193,6 +197,50 @@ export interface AutoconfigResult {
 }
 
 /**
+ * One row in the unified inbox feed (#28) — a lean projection the message list renders.
+ * The message body/headers are deliberately absent (a "thousands of messages" feed must
+ * stay cheap over IPC); fetch those on demand when a reading pane opens (a later issue).
+ * The DB's 0|1 flag columns are normalized to booleans at the IPC boundary.
+ */
+export interface InboxMessage {
+  id: number
+  accountId: number
+  threadId: number | null
+  subject: string | null
+  fromName: string | null
+  fromAddress: string | null
+  /** Epoch milliseconds (message sent date / INTERNALDATE); null when the server gave none. */
+  date: number | null
+  seen: boolean
+  flagged: boolean
+  hasAttachments: boolean
+  /** Short plaintext preview. */
+  snippet: string | null
+}
+
+/** A folder shown under its account in the sidebar (#28), with its own unread count. */
+export interface FolderSummary {
+  id: number
+  /** Full IMAP path, e.g. `INBOX` or `INBOX/Receipts`. */
+  name: string
+  unread: number
+}
+
+/**
+ * An account row for the sidebar (#28): identity, unread INBOX count (the badge), and its
+ * folders. The renderer derives the account's colour indicator from its `id` (no stored
+ * colour yet — a picker is a follow-up).
+ */
+export interface AccountSummary {
+  id: number
+  email: string
+  displayName: string | null
+  /** Unread messages in this account's INBOX — the sum across accounts is the unified badge. */
+  unread: number
+  folders: FolderSummary[]
+}
+
+/**
  * Request/response contract: channel → `{ request, response }`.
  *
  * Drives the typed `invoke` on the renderer side and `handle` on the main side.
@@ -207,6 +255,8 @@ export interface IpcRequestMap {
     request: { provider: 'google' | 'microsoft' }
     response: OAuthAccountResult
   }
+  'mail:listInbox': { request: { accountId?: number }; response: InboxMessage[] }
+  'mail:accounts': { request: void; response: AccountSummary[] }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

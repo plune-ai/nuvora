@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
+import { registerMailHandlers } from '@main/mail/ipc'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { IpcChannel } from '@shared/ipc'
@@ -85,6 +86,8 @@ app.whenReady().then(() => {
 
   // Register the typed request/response IPC handlers (@shared/ipc contract).
   registerIpcHandlers(ipcMain)
+  // Unified-inbox reads (#28): the renderer's sidebar + message list pull through these.
+  registerMailHandlers(ipcMain, { dao })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

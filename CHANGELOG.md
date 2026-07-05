@@ -38,6 +38,20 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Unified inbox — the app's first real screen** (#28): once an account exists, onboarding
+  hands off to a two-pane inbox instead of the add-account form. A read-only IPC surface
+  (`mail:listInbox`, `mail:accounts` in `src/main/mail/ipc.ts`) exposes a lean cross-account
+  feed from the local store — every account's `INBOX`, newest-first, projected down to the
+  columns a list row needs (no message bodies over the wire), plus per-account / per-folder
+  unread tallies (`dao.messages.listInbox` / `inboxUnreadByAccount` / `unreadByFolder`). The
+  renderer (`src/renderer/src/inbox/`) is a sidebar + virtualized message list: **react-window**
+  keeps the list smooth at thousands of rows, each row carries its account's colour (a stripe
+  and an avatar monogram derived from the account id), and the sidebar switches between the
+  unified "All accounts" view and a single account (whose folders expand inline). Loading /
+  empty / error states are handled, and the feed refreshes live off `sync:progress` so new mail
+  surfaces during the initial sweep. Colours are derived from the account id (no stored colour
+  yet); the reading pane, folder filtering, and an in-sidebar "add account" re-entry are
+  follow-ups.
 - Sync engine, first slice — initial sync (#77): a held-open **authenticated IMAP
   connection** (`sync/connection.ts` `openImap` — a SASL XOAUTH2 token from the
   `AuthProvider` for OAuth accounts, the stored password otherwise; unlike the credential
