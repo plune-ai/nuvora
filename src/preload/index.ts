@@ -77,6 +77,9 @@ const mailAPI = {
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 
+  /** Report a network online/offline transition so main can re-arm push on restore (#86). */
+  notifyNetworkChanged: (online: boolean) => invokeIpc(IpcChannel.NetworkChanged, { online }),
+
   /** Subscribe to any typed push channel; returns an unsubscribe function. */
   on: subscribe,
 

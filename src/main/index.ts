@@ -1,4 +1,4 @@
-import { app, session, BrowserWindow, ipcMain } from 'electron'
+import { app, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc } from '@main/ipc'
@@ -89,6 +89,17 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
   }))
+  // #86: re-arm the IMAP-IDLE push watchers when connectivity likely changed under a live
+  // socket — OS wake (a slept socket stays half-open with no clean 'close') and network restore
+  // (the renderer forwards its 'online' transition). Both just drop the stale IDLE connection and
+  // reconnect now, instead of waiting out a backoff or a dead socket's slow TCP timeout.
+  // ponytail: not debounced — a wake that also fires 'online' re-arms twice (harmless: the first
+  // reconnect is aborted and superseded). Coalesce on a short timer only if that ever churns.
+  powerMonitor.on('resume', () => syncManager.rearmWatchers())
+  handleIpc(ipcMain, IpcChannel.NetworkChanged, ({ online }) => {
+    if (online) syncManager.rearmWatchers()
+    return { rearmed: online }
+  })
   // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
   // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
   // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on

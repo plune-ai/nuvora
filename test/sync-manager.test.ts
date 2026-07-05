@@ -347,3 +347,50 @@ describe('createSyncManager — watch reconnect/backoff (#86)', () => {
     expect(h.opens()).toBe(1) // the loop broke — never attempted again
   })
 })
+
+describe('createSyncManager — re-arm watchers on OS wake / network restore (#86)', () => {
+  it('reconnects every active watcher on a fresh connection, aborting the stale ones', async () => {
+    const h = harness()
+    h.manager.watch(1)
+    h.manager.watch(2)
+    await h.flush()
+    expect(h.opens()).toBe(2) // one dedicated IDLE connection per watched account
+    expect(h.watchCalls).toHaveLength(2)
+    const staleSignals = h.watchCalls.map((c) => c.signal)
+
+    h.manager.rearmWatchers() // OS resume / renderer 'online'
+    await h.flush()
+
+    expect(staleSignals.every((s) => s?.aborted)).toBe(true) // old connections dropped
+    expect(h.opens()).toBe(4) // both reconnected at once, not after a backoff
+    expect(h.watchCalls).toHaveLength(4)
+
+    // still watched afterwards — a fresh entry replaced each, so unwatch stops them
+    expect(h.manager.unwatch(1)).toBe(true)
+    expect(h.manager.unwatch(2)).toBe(true)
+    await h.flush()
+  })
+
+  it('is a no-op when nothing is watched', async () => {
+    const h = harness()
+    h.manager.rearmWatchers()
+    await h.flush()
+    expect(h.opens()).toBe(0)
+    expect(h.watchCalls).toHaveLength(0)
+  })
+
+  it('rescues a watcher parked in reconnect backoff, retrying at once', async () => {
+    const h = harness({ failOpens: 1, blockingSleep: true }) // first connect fails → parked in backoff
+    h.manager.watch(1)
+    await h.flush()
+    expect(h.opens()).toBe(1) // failed once, now blocked in the backoff wait
+    expect(h.watchCalls).toHaveLength(0) // never reached the watch
+
+    h.manager.rearmWatchers() // abort the wait and reconnect immediately
+    await h.flush()
+    expect(h.opens()).toBe(2) // retried at once instead of waiting the backoff out
+    expect(h.watchCalls).toHaveLength(1) // the second connect succeeded → watching
+    h.manager.unwatch(1)
+    await h.flush()
+  })
+})

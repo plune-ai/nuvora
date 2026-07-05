@@ -31,7 +31,10 @@ export const IpcChannel = {
   /** Push (main → renderer): an account's connection state changed (#89). */
   SyncConnection: 'sync:connection',
   /** Request/response: cancel an account's in-flight initial sync (#82). */
-  SyncCancel: 'sync:cancel'
+  SyncCancel: 'sync:cancel',
+  /** Request/response: renderer reports a network online/offline transition so main can
+   * re-arm the IMAP-IDLE push watchers on restore (#86). */
+  NetworkChanged: 'network:changed'
 } as const
 
 /** Union of all known IPC channel names. */
@@ -109,6 +112,19 @@ export interface ConnectionStateEvent {
 /** Result of {@link IpcChannel.SyncCancel}: whether an in-flight sync was found and aborted. */
 export interface SyncCancelResult {
   cancelled: boolean
+}
+
+/**
+ * Payload for {@link IpcChannel.NetworkChanged}: the renderer's `navigator.onLine` flipped.
+ * Main re-arms the push watchers on an `online: true` transition (#86).
+ */
+export interface NetworkChangedInput {
+  online: boolean
+}
+
+/** Result of {@link IpcChannel.NetworkChanged}: whether the transition triggered a re-arm. */
+export interface NetworkChangedResult {
+  rearmed: boolean
 }
 
 /** An IMAP or SMTP endpoint the user entered (or autoconfig resolved). */
@@ -190,6 +206,7 @@ export interface IpcRequestMap {
     response: OAuthAccountResult
   }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
+  'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }
 
 /**
