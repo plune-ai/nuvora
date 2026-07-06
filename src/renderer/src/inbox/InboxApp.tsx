@@ -5,12 +5,34 @@ import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
+import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import type { ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { applyFlagsEvent } from './flags'
+import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
 import { accountLabel, errorText, totalUnread } from './util'
 import type { MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
+
+/** A triage action applied to one or many rows (#32.4) — a flag toggle, an archive/delete, or a move. */
+type BulkAction =
+  'read' | 'unread' | 'star' | 'unstar' | 'archive' | 'delete' | { folderId: number }
+
+/**
+ * Fire one message's IPC for a bulk action. There's no bulk IPC — a mass action is just a loop of the
+ * same single-row calls the row buttons make (#32.1/32.2/32.3), and main pushes `mail:flags` /
+ * `mail:removed` per id, so the feed patches itself. ponytail: N round-trips per action; add a batched
+ * IPC only if a selection ever grows into the thousands.
+ */
+function runBulkAction(action: BulkAction, id: number): Promise<unknown> {
+  if (action === 'read') return window.mailAPI.setFlags(id, { seen: true })
+  if (action === 'unread') return window.mailAPI.setFlags(id, { seen: false })
+  if (action === 'star') return window.mailAPI.setFlags(id, { flagged: true })
+  if (action === 'unstar') return window.mailAPI.setFlags(id, { flagged: false })
+  if (action === 'archive') return window.mailAPI.move(id, 'archive')
+  if (action === 'delete') return window.mailAPI.move(id, 'trash')
+  return window.mailAPI.moveToFolder(id, action.folderId)
+}
 
 /**
  * The composer is either a blank new message, a reply/forward prefilled from a message (#158),
@@ -37,6 +59,10 @@ function InboxApp(): React.JSX.Element {
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
   // The compose modal: null when closed, else a blank new message (#157) or a reply/forward (#158).
   const [composing, setComposing] = useState<ComposeState | null>(null)
+  // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
+  const [selection, setSelection] = useState(emptySelection)
+  // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
+  const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   // Render clock captured at load time — passed to the rows so timestamp formatting stays a
@@ -112,11 +138,52 @@ function InboxApp(): React.JSX.Element {
     reload()
   }, [reload])
 
-  // Switching account scope closes the reading pane — the open thread may not belong to it.
+  // Switching account scope closes the reading pane — the open thread may not belong to it — and
+  // clears the selection/menu, whose ids belong to the feed we're leaving (#32.4).
   const selectScope = useCallback((next: InboxSelection): void => {
     setSelected(next)
     setOpenMessageId(null)
+    setSelection(emptySelection)
+    setContextMenu(null)
   }, [])
+
+  // Checkbox toggle from a row (#32.4): a shift-click extends a range from the anchor over the feed's
+  // current order; a plain click flips the one row. `messages` order is the range's coordinate space.
+  const toggleSelect = useCallback(
+    (id: number, shift: boolean): void => {
+      setSelection((s) =>
+        shift
+          ? selectRange(
+              s,
+              id,
+              messages.map((m) => m.id)
+            )
+          : toggle(s, id)
+      )
+    },
+    [messages]
+  )
+
+  // Apply a triage action to a set of rows (#32.4) — fire-and-forget, one IPC per id (see
+  // runBulkAction). Removed rows leave via `mail:removed`; read/star changes patch in via `mail:flags`.
+  const applyBulk = useCallback((action: BulkAction, ids: number[]): void => {
+    for (const id of ids) {
+      runBulkAction(action, id).catch((e) => console.error('[inbox] bulk action failed:', e))
+    }
+  }, [])
+
+  // Right-click a row → open its context menu at the pointer (#32.4).
+  const openContextMenu = useCallback((id: number, x: number, y: number): void => {
+    setContextMenu({ id, x, y })
+  }, [])
+
+  // The bulk bar's "Move to folder" picker fires the same move for every selected row.
+  const bulkMoveToFolder = useCallback(
+    (folderId: number): void => {
+      applyBulk({ folderId }, [...selection.ids])
+    },
+    [applyBulk, selection.ids]
+  )
 
   // Toggle read/star from a list row (#32). Fire-and-forget: main applies the change and pushes
   // `mail:flags`, which patches the row below — so there's no optimistic local write to reconcile.
@@ -182,11 +249,13 @@ function InboxApp(): React.JSX.Element {
   // a user toggle here and mark-read-on-open from the reading pane (both route through `mail:flags`).
   useIpcEvent(IpcChannel.MailFlags, (evt) => setMessages((ms) => applyFlagsEvent(ms, evt)))
 
-  // Delete / archive / move (#32) prunes the removed row here, and closes the reading pane if the
-  // message that left was the open one. The destination folder's next sweep re-materializes it there.
+  // Delete / archive / move (#32) prunes the removed row here, closes the reading pane if the message
+  // that left was the open one, and drops it from the selection (#32.4). The destination folder's next
+  // sweep re-materializes it there.
   useIpcEvent(IpcChannel.MailRemoved, (evt) => {
     setMessages((ms) => ms.filter((m) => m.id !== evt.messageId))
     setOpenMessageId((open) => (open === evt.messageId ? null : open))
+    setSelection((s) => prune(s, evt.messageId))
   })
 
   const inDrafts = selected === 'drafts'
@@ -200,6 +269,42 @@ function InboxApp(): React.JSX.Element {
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
   // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
+  const selCount = selection.ids.size
+
+  // The right-click menu's items reflect the target row's current flag state; a menu opened on a
+  // selected row acts on the whole selection (labels carry the count), else on just that row (#32.4).
+  let menu: React.JSX.Element | null = null
+  if (contextMenu) {
+    const targets = resolveTargets(selection.ids, contextMenu.id)
+    const n = targets.length
+    const withCount = (s: string): string => (n > 1 ? `${s} (${n})` : s)
+    const msg = messages.find((m) => m.id === contextMenu.id)
+    const items: ContextMenuItem[] = []
+    if (msg) {
+      items.push({
+        label: withCount(msg.seen ? 'Mark as unread' : 'Mark as read'),
+        onClick: () => applyBulk(msg.seen ? 'unread' : 'read', targets)
+      })
+      items.push({
+        label: withCount(msg.flagged ? 'Remove star' : 'Star'),
+        onClick: () => applyBulk(msg.flagged ? 'unstar' : 'star', targets)
+      })
+    }
+    items.push({ label: withCount('Archive'), onClick: () => applyBulk('archive', targets) })
+    items.push({
+      label: withCount('Move to Trash'),
+      danger: true,
+      onClick: () => applyBulk('delete', targets)
+    })
+    menu = (
+      <ContextMenu
+        x={contextMenu.x}
+        y={contextMenu.y}
+        items={items}
+        onClose={() => setContextMenu(null)}
+      />
+    )
+  }
 
   return (
     <div className="inbox-app">
@@ -218,6 +323,69 @@ function InboxApp(): React.JSX.Element {
             New message
           </button>
         </header>
+        {!inDrafts && selCount > 0 ? (
+          <div className="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
+            <span className="inbox-bulkbar__count">{selCount} selected</span>
+            <button
+              type="button"
+              className="inbox-bulkbar__btn"
+              onClick={() => applyBulk('read', [...selection.ids])}
+            >
+              Mark read
+            </button>
+            <button
+              type="button"
+              className="inbox-bulkbar__btn"
+              onClick={() => applyBulk('unread', [...selection.ids])}
+            >
+              Mark unread
+            </button>
+            <button
+              type="button"
+              className="inbox-bulkbar__btn"
+              onClick={() => applyBulk('archive', [...selection.ids])}
+            >
+              Archive
+            </button>
+            <button
+              type="button"
+              className="inbox-bulkbar__btn inbox-bulkbar__btn--danger"
+              onClick={() => applyBulk('delete', [...selection.ids])}
+            >
+              Delete
+            </button>
+            {/* Same native <select> as the row picker (#32.3) — its dropdown draws over the list. */}
+            <select
+              className="inbox-bulkbar__move"
+              aria-label="Move selected to folder"
+              value=""
+              onChange={(e) => {
+                const folderId = Number(e.target.value)
+                if (folderId) bulkMoveToFolder(folderId)
+              }}
+            >
+              <option value="" disabled>
+                Move to…
+              </option>
+              {accounts.map((a) => (
+                <optgroup key={a.id} label={a.email}>
+                  {a.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="inbox-bulkbar__clear"
+              onClick={() => setSelection(emptySelection)}
+            >
+              Clear
+            </button>
+          </div>
+        ) : null}
         <div className="msg-list-wrap">
           <MessageList
             messages={messages}
@@ -234,6 +402,10 @@ function InboxApp(): React.JSX.Element {
             // The move-to-folder picker needs the folder list; drafts get no move affordance (#32.3).
             onMoveToFolder={inDrafts ? undefined : moveToFolder}
             accounts={accounts}
+            // Multi-select + context menu (#32.4); drafts are edited, not triaged, so both are off there.
+            selectedIds={selection.ids}
+            onToggleSelect={inDrafts ? undefined : toggleSelect}
+            onContextMenu={inDrafts ? undefined : openContextMenu}
             selectedId={openMessageId}
           />
         </div>
@@ -265,6 +437,7 @@ function InboxApp(): React.JSX.Element {
           onClose={closeComposer}
         />
       ) : null}
+      {menu}
     </div>
   )
 }
