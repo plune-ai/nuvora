@@ -38,6 +38,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Outbound SMTP transport** (#156, first slice of Compose/send #30): a new `sendMessage`
+  (`src/main/mail/send.ts`) delivers one composed message for an account over SMTP via
+  `nodemailer`. Credentials resolve exactly like the IMAP side (`sync/connection.ts`): an OAuth
+  account gets a fresh XOAUTH2 access token from the `AuthProvider` (#25/#76), a password account
+  uses the stored `SecretStore` secret. The sending identity is the account's own — never chosen
+  by the payload, so a message can't be spoofed from another account — and `requireTLS` is forced
+  so credentials are never sent over a stripped/downgraded connection. Failures are classified
+  `auth` / `transient` / `permanent` so a caller can re-authenticate, retry, or give up. The
+  client factory is injected, so the auth branching, envelope mapping and error classification are
+  unit-tested with no real SMTP socket. Transport-only for now: the compose UI + IPC (#157),
+  reply/forward threading (#158), drafts (#159) and offline outbox replay (#31) build on it.
+
 - **Reading a thread — sandboxed HTML rendering** (#29): clicking a message opens a reading
   pane beside the list. The thread is a newest-first accordion (`ThreadView`), one message
   expanded at a time ("останній лист першим"). A message's body + attachments load on demand
