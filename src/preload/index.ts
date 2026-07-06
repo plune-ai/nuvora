@@ -118,6 +118,10 @@ const mailAPI = {
   move: (messageId: number, target: IpcRequestMap['mail:move']['request']['target']) =>
     invokeIpc(IpcChannel.MailMove, { messageId, target }),
 
+  /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */
+  moveToFolder: (messageId: number, folderId: number) =>
+    invokeIpc(IpcChannel.MailMoveToFolder, { messageId, folderId }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

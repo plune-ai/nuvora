@@ -18,6 +18,9 @@ let dao: Dao
 let accountId: number
 let inboxId: number
 let trashId: number
+let archiveId: number
+let otherAccountId: number
+let otherInboxId: number
 let enqueued: Array<{ accountId: number; change: MoveChange }>
 let events: MailRemovedEvent[]
 let moves: MailMoves
@@ -41,8 +44,14 @@ beforeEach(() => {
   accountId = dao.accounts.create({ email: 'me@x.com', provider: 'imap', auth_type: 'password' })
   inboxId = dao.folders.create({ account_id: accountId, name: 'INBOX' })
   trashId = dao.folders.create({ account_id: accountId, name: '[Gmail]/Trash', role: 'trash' })
-  // The Archive folder is resolved by role in the archive test, not by id — so it's created, not kept.
-  dao.folders.create({ account_id: accountId, name: 'Archive', role: 'archive' })
+  archiveId = dao.folders.create({ account_id: accountId, name: 'Archive', role: 'archive' })
+  // A second account with its own INBOX — the destination for the cross-account move tests.
+  otherAccountId = dao.accounts.create({
+    email: 'me@y.com',
+    provider: 'imap',
+    auth_type: 'password'
+  })
+  otherInboxId = dao.folders.create({ account_id: otherAccountId, name: 'INBOX' })
   enqueued = []
   events = []
   moves = createMailMoves({
@@ -104,6 +113,65 @@ describe('createMailMoves.moveToRole', () => {
   it('is a no-op for an unknown message', () => {
     moves.moveToRole(999, 'trash')
     expect(events).toEqual([])
+    expect(enqueued).toEqual([])
+  })
+})
+
+describe('createMailMoves.moveToFolder', () => {
+  it('same-account: queues a plain MOVE with no targetAccountId', () => {
+    const id = makeMessage(inboxId)
+    moves.moveToFolder(id, archiveId)
+
+    expect(exists(id)).toBe(false) // optimistic local remove
+    expect(events).toEqual([{ messageId: id }])
+    // No targetAccountId — the executor takes the in-account atomic-MOVE path.
+    expect(enqueued).toEqual([
+      { accountId, change: { sourceFolder: 'INBOX', uid: 7, targetFolder: 'Archive' } }
+    ])
+    expect(enqueued[0].change.targetAccountId).toBeUndefined()
+  })
+
+  it('cross-account: tags the change with the destination account id', () => {
+    const id = makeMessage(inboxId)
+    moves.moveToFolder(id, otherInboxId)
+
+    expect(exists(id)).toBe(false)
+    // enqueued on the SOURCE account; targetAccountId names the other account → copy-then-delete path.
+    expect(enqueued).toEqual([
+      {
+        accountId,
+        change: {
+          sourceFolder: 'INBOX',
+          uid: 7,
+          targetFolder: 'INBOX',
+          targetAccountId: otherAccountId
+        }
+      }
+    ])
+  })
+
+  it('no-ops when the message is already in the target folder', () => {
+    const id = makeMessage(archiveId)
+    moves.moveToFolder(id, archiveId)
+
+    expect(exists(id)).toBe(true)
+    expect(enqueued).toEqual([])
+  })
+
+  it('no-ops for an unknown target folder (stale renderer)', () => {
+    const id = makeMessage(inboxId)
+    moves.moveToFolder(id, 9999)
+
+    expect(exists(id)).toBe(true) // never drop a row for a target we can't resolve
+    expect(events).toEqual([])
+    expect(enqueued).toEqual([])
+  })
+
+  it('skips a UID-less message — a local draft has no server copy to move', () => {
+    const id = makeMessage(inboxId, null)
+    moves.moveToFolder(id, archiveId)
+
+    expect(exists(id)).toBe(true)
     expect(enqueued).toEqual([])
   })
 })

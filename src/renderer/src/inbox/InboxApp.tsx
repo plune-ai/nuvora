@@ -130,6 +130,14 @@ function InboxApp(): React.JSX.Element {
     window.mailAPI.move(id, target).catch((e) => console.error('[inbox] move failed:', e))
   }, [])
 
+  // Move to a chosen folder from a list row (#32.3) — same account or cross-account. Same
+  // fire-and-forget path as delete/archive: main drops the row and pushes `mail:removed`.
+  const moveToFolder = useCallback((id: number, folderId: number): void => {
+    window.mailAPI
+      .moveToFolder(id, folderId)
+      .catch((e) => console.error('[inbox] moveToFolder failed:', e))
+  }, [])
+
   // Reply / Reply All / Forward (#158): the main process resolves the original's addressing (it
   // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
   // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
@@ -223,6 +231,9 @@ function InboxApp(): React.JSX.Element {
             // Drafts have no read/star or delete/archive affordance — you edit them, not triage them (#32).
             onToggleFlag={inDrafts ? undefined : toggleFlag}
             onMove={inDrafts ? undefined : moveMessage}
+            // The move-to-folder picker needs the folder list; drafts get no move affordance (#32.3).
+            onMoveToFolder={inDrafts ? undefined : moveToFolder}
+            accounts={accounts}
             selectedId={openMessageId}
           />
         </div>

@@ -36,6 +36,8 @@ export interface MessageHandlerDeps {
   setFlags: (messageId: number, changes: MessageFlagChanges) => void
   /** Delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (`createMailMoves`, #32). */
   move: (messageId: number, target: MailMoveTarget) => void
+  /** Move a message to any folder (same account or cross-account) — optimistic drop + queued move (#32). */
+  moveToFolder: (messageId: number, folderId: number) => void
   saveAttachment: SaveAttachment
 }
 
@@ -44,7 +46,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 }
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
-  const { dao, fetchBody, fetchReplyContext, setFlags, move, saveAttachment } = deps
+  const { dao, fetchBody, fetchReplyContext, setFlags, move, moveToFolder, saveAttachment } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -89,6 +91,12 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // service drops the local row, pushes `mail:removed`, and queues the IMAP MOVE; nothing to await.
   handleIpc(ipcMain, IpcChannel.MailMove, (req): void => {
     move(req.messageId, req.target)
+  })
+
+  // #32.3: move a message to any folder by id — same account (IMAP MOVE) or another (copy-then-delete).
+  // Same optimistic + fire-and-forget contract; the service + outbox pick the path by the folder's account.
+  handleIpc(ipcMain, IpcChannel.MailMoveToFolder, (req): void => {
+    moveToFolder(req.messageId, req.folderId)
   })
 
   handleIpc(ipcMain, IpcChannel.MailDownloadAttachment, async (req): Promise<DownloadResult> => {

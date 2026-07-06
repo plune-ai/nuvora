@@ -38,6 +38,7 @@ let fetchBody: ReturnType<typeof vi.fn>
 let fetchReplyContext: ReturnType<typeof vi.fn>
 let setFlags: ReturnType<typeof vi.fn>
 let move: ReturnType<typeof vi.fn>
+let moveToFolder: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
@@ -56,6 +57,7 @@ beforeEach(() => {
   fetchReplyContext = vi.fn(async (): Promise<ReplyContext | null> => null)
   setFlags = vi.fn()
   move = vi.fn()
+  moveToFolder = vi.fn()
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
@@ -64,6 +66,7 @@ beforeEach(() => {
     fetchReplyContext: fetchReplyContext as unknown as (id: number) => Promise<ReplyContext | null>,
     setFlags,
     move,
+    moveToFolder,
     saveAttachment: saveAttachment as unknown as SaveAttachment
   })
 })
@@ -81,6 +84,8 @@ const setFlagsIpc = (messageId: number, changes: unknown): unknown =>
   ipcMain.handlers[IpcChannel.MailSetFlags]({}, { messageId, changes })
 const moveIpc = (messageId: number, target: unknown): unknown =>
   ipcMain.handlers[IpcChannel.MailMove]({}, { messageId, target })
+const moveToFolderIpc = (messageId: number, folderId: number): unknown =>
+  ipcMain.handlers[IpcChannel.MailMoveToFolder]({}, { messageId, folderId })
 
 describe('mail:messageBody', () => {
   it('triggers the on-open fetch, then returns the cached body + attachments in wire shape', async () => {
@@ -168,6 +173,13 @@ describe('mail:move', () => {
   it('delegates the delete/archive target to the injected move service verbatim (#32)', () => {
     moveIpc(42, 'trash')
     expect(move).toHaveBeenCalledWith(42, 'trash')
+  })
+})
+
+describe('mail:moveToFolder', () => {
+  it('delegates the target folder id to the injected moveToFolder service verbatim (#32.3)', () => {
+    moveToFolderIpc(42, 7)
+    expect(moveToFolder).toHaveBeenCalledWith(42, 7)
   })
 })
 

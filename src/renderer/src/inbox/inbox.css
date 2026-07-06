@@ -368,6 +368,37 @@
   opacity: 1;
 }
 
+/* Move-to-folder picker (#32.3): a native <select> flattened to look like the emoji glyph buttons
+   beside it — the 📁 placeholder shows, the folder list is the browser's own dropdown (draws over the
+   virtualized list, unlike a custom popover). Same dimmed-until-hover treatment as the move buttons. */
+.msg-row__moveto {
+  flex: 0 0 auto;
+  width: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1;
+  font-size: 13px;
+  color: inherit;
+  opacity: 0.45;
+  filter: grayscale(0.5);
+  appearance: none;
+  -webkit-appearance: none;
+  text-align: center;
+  transition:
+    opacity 0.12s ease,
+    filter 0.12s ease;
+}
+.msg-row:hover .msg-row__moveto,
+.msg-row__moveto:focus-visible {
+  opacity: 0.9;
+  filter: none;
+}
+.msg-row__moveto:hover {
+  opacity: 1;
+}
+
 /* ---- States (loading / empty / error) -------------------------------- */
 .inbox-state {
   display: flex;

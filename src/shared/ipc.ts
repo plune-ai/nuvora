@@ -48,6 +48,8 @@ export const IpcChannel = {
   MailSetFlags: 'mail:setFlags',
   /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
   MailMove: 'mail:move',
+  /** Request/response: move a message to any folder, same account or another (cross-account) (#32). */
+  MailMoveToFolder: 'mail:moveToFolder',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -497,6 +499,7 @@ export interface IpcRequestMap {
   'mail:listDrafts': { request: void; response: InboxMessage[] }
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
+  'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }
