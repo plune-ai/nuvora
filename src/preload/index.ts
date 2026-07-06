@@ -114,6 +114,10 @@ const mailAPI = {
   setFlags: (messageId: number, changes: IpcRequestMap['mail:setFlags']['request']['changes']) =>
     invokeIpc(IpcChannel.MailSetFlags, { messageId, changes }),
 
+  /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
+  move: (messageId: number, target: IpcRequestMap['mail:move']['request']['target']) =>
+    invokeIpc(IpcChannel.MailMove, { messageId, target }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

@@ -46,10 +46,14 @@ export const IpcChannel = {
   MailListDrafts: 'mail:listDrafts',
   /** Request/response: set a message's read/star flags — optimistic local write + queued IMAP STORE (#32). */
   MailSetFlags: 'mail:setFlags',
+  /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
+  MailMove: 'mail:move',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
   MailFlags: 'mail:flags',
+  /** Push (main → renderer): a message left the feed (deleted/archived/moved) — drop its row (#32). */
+  MailRemoved: 'mail:removed',
   /** Push (main → renderer): sync progress for an account/folder (#89). */
   SyncProgress: 'sync:progress',
   /** Push (main → renderer): an account's connection state changed (#89). */
@@ -110,6 +114,23 @@ export interface MailFlagsEvent {
 export interface MessageFlagChanges {
   seen?: boolean
   flagged?: boolean
+}
+
+/**
+ * Where a message goes when it leaves the inbox (#32), the `target` of {@link IpcChannel.MailMove}:
+ * `'trash'` (delete) or `'archive'`. Resolved main-side to the account's SPECIAL-USE folder for that
+ * role (`folders.role`, populated by sync #159) — the renderer never names a folder path.
+ */
+export type MailMoveTarget = 'trash' | 'archive'
+
+/**
+ * Payload for {@link IpcChannel.MailRemoved}: a message left the feed (#32) — deleted, archived or
+ * moved. The renderer drops that one row (and closes the reading pane if it was open) without a
+ * refetch. `messageId` is the local row id; the destination folder's next sweep re-materializes it
+ * there, so this is an optimistic removal from the *current* view, not a hard delete.
+ */
+export interface MailRemovedEvent {
+  messageId: number
 }
 
 /**
@@ -475,6 +496,7 @@ export interface IpcRequestMap {
   'mail:deleteDraft': { request: { messageId: number }; response: void }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
+  'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }
@@ -487,6 +509,7 @@ export interface IpcRequestMap {
 export interface IpcEventMap {
   'mail:new': MailNewEvent
   'mail:flags': MailFlagsEvent
+  'mail:removed': MailRemovedEvent
   'sync:progress': SyncProgressEvent
   'sync:connection': ConnectionStateEvent
   'outbox:changed': OutboxCounts
@@ -596,6 +619,7 @@ export function parseIpcError(reason: unknown): IpcError {
 export const IpcEventChannels = [
   IpcChannel.MailNew,
   IpcChannel.MailFlags,
+  IpcChannel.MailRemoved,
   IpcChannel.SyncProgress,
   IpcChannel.SyncConnection,
   IpcChannel.OutboxChanged

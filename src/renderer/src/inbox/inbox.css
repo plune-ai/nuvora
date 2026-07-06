@@ -281,7 +281,7 @@
   font-size: 13px;
 }
 
-/* ---- Row triage actions (#32): star + read/unread toggle -------------- */
+/* ---- Row triage actions (#32): star + read/unread toggle, archive + delete -- */
 .msg-row__actions {
   flex: 0 0 auto;
   display: flex;
@@ -341,6 +341,30 @@
 .msg-row__read--unread::before {
   border: 0;
   background: var(--nv-action);
+  opacity: 1;
+}
+
+/* Archive / delete: emoji glyph buttons, dimmed until the row is hovered or the button focused. */
+.msg-row__move {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1;
+  font-size: 13px;
+  opacity: 0.45;
+  filter: grayscale(0.5);
+  transition:
+    opacity 0.12s ease,
+    filter 0.12s ease;
+}
+.msg-row:hover .msg-row__move,
+.msg-row__move:focus-visible {
+  opacity: 0.9;
+  filter: none;
+}
+.msg-row__move:hover {
   opacity: 1;
 }
 

@@ -38,6 +38,26 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Delete & archive** (#32, second slice): inbox rows gain **Delete** and **Archive** actions that
+  move a message to the account's Trash or Archive folder. Each applies in three moves, mirroring the
+  read/star slice — an optimistic local **remove** so the row disappears at once, a `mail:removed`
+  **push** so every open view drops it (and the reading pane closes if it was showing that message),
+  and a **queued IMAP MOVE** through the offline outbox so the move survives being offline and replays
+  with the shared backoff. The destination is resolved from the account's SPECIAL-USE role
+  (`folders.role`, from sync #159); the renderer never names a folder path. Like a flag change, a move
+  is best-effort and never loses mail: the server copy isn't touched until the MOVE lands, so a
+  give-up (offline past the retry cap) simply leaves the message where it was on the server. The move
+  rides the same `outbox_queue` type-dispatch added for flags (`'move'` alongside `'send'`/`'flag'`),
+  executed by a new `applyMove` on the sync manager (open the source folder read-write, `messageMove`
+  by UID); the executor and the move semantics are unit-tested with a fake IMAP client and a fake DAO.
+  Actions are hidden in the Drafts feed (drafts are edited, not triaged). Scope: this slice is
+  **same-account** delete/archive only; move to an arbitrary folder and **cross-account** move are
+  #32.3, and the context menu + multi-select are #32.4. Follow-ups: an account with no Trash/Archive
+  folder no-ops the action (a no-target fallback — expunge-in-place for delete — is deferred); a
+  given-up move is recovered locally only on a full folder resync (the incremental sweep won't re-add
+  a locally-removed, server-unchanged message — a durable-move follow-up); and the reading pane has no
+  delete/archive affordance of its own yet (list-row only).
+
 - **Read / star, synced through the outbox** (#32, first slice): messages can now be marked
   read/unread and starred/unstarred, and opening a message to read it marks it read automatically.
   Each action applies in three moves — an **optimistic local write** so the list updates instantly, a

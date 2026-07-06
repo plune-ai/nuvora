@@ -37,6 +37,7 @@ let ipcMain: ReturnType<typeof createFakeIpcMain>
 let fetchBody: ReturnType<typeof vi.fn>
 let fetchReplyContext: ReturnType<typeof vi.fn>
 let setFlags: ReturnType<typeof vi.fn>
+let move: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
@@ -54,6 +55,7 @@ beforeEach(() => {
   fetchBody = vi.fn(async () => {})
   fetchReplyContext = vi.fn(async (): Promise<ReplyContext | null> => null)
   setFlags = vi.fn()
+  move = vi.fn()
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
@@ -61,6 +63,7 @@ beforeEach(() => {
     fetchBody: fetchBody as unknown as (id: number) => Promise<void>,
     fetchReplyContext: fetchReplyContext as unknown as (id: number) => Promise<ReplyContext | null>,
     setFlags,
+    move,
     saveAttachment: saveAttachment as unknown as SaveAttachment
   })
 })
@@ -76,6 +79,8 @@ const download = (attachmentId: number): Promise<DownloadResult> =>
   ) as Promise<DownloadResult>
 const setFlagsIpc = (messageId: number, changes: unknown): unknown =>
   ipcMain.handlers[IpcChannel.MailSetFlags]({}, { messageId, changes })
+const moveIpc = (messageId: number, target: unknown): unknown =>
+  ipcMain.handlers[IpcChannel.MailMove]({}, { messageId, target })
 
 describe('mail:messageBody', () => {
   it('triggers the on-open fetch, then returns the cached body + attachments in wire shape', async () => {
@@ -156,6 +161,13 @@ describe('mail:setFlags', () => {
   it('delegates the change to the injected flag service verbatim (#32)', () => {
     setFlagsIpc(42, { seen: true, flagged: false })
     expect(setFlags).toHaveBeenCalledWith(42, { seen: true, flagged: false })
+  })
+})
+
+describe('mail:move', () => {
+  it('delegates the delete/archive target to the injected move service verbatim (#32)', () => {
+    moveIpc(42, 'trash')
+    expect(move).toHaveBeenCalledWith(42, 'trash')
   })
 })
 
