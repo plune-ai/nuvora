@@ -64,6 +64,8 @@ export interface MailbirdApi {
   setFlags: (messageId: number, changes: MessageFlagChanges) => Promise<void>
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
   move: (messageId: number, target: MailMoveTarget) => Promise<void>
+  /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */
+  moveToFolder: (messageId: number, folderId: number) => Promise<void>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

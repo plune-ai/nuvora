@@ -48,17 +48,28 @@ export interface FlagChange {
 }
 
 /**
- * A queued IMAP move (#32): MOVE message `uid` from `sourceFolder` to `targetFolder` within one
- * account (delete → Trash, archive → Archive). Folder paths (not the local row id) are stored so the
- * op is self-contained — it still applies after the caller optimistically dropped the local row, and
- * the destination folder's next sweep re-creates the row with its new server UID.
+ * A queued IMAP move (#32): relocate message `uid` from `sourceFolder` to `targetFolder`. Folder
+ * paths (not the local row id) are stored so the op is self-contained — it still applies after the
+ * caller optimistically dropped the local row, and the destination folder's next sweep re-creates
+ * the row with its new server UID.
+ *
+ * Two flavours, both behind the same `'move'` type and executor (#32.2, #32.3):
+ * - **In-account** (`targetAccountId` absent): a single atomic IMAP `MOVE` on one connection —
+ *   delete → Trash, archive → Archive, or a move to any folder of the same account.
+ * - **Cross-account** (`targetAccountId` set): the folders live on different servers, so there is no
+ *   `MOVE`. The executor runs a fetch-source → APPEND-target → DELETE-source saga instead.
  */
 export interface MoveChange {
   /** IMAP folder path the message currently lives in. */
   sourceFolder: string
   uid: number
-  /** IMAP folder path to move it to. */
+  /** IMAP folder path to move it to (on the target account when cross-account). */
   targetFolder: string
+  /**
+   * Cross-account move only: the destination account id. Absent for an in-account move (the common
+   * case) — its presence is exactly what selects the copy-then-delete path in the executor.
+   */
+  targetAccountId?: number
 }
 
 export interface OutboxDeps {

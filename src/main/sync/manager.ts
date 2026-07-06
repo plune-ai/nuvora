@@ -88,12 +88,28 @@ interface FlagStoreClient {
   mailboxClose(): Promise<void>
 }
 
-/** The IMAP MOVE surface for a delete/archive (#32); `ImapFlow` satisfies it structurally. */
+/** The IMAP MOVE surface for an in-account delete/archive/move (#32); `ImapFlow` satisfies it. */
 interface MoveClient {
   /** Read-write SELECT of the source folder (not EXAMINE) — a MOVE expunges from it. */
   mailboxOpen(path: string): Promise<unknown>
   messageMove(range: string, destination: string, options: { uid: true }): Promise<unknown>
   mailboxClose(): Promise<void>
+}
+
+/**
+ * The source-account surface for a cross-account move (#32.3): fetch the message's full RFC822 to
+ * copy it, then expunge it once the target has it. Read-write open (the delete needs write access).
+ * No `mailboxClose` — `messageDelete` expunges by UID without it, and the following `logout` closes
+ * the mailbox anyway. The target account only needs {@link AppendClient}; `ImapFlow` satisfies both.
+ */
+interface CrossMoveSourceClient {
+  mailboxOpen(path: string): Promise<unknown>
+  fetchOne(
+    seq: number,
+    query: { source: true },
+    options: { uid: true }
+  ): Promise<{ source?: Buffer } | false>
+  messageDelete(range: string, options: { uid: true }): Promise<unknown>
 }
 
 /** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
@@ -591,11 +607,15 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
-  // #32: the outbox's IMAP-MOVE executor for a queued delete/archive. Open the source folder
-  // read-write and MOVE the UID to the target folder. Mirrors applyFlags — *throws* on any failure
-  // so the outbox retries; the sweep reconciles a move that never lands (the row is still on the
-  // server in the source folder, and reappears there on the next pass).
+  // #32: the outbox's IMAP-MOVE executor for a queued delete/archive/move. An in-account move is a
+  // single atomic MOVE (below); a cross-account one has no MOVE (different servers) and delegates to
+  // the copy-then-delete saga. Mirrors applyFlags — *throws* on any failure so the outbox retries.
   const applyMove = async (accountId: number, change: MoveChange): Promise<void> => {
+    // Cross-account (#32.3): the only thing that distinguishes it is a target on another account.
+    if (change.targetAccountId != null && change.targetAccountId !== accountId) {
+      return applyCrossMove(accountId, change.targetAccountId, change)
+    }
+
     const account = deps.dao.accounts.get(accountId)
     if (!account) throw new Error(`Unknown account ${accountId}`)
 
@@ -620,6 +640,74 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         }
       }
       release()
+    }
+  }
+
+  // #32.3: move a message to a folder on a *different* account. Folders on different servers can't be
+  // MOVEd, so this is a three-step saga: fetch the source's full RFC822 → APPEND it to the target →
+  // DELETE it from the source. The order is load-bearing for no-data-loss: APPEND before DELETE means
+  // a failed append leaves the source copy intact (retried later), and a failure between them at worst
+  // duplicates (both copies exist), never loses the message. Two connections — one permit per account
+  // (separate per-account semaphores) — held only as long as each is needed. *Throws* on any failure
+  // so the outbox retries.
+  const applyCrossMove = async (
+    sourceAccountId: number,
+    targetAccountId: number,
+    change: MoveChange
+  ): Promise<void> => {
+    const source = deps.dao.accounts.get(sourceAccountId)
+    const target = deps.dao.accounts.get(targetAccountId)
+    if (!source || !target) throw new Error('Unknown account for cross-account move')
+
+    const srcRelease = await connLimiter.acquire(sourceAccountId, NEVER_ABORT)
+    if (!srcRelease) throw new Error('Could not open a source connection.')
+    let srcClient: Awaited<ReturnType<typeof openImap>> | undefined
+    let tgtRelease: (() => void) | null = null
+    let tgtClient: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      srcClient = await openConn(source, deps.store)
+      const src = srcClient as unknown as CrossMoveSourceClient
+      await src.mailboxOpen(change.sourceFolder) // read-write — we expunge it after the copy lands
+      const fetched = await src.fetchOne(change.uid, { source: true }, { uid: true })
+      if (!fetched || !fetched.source) {
+        throw new Error(`Message ${change.uid} not found in ${change.sourceFolder}`)
+      }
+
+      // Only now take the target's permit — hold the two accounts' connections overlapping for the
+      // minimum window (just the APPEND), not across the whole fetch.
+      tgtRelease = await connLimiter.acquire(targetAccountId, NEVER_ABORT)
+      if (!tgtRelease) throw new Error('Could not open a target connection.')
+      tgtClient = await openConn(target, deps.store)
+      // APPEND is a standalone command (no mailboxOpen); the target's next sweep re-materializes the
+      // row with its new UID. ponytail: flags reset (empty []) — a message crossing into another
+      // account reads as a fresh arrival there, and preserving \Seen/\Flagged would need a second
+      // FETCH FLAGS on the source. Carry them over only if losing read-state on a move is reported.
+      await (tgtClient as unknown as AppendClient).append(
+        change.targetFolder,
+        fetched.source,
+        [],
+        new Date()
+      )
+
+      // Copy landed → expunge the source. A failure here leaves a duplicate, not a loss.
+      await src.messageDelete(String(change.uid), { uid: true })
+    } finally {
+      if (tgtClient) {
+        try {
+          await tgtClient.logout()
+        } catch {
+          tgtClient.close()
+        }
+      }
+      if (tgtRelease) tgtRelease()
+      if (srcClient) {
+        try {
+          await srcClient.logout()
+        } catch {
+          srcClient.close()
+        }
+      }
+      srcRelease()
     }
   }
 

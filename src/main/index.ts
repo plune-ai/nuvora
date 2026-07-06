@@ -111,8 +111,9 @@ app.whenReady().then(() => {
       if (win) emitToWindow(win, IpcChannel.MailFlags, event)
     }
   })
-  // Delete / archive actions (#32): optimistic local drop + `mail:removed` push + a queued IMAP MOVE
-  // through the outbox. Drives `mail:move`.
+  // Move actions (#32): optimistic local drop + `mail:removed` push + a queued IMAP move through the
+  // outbox. Drives `mail:move` (delete/archive by role) and `mail:moveToFolder` (any folder, incl.
+  // cross-account). The cross-account copy-then-delete runs inside the manager's injected `applyMove`.
   const mailMoves = createMailMoves({
     dao,
     outbox,
@@ -150,6 +151,7 @@ app.whenReady().then(() => {
     fetchReplyContext: syncManager.fetchReplyContext,
     setFlags: mailFlags.setFlags,
     move: mailMoves.moveToRole,
+    moveToFolder: mailMoves.moveToFolder,
     saveAttachment
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.

@@ -305,4 +305,15 @@ describe('move ops (#32) — delete/archive over the same engine', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(pending() + sending() + failed()).toBe(0)
   })
+
+  it('round-trips a cross-account change (targetAccountId) verbatim to applyMove (#32.3)', async () => {
+    // The engine is oblivious to same- vs cross-account — it JSON round-trips the change and hands
+    // the whole thing to applyMove, which is where the copy-then-delete path is chosen.
+    const crossChange = { sourceFolder: 'INBOX', uid: 9, targetFolder: 'INBOX', targetAccountId: 2 }
+    seedMove(crossChange)
+    await outbox.drain()
+
+    expect(applyMove).toHaveBeenCalledWith(accountId, crossChange)
+    expect(pending() + sending() + failed()).toBe(0)
+  })
 })

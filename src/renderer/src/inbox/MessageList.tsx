@@ -1,5 +1,5 @@
 import { List, type RowComponentProps } from 'react-window'
-import type { InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
+import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, senderLabel } from './util'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
@@ -15,6 +15,10 @@ interface RowData {
   onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
   /** Delete (→ Trash) or archive a row (#32); omitted in the Drafts scope. */
   onMove?: (id: number, target: MailMoveTarget) => void
+  /** Move a row to a chosen folder (#32.3), same account or cross-account; omitted in the Drafts scope. */
+  onMoveToFolder?: (id: number, folderId: number) => void
+  /** Every account's folders — the move-to-folder picker's options, grouped by account. */
+  accounts: AccountSummary[]
   /** The message currently open in the reading pane, highlighted here. */
   selectedId: number | null
 }
@@ -33,6 +37,8 @@ function Row({
   onOpen,
   onToggleFlag,
   onMove,
+  onMoveToFolder,
+  accounts,
   selectedId
 }: RowComponentProps<RowData>): React.JSX.Element {
   const m = messages[index]
@@ -74,7 +80,7 @@ function Row({
           📎
         </span>
       ) : null}
-      {onToggleFlag || onMove ? (
+      {onToggleFlag || onMove || onMoveToFolder ? (
         <span className="msg-row__actions">
           {onToggleFlag ? (
             <>
@@ -132,6 +138,38 @@ function Row({
               </button>
             </>
           ) : null}
+          {/* Move to any folder (#32.3): a native <select> so its list draws over the virtualized
+              scroll container (a custom popover would be clipped) and is keyboard/AT-accessible for
+              free. Options are grouped by account (optgroup label = email); picking a folder on
+              another account is the cross-account move. Value stays "" — it's an action, not state. */}
+          {onMoveToFolder ? (
+            <select
+              className="msg-row__moveto"
+              aria-label="Move to folder"
+              title="Move to folder"
+              value=""
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                e.stopPropagation()
+                const folderId = Number(e.target.value)
+                if (folderId) onMoveToFolder(m.id, folderId)
+              }}
+            >
+              <option value="" disabled>
+                📁
+              </option>
+              {accounts.map((a) => (
+                <optgroup key={a.id} label={a.email}>
+                  {a.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          ) : null}
         </span>
       ) : (
         <span
@@ -156,6 +194,10 @@ export interface MessageListProps {
   onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
   /** Delete (→ Trash) or archive a row (#32); omitted in the Drafts scope. */
   onMove?: (id: number, target: MailMoveTarget) => void
+  /** Move a row to a chosen folder (#32.3), same account or cross-account; omitted in the Drafts scope. */
+  onMoveToFolder?: (id: number, folderId: number) => void
+  /** Every account's folders — the move-to-folder picker's options. */
+  accounts: AccountSummary[]
   /** The message currently open in the reading pane, highlighted in the list. */
   selectedId: number | null
 }
@@ -174,6 +216,8 @@ function MessageList({
   onOpen,
   onToggleFlag,
   onMove,
+  onMoveToFolder,
+  accounts,
   selectedId
 }: MessageListProps): React.JSX.Element {
   if (messages.length === 0) {
@@ -209,7 +253,16 @@ function MessageList({
       rowComponent={Row}
       rowCount={messages.length}
       rowHeight={ROW_HEIGHT}
-      rowProps={{ messages, now, onOpen, onToggleFlag, onMove, selectedId }}
+      rowProps={{
+        messages,
+        now,
+        onOpen,
+        onToggleFlag,
+        onMove,
+        onMoveToFolder,
+        accounts,
+        selectedId
+      }}
       style={{ height: '100%' }}
     />
   )

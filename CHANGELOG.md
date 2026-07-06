@@ -38,6 +38,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Move to any folder, incl. across accounts** (#32, third slice): each inbox row gains a **📁 folder
+  picker** (a native dropdown, its list grouped by account) to move a message to any folder. A folder on
+  the **same account** is a single atomic IMAP `MOVE`; a folder on **another account** — servers can't
+  `MOVE` between them — is a copy-then-delete: fetch the source message's full RFC822, `APPEND` it to the
+  target, then expunge the source. The order is deliberate — the source copy is never touched until the
+  target has it, so a mid-way failure at worst duplicates the message, never loses it. Rides the same
+  offline outbox as delete/archive (survives being offline, replays with backoff). Follow-ups: a
+  cross-account move resets the copy's read/star flags (it reads as a fresh arrival on the target); a
+  given-up move is recovered locally only on a full folder resync; the picker lists the message's own
+  folder too (picking it is a no-op); the reading pane has no move affordance yet. The context menu +
+  multi-select are the last slice (#32.4).
+
 - **Delete & archive** (#32, second slice): inbox rows gain **Delete** and **Archive** actions that
   move a message to the account's Trash or Archive folder. Each applies in three moves, mirroring the
   read/star slice — an optimistic local **remove** so the row disappears at once, a `mail:removed`

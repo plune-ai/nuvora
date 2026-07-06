@@ -55,6 +55,8 @@ function harness(
     failFlagStore?: boolean
     /** When true the fake `messageMove` rejects — to test applyMove throwing so the outbox retries (#32). */
     failMove?: boolean
+    /** When true the fake source `fetchOne` returns false — the cross-account move's source is gone (#32.3). */
+    failCrossFetch?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -79,6 +81,7 @@ function harness(
   messageDeletes: () => Array<{ range: string; uid: boolean }>
   flagStores: () => Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }>
   moves: () => Array<{ range: string; destination: string; uid: boolean }>
+  sourceFetches: () => Array<{ uid: number }>
   removed: () => number[]
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
@@ -144,6 +147,8 @@ function harness(
     []
   // Moves (#32): applyMove opens the source folder rw and MOVEs a UID to the destination.
   const moves: Array<{ range: string; destination: string; uid: boolean }> = []
+  // Cross-account moves (#32.3): the source's full-RFC822 fetchOne (query.source), before the APPEND.
+  const sourceFetches: Array<{ uid: number }> = []
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
@@ -156,7 +161,14 @@ function harness(
     mailboxClose: async (): Promise<void> => {
       mailboxCloses += 1
     },
-    fetchOne: async (uid: number): Promise<unknown> => {
+    fetchOne: async (uid: number, query?: { source?: true }): Promise<unknown> => {
+      // Cross-account move (#32.3) asks for the full RFC822 (query.source); the reply dofetch (#158)
+      // asks for the ENVELOPE. Same client method, two shapes — branch on what was requested.
+      if (query?.source) {
+        sourceFetches.push({ uid })
+        if (opts.failCrossFetch) return false // the source message is gone
+        return { source: Buffer.from(`raw-${uid}`) }
+      }
       replyFetches.push({ uid })
       if (opts.failReplyFetch) throw new Error('envelope fetch failure')
       return { envelope: opts.replyEnvelope }
@@ -282,6 +294,7 @@ function harness(
     flagStores: (): Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =>
       flagStores,
     moves: (): Array<{ range: string; destination: string; uid: boolean }> => moves,
+    sourceFetches: (): Array<{ uid: number }> => sourceFetches,
     removed: (): number[] => removedMessages
   }
 }
@@ -893,5 +906,76 @@ describe('createSyncManager — apply move (#32)', () => {
     ).rejects.toThrow()
     expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
     expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
+  })
+
+  it('treats a targetAccountId equal to the source account as an in-account MOVE', async () => {
+    // moves.ts only tags cross-account destinations, but the executor guards on `!== accountId` too —
+    // a same-account target must take the atomic MOVE path, never the copy-then-delete saga.
+    const h = harness()
+    await h.manager.applyMove(1, {
+      sourceFolder: 'INBOX',
+      uid: 7,
+      targetFolder: 'Archive',
+      targetAccountId: 1
+    })
+    expect(h.moves()).toEqual([{ range: '7', destination: 'Archive', uid: true }])
+    expect(h.sourceFetches()).toHaveLength(0) // no fetch → no saga
+  })
+})
+
+describe('createSyncManager — apply cross-account move (#32.3)', () => {
+  it('fetches the source RFC822, APPENDs it to the target, then expunges the source', async () => {
+    const h = harness()
+    await h.manager.applyMove(1, {
+      sourceFolder: 'INBOX',
+      uid: 7,
+      targetFolder: '[Gmail]/All Mail',
+      targetAccountId: 2
+    })
+
+    expect(h.opens()).toBe(2) // one connection per account
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: undefined }]) // source rw for the delete
+    expect(h.sourceFetches()).toEqual([{ uid: 7 }]) // full source pulled first
+    const [append] = h.appends()
+    expect(append.path).toBe('[Gmail]/All Mail') // copied to the target account's folder
+    expect(append.flags).toEqual([]) // flags reset on the copy
+    expect(append.size).toBeGreaterThan(0) // the fetched bytes, not an empty buffer
+    expect(h.messageDeletes()).toEqual([{ range: '7', uid: true }]) // source expunged only after the copy
+    expect(h.logouts()).toBe(2) // both connections released
+  })
+
+  it('does NOT delete the source when the APPEND fails — no data loss, and it throws to retry', async () => {
+    const h = harness({ failAppend: true })
+    await expect(
+      h.manager.applyMove(1, {
+        sourceFolder: 'INBOX',
+        uid: 7,
+        targetFolder: 'INBOX',
+        targetAccountId: 2
+      })
+    ).rejects.toThrow()
+
+    expect(h.sourceFetches()).toEqual([{ uid: 7 }]) // fetched…
+    expect(h.appends()).toHaveLength(0) // …append threw before recording
+    expect(h.messageDeletes()).toHaveLength(0) // source left intact — the message is never lost
+    expect(h.logouts()).toBe(2) // both connections still released
+  })
+
+  it('throws without appending or deleting when the source message is gone', async () => {
+    const h = harness({ failCrossFetch: true })
+    await expect(
+      h.manager.applyMove(1, {
+        sourceFolder: 'INBOX',
+        uid: 7,
+        targetFolder: 'INBOX',
+        targetAccountId: 2
+      })
+    ).rejects.toThrow()
+
+    expect(h.sourceFetches()).toEqual([{ uid: 7 }]) // tried to fetch
+    expect(h.appends()).toHaveLength(0) // nothing to copy
+    expect(h.messageDeletes()).toHaveLength(0) // nothing expunged
+    expect(h.opens()).toBe(1) // bailed before opening the target connection
+    expect(h.logouts()).toBe(1) // only the source connection was opened + released
   })
 })
