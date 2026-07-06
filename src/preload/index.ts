@@ -90,6 +90,13 @@ const mailAPI = {
   downloadAttachment: (attachmentId: number) =>
     invokeIpc(IpcChannel.MailDownloadAttachment, { attachmentId }),
 
+  /** Send a composed message via SMTP for the given account; resolves with a typed outcome (#157). */
+  sendMessage: (accountId: number, message: IpcRequestMap['mail:send']['request']['message']) =>
+    invokeIpc(IpcChannel.MailSend, { accountId, message }),
+
+  /** Open a native file picker for attachments; resolves with the chosen files (or empty) (#157). */
+  pickAttachments: () => invokeIpc(IpcChannel.MailPickAttachments, undefined),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

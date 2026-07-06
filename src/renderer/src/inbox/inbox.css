@@ -591,6 +591,247 @@
   background: var(--nv-selected);
 }
 
+/* ---- Compose (#157) --------------------------------------------------- */
+/* The "New message" action lives at the right end of the inbox header. */
+.inbox-header__compose {
+  flex: 0 0 auto;
+  padding: 7px 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--nv-action);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inbox-header__compose:hover {
+  filter: brightness(1.05);
+}
+
+.inbox-header__compose:disabled {
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+/* Modal shell — a fixed backdrop over the whole app, centring the dialog card. */
+.compose-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 24, 31, 0.38);
+}
+
+.compose {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: 88vh;
+  border-radius: 14px;
+  background: var(--nv-surface);
+  box-shadow: 0 18px 48px rgba(20, 24, 31, 0.28);
+  overflow: hidden;
+}
+
+.compose__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.compose__title {
+  flex: 1 1 auto;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.compose__close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.compose__close:hover {
+  background: var(--nv-hover);
+}
+
+.compose__form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.compose__field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compose__label {
+  flex: 0 0 56px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.compose__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.compose__input:focus {
+  outline: none;
+  border-color: var(--nv-action);
+}
+
+.compose__input:disabled {
+  color: var(--nv-text-faint);
+}
+
+.compose__body {
+  flex: 1 1 auto;
+  min-height: 160px;
+  padding: 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.compose__body:focus {
+  outline: none;
+  border-color: var(--nv-action);
+}
+
+.compose__attachments {
+  margin-top: 0;
+}
+
+.compose__error {
+  margin: 0;
+  color: #d14343;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.compose__footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.compose__spacer {
+  flex: 1 1 auto;
+}
+
+.compose__attach,
+.compose__cancel {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.compose__attach {
+  color: var(--nv-action);
+}
+
+.compose__attach:hover,
+.compose__cancel:hover {
+  background: var(--nv-hover);
+}
+
+.compose__send {
+  flex: 0 0 auto;
+  padding: 7px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--nv-action);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.compose__send:hover {
+  filter: brightness(1.05);
+}
+
+.compose__attach:disabled,
+.compose__cancel:disabled,
+.compose__send:disabled {
+  filter: none;
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+.compose__cancel:disabled,
+.compose__attach:disabled {
+  background: var(--nv-surface);
+}
+
+/* Post-send confirmation replaces the form. */
+.compose__sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.compose__sent-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--nv-selected);
+  color: var(--nv-action);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.compose__sent-warn {
+  max-width: 46ch;
+  color: #d14343;
+  font-size: 13px;
+  word-break: break-word;
+}
+
 @keyframes inbox-spin {
   to {
     transform: rotate(360deg);

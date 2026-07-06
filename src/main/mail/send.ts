@@ -15,6 +15,7 @@ import { createTransport } from 'nodemailer'
 import type { Transporter, SendMailOptions } from 'nodemailer'
 import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 import type { Address } from 'nodemailer/lib/mailer'
+import type { ComposedMessage, SendErrorKind } from '@shared/ipc'
 import type { Account } from '@main/db/models'
 import type { SecretStore } from '@main/accounts/secrets'
 import { getAccessToken } from '@main/accounts/auth-provider'
@@ -22,46 +23,11 @@ import { getAccessToken } from '@main/accounts/auth-provider'
 /** Mirror the connect timeouts used by the IMAP side (`sync/connection.ts`). */
 const CONNECT_TIMEOUT_MS = 10_000
 
-/**
- * A composed message, transport-agnostic on purpose: the renderer (#157) builds this and it
- * crosses IPC, so it must not leak nodemailer types. `to/cc/bcc` are plain address strings
- * (`"a@x.com"` or `"Name <a@x.com>"`). `from` is NOT here — it's the sending account's identity,
- * resolved from the {@link Account}, never chosen by the payload.
- */
-export interface ComposedMessage {
-  to: string[]
-  cc?: string[]
-  bcc?: string[]
-  subject: string
-  text?: string
-  html?: string
-  attachments?: ComposedAttachment[]
-}
-
-/** A file or inline part to attach. `cid` marks an inline image referenced by `cid:` in the HTML. */
-export interface ComposedAttachment {
-  filename: string
-  /** Read from disk (what the download/storage path gives us) … */
-  path?: string
-  /** … or supply the bytes directly. */
-  content?: Buffer | string
-  contentType?: string
-  /** Content-ID for an inline image (`<img src="cid:...">`). */
-  cid?: string
-}
-
 export interface SendResult {
   messageId: string
   accepted: string[]
   rejected: string[]
 }
-
-/**
- * Why a send failed, so the caller can decide policy: `auth` → re-authenticate (bad password,
- * expired/rejected token), `transient` → safe to retry later (network, timeout, 4xx greylisting),
- * `permanent` → do not retry blindly (bad recipient, message rejected, 5xx).
- */
-export type SendErrorKind = 'auth' | 'transient' | 'permanent'
 
 export class SendError extends Error {
   constructor(

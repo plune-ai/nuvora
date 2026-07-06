@@ -4,7 +4,8 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 import type { Account } from '../src/main/db/models'
 import type { SecretStore } from '../src/main/accounts/secrets'
 import type { AccessToken } from '../src/main/accounts/auth-provider'
-import { sendMessage, SendError, type ComposedMessage } from '../src/main/mail/send'
+import type { ComposedMessage } from '../src/shared/ipc'
+import { sendMessage, SendError } from '../src/main/mail/send'
 
 // The transport layer for outbound mail (#156). Like the IMAP connection tests, the nodemailer
 // client is injected so the auth branching, envelope mapping and error classification are

@@ -38,6 +38,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Plain-text composer** (#157, second slice of Compose/send #30): a "New message" button on the
+  inbox header opens a modal composer — pick the sending account, address To/Cc/Bcc (comma-,
+  semicolon- or newline-separated), write a subject and a plain-text body, attach files via a native
+  picker, and send. Sending goes through a new `mail:send` IPC to the SMTP transport (#156); the
+  handler resolves the account server-side so `from` is always the account's own identity, never the
+  payload's. A send failure comes back as a typed _data_ result (`{ ok:false, kind }`), so the UI
+  steers the user by failure kind — re-authenticate (`auth`), try again (`transient`) or give up
+  (`permanent`) — rather than surfacing a raw error. Recipient parsing, validation and the
+  draft→wire mapping live in a pure module (`inbox/compose.ts`), unit-tested directly; the React
+  modal is thin glue. Attachments are sent by path (picked via `mail:pickAttachments`), so no file
+  bytes cross the IPC boundary. Follow-ups: rich-text body + inline images, reply/forward
+  threading (#158), drafts (#159) and offline outbox replay (#31).
+
 - **Outbound SMTP transport** (#156, first slice of Compose/send #30): a new `sendMessage`
   (`src/main/mail/send.ts`) delivers one composed message for an account over SMTP via
   `nodemailer`. Credentials resolve exactly like the IMAP side (`sync/connection.ts`): an OAuth

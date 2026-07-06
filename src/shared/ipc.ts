@@ -32,6 +32,10 @@ export const IpcChannel = {
   MailMessageBody: 'mail:messageBody',
   /** Request/response: save an attachment to a user-chosen path (#29). */
   MailDownloadAttachment: 'mail:downloadAttachment',
+  /** Request/response: send a composed message via SMTP for an account (#157, Compose/send #30). */
+  MailSend: 'mail:send',
+  /** Request/response: open a native file picker, returning the chosen attachments (#157). */
+  MailPickAttachments: 'mail:pickAttachments',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -293,6 +297,52 @@ export interface DownloadResult {
 }
 
 /**
+ * A message the user composed (#157), sent via {@link IpcChannel.MailSend}. Transport-agnostic
+ * on purpose — it crosses IPC, so no nodemailer/Node types leak in (attachments are file *paths*,
+ * not Buffers). `from` is intentionally absent: the sender is the chosen account's own identity,
+ * resolved in main from `accountId`, never picked by the payload (no from-spoofing).
+ */
+export interface ComposedMessage {
+  to: string[]
+  cc?: string[]
+  bcc?: string[]
+  subject: string
+  text?: string
+  html?: string
+  attachments?: ComposedAttachment[]
+}
+
+/** A part to attach. A file on disk (`path`) or literal text (`content`); `cid` marks an inline image. */
+export interface ComposedAttachment {
+  filename: string
+  path?: string
+  content?: string
+  contentType?: string
+  cid?: string
+}
+
+/** An attachment the user picked via {@link IpcChannel.MailPickAttachments}. */
+export interface PickedAttachment {
+  /** Absolute path on disk — becomes {@link ComposedAttachment.path} on send. */
+  path: string
+  filename: string
+  /** Size in bytes for display; null if it couldn't be stat'd. */
+  size: number | null
+}
+
+/**
+ * Result of {@link IpcChannel.MailSend}. An expected send failure (bad credentials, offline,
+ * rejected recipient) is a data outcome carrying the transport's {@link SendErrorKind}, not a
+ * thrown IPC error — so the compose UI can steer the user (re-auth vs retry) off `kind`.
+ */
+export type SendMessageResult =
+  | { ok: true; messageId: string; accepted: string[]; rejected: string[] }
+  | { ok: false; kind: SendErrorKind; message: string }
+
+/** How a send failed — mirrors `main/mail/send.ts` (re-declared here to keep this module Node-free). */
+export type SendErrorKind = 'auth' | 'transient' | 'permanent'
+
+/**
  * Request/response contract: channel → `{ request, response }`.
  *
  * Drives the typed `invoke` on the renderer side and `handle` on the main side.
@@ -312,6 +362,11 @@ export interface IpcRequestMap {
   'mail:thread': { request: { messageId: number }; response: ThreadView }
   'mail:messageBody': { request: { messageId: number }; response: MessageBody }
   'mail:downloadAttachment': { request: { attachmentId: number }; response: DownloadResult }
+  'mail:send': {
+    request: { accountId: number; message: ComposedMessage }
+    response: SendMessageResult
+  }
+  'mail:pickAttachments': { request: void; response: PickedAttachment[] }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

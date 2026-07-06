@@ -1,0 +1,267 @@
+import { useCallback, useState } from 'react'
+import type { AccountSummary, SendErrorKind } from '@shared/ipc'
+import { emptyDraft, toComposedMessage, validateDraft, type ComposeDraft } from './compose'
+import { accountLabel, errorText } from './util'
+import { formatBytes } from './reading'
+
+export interface ComposerProps {
+  /** Accounts available as the sender ("From"); reused from InboxApp so there's no second fetch. */
+  accounts: AccountSummary[]
+  /** Pre-selected sender — the inbox's current account scope, or the first account for "all". */
+  defaultAccountId: number | null
+  onClose: () => void
+}
+
+type SendStatus =
+  | { kind: 'idle' }
+  | { kind: 'sending' }
+  | { kind: 'error'; message: string }
+  | { kind: 'sent'; rejected: string[] }
+
+/** A recovery hint keyed off the transport's failure {@link SendErrorKind} — re-auth vs retry vs give up. */
+function sendErrorHint(kind: SendErrorKind): string {
+  switch (kind) {
+    case 'auth':
+      return 'Check the account’s sign-in and try again.'
+    case 'transient':
+      return 'Temporary network or server problem — try again in a moment.'
+    case 'permanent':
+      return 'The server rejected this message.'
+  }
+}
+
+/**
+ * The plain-text composer (#157): pick a sender, address the message, write a plain-text body,
+ * attach files and send via `mail:send` (SMTP, #156). A modal over the inbox. This is thin glue —
+ * recipient parsing, validation and the draft→wire mapping live in `compose.ts` where they're
+ * unit-tested. Rich-text body + inline images are a follow-up; this slice sends `text` only.
+ */
+function Composer({ accounts, defaultAccountId, onClose }: ComposerProps): React.JSX.Element {
+  const [draft, setDraft] = useState<ComposeDraft>(() => emptyDraft(defaultAccountId))
+  const [status, setStatus] = useState<SendStatus>({ kind: 'idle' })
+  const sending = status.kind === 'sending'
+
+  const update = useCallback(
+    <K extends keyof ComposeDraft>(key: K, value: ComposeDraft[K]): void => {
+      setDraft((d) => ({ ...d, [key]: value }))
+    },
+    []
+  )
+
+  // Append picked files, skipping any already attached (dedupe by absolute path).
+  const attach = useCallback((): void => {
+    window.mailAPI
+      .pickAttachments()
+      .then((picked) => {
+        if (picked.length === 0) return
+        setDraft((d) => {
+          const seen = new Set(d.attachments.map((a) => a.path))
+          const added = picked.filter((p) => !seen.has(p.path))
+          return added.length > 0 ? { ...d, attachments: [...d.attachments, ...added] } : d
+        })
+      })
+      .catch((e) => console.error('[compose] attachment pick failed:', e))
+  }, [])
+
+  const removeAttachment = useCallback((path: string): void => {
+    setDraft((d) => ({ ...d, attachments: d.attachments.filter((a) => a.path !== path) }))
+  }, [])
+
+  const submit = useCallback(
+    async (e: React.FormEvent): Promise<void> => {
+      e.preventDefault()
+      if (sending) return // guard a stray Enter while a send is already in flight
+      const problem = validateDraft(draft)
+      if (problem) {
+        setStatus({ kind: 'error', message: problem })
+        return
+      }
+      const accountId = draft.accountId
+      if (accountId == null) return // unreachable — validateDraft guarantees it; narrows the type
+      setStatus({ kind: 'sending' })
+      try {
+        const result = await window.mailAPI.sendMessage(accountId, toComposedMessage(draft))
+        if (result.ok) {
+          setStatus({ kind: 'sent', rejected: result.rejected })
+        } else {
+          setStatus({ kind: 'error', message: `${sendErrorHint(result.kind)} (${result.message})` })
+        }
+      } catch (err) {
+        // The handler returns failures as data; a throw here is an unexpected IPC-layer fault.
+        setStatus({ kind: 'error', message: errorText(err) })
+      }
+    },
+    [draft, sending]
+  )
+
+  return (
+    <div className="compose-overlay" role="presentation">
+      <section
+        className="compose"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New message"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !sending) onClose()
+        }}
+      >
+        <header className="compose__header">
+          <span className="compose__title">New message</span>
+          <button
+            type="button"
+            className="compose__close"
+            onClick={onClose}
+            disabled={sending}
+            aria-label="Close composer"
+          >
+            ✕
+          </button>
+        </header>
+
+        {status.kind === 'sent' ? (
+          <div className="compose__sent" role="status" aria-live="polite">
+            <span className="compose__sent-icon" aria-hidden="true">
+              ✓
+            </span>
+            <span>Message sent.</span>
+            {status.rejected.length > 0 ? (
+              <span className="compose__sent-warn">
+                Not delivered to: {status.rejected.join(', ')}
+              </span>
+            ) : null}
+            <button type="button" className="compose__send" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        ) : (
+          <form className="compose__form" onSubmit={submit}>
+            <label className="compose__field">
+              <span className="compose__label">From</span>
+              <select
+                className="compose__input"
+                value={draft.accountId ?? ''}
+                disabled={sending}
+                onChange={(e) =>
+                  update('accountId', e.target.value ? Number(e.target.value) : null)
+                }
+              >
+                {accounts.length === 0 ? <option value="">No accounts</option> : null}
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {accountLabel(a)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="compose__field">
+              <span className="compose__label">To</span>
+              {/* Autofocus seeds focus inside the modal, so Escape-to-close and Tab work at once. */}
+              <input
+                className="compose__input"
+                type="text"
+                value={draft.to}
+                disabled={sending}
+                autoFocus
+                placeholder="name@example.com, another@example.com"
+                onChange={(e) => update('to', e.target.value)}
+              />
+            </label>
+
+            <label className="compose__field">
+              <span className="compose__label">Cc</span>
+              <input
+                className="compose__input"
+                type="text"
+                value={draft.cc}
+                disabled={sending}
+                onChange={(e) => update('cc', e.target.value)}
+              />
+            </label>
+
+            <label className="compose__field">
+              <span className="compose__label">Bcc</span>
+              <input
+                className="compose__input"
+                type="text"
+                value={draft.bcc}
+                disabled={sending}
+                onChange={(e) => update('bcc', e.target.value)}
+              />
+            </label>
+
+            <label className="compose__field">
+              <span className="compose__label">Subject</span>
+              <input
+                className="compose__input"
+                type="text"
+                value={draft.subject}
+                disabled={sending}
+                onChange={(e) => update('subject', e.target.value)}
+              />
+            </label>
+
+            <textarea
+              className="compose__body"
+              value={draft.body}
+              disabled={sending}
+              placeholder="Write your message…"
+              onChange={(e) => update('body', e.target.value)}
+            />
+
+            {draft.attachments.length > 0 ? (
+              <ul className="attach-list compose__attachments">
+                {draft.attachments.map((a) => (
+                  <li key={a.path} className="attach-list__item">
+                    <span className="attach-list__icon" aria-hidden="true">
+                      📎
+                    </span>
+                    <span className="attach-list__name">{a.filename}</span>
+                    {a.size != null ? (
+                      <span className="attach-list__size">{formatBytes(a.size)}</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="attach-list__save"
+                      disabled={sending}
+                      onClick={() => removeAttachment(a.path)}
+                      aria-label={`Remove ${a.filename}`}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {status.kind === 'error' ? (
+              <p className="compose__error" role="alert">
+                {status.message}
+              </p>
+            ) : null}
+
+            <footer className="compose__footer">
+              <button type="button" className="compose__attach" onClick={attach} disabled={sending}>
+                Attach…
+              </button>
+              <span className="compose__spacer" />
+              <button
+                type="button"
+                className="compose__cancel"
+                onClick={onClose}
+                disabled={sending}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="compose__send" disabled={sending}>
+                {sending ? 'Sending…' : 'Send'}
+              </button>
+            </footer>
+          </form>
+        )}
+      </section>
+    </div>
+  )
+}
+
+export default Composer

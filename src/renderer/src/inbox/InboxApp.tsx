@@ -4,6 +4,7 @@ import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
 import ThreadView from './ThreadView'
+import Composer from './Composer'
 import { accountLabel, errorText, totalUnread } from './util'
 import './inbox.css'
 
@@ -21,6 +22,8 @@ function InboxApp(): React.JSX.Element {
   const [selected, setSelected] = useState<InboxSelection>('all')
   // The message whose thread is open in the reading pane (#29), or null when it's closed.
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
+  // Whether the compose modal (#157) is open.
+  const [composing, setComposing] = useState(false)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   // Render clock captured at load time — passed to the rows so timestamp formatting stays a
@@ -102,6 +105,8 @@ function InboxApp(): React.JSX.Element {
   const scopeLabel =
     selected === 'all' ? 'All accounts' : selectedAccount ? accountLabel(selectedAccount) : ''
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
+  // Sender pre-selected for a new message: the scoped account, else the first (for "all").
+  const composeDefault = selected === 'all' ? (accounts[0]?.id ?? null) : selected
 
   return (
     <div className="inbox-app">
@@ -111,6 +116,14 @@ function InboxApp(): React.JSX.Element {
           <span className="inbox-header__title">Inbox</span>
           {unread > 0 ? <span className="inbox-header__count">{unread}</span> : null}
           <span className="inbox-header__scope">{scopeLabel}</span>
+          <button
+            type="button"
+            className="inbox-header__compose"
+            onClick={() => setComposing(true)}
+            disabled={accounts.length === 0}
+          >
+            New message
+          </button>
         </header>
         <div className="msg-list-wrap">
           <MessageList
@@ -133,6 +146,13 @@ function InboxApp(): React.JSX.Element {
             onClose={() => setOpenMessageId(null)}
           />
         </aside>
+      ) : null}
+      {composing ? (
+        <Composer
+          accounts={accounts}
+          defaultAccountId={composeDefault}
+          onClose={() => setComposing(false)}
+        />
       ) : null}
     </div>
   )
