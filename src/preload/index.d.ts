@@ -4,6 +4,7 @@ import type {
   AddAccountResult,
   AppInfo,
   AutoconfigResult,
+  ComposedMessage,
   ConnectionTestResult,
   DownloadResult,
   InboxMessage,
@@ -13,6 +14,8 @@ import type {
   MessageBody,
   NetworkChangedResult,
   OAuthAccountResult,
+  PickedAttachment,
+  SendMessageResult,
   SyncCancelResult,
   ThreadView
 } from '@shared/ipc'
@@ -41,6 +44,10 @@ export interface MailbirdApi {
   getMessageBody: (messageId: number) => Promise<MessageBody>
   /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
   downloadAttachment: (attachmentId: number) => Promise<DownloadResult>
+  /** Send a composed message via SMTP for the given account; resolves with a typed outcome (#157). */
+  sendMessage: (accountId: number, message: ComposedMessage) => Promise<SendMessageResult>
+  /** Open a native file picker for attachments; resolves with the chosen files (or empty) (#157). */
+  pickAttachments: () => Promise<PickedAttachment[]>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

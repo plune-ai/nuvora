@@ -1,15 +1,18 @@
 import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
-import { join } from 'path'
-import { copyFile } from 'node:fs/promises'
+import type { OpenDialogOptions } from 'electron'
+import { join, basename } from 'path'
+import { copyFile, stat } from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
 import { registerMailHandlers } from '@main/mail/ipc'
 import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message'
+import { registerSendHandlers } from '@main/mail/send-ipc'
+import { sendMessage } from '@main/mail/send'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
-import { IpcChannel } from '@shared/ipc'
+import { IpcChannel, type PickedAttachment } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -107,6 +110,28 @@ app.whenReady().then(() => {
     return { saved: true, path: result.filePath }
   }
   registerMessageHandlers(ipcMain, { dao, fetchBody: syncManager.fetchBody, saveAttachment })
+  // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.
+  // The picker is the one bit that needs Electron's dialog + fs, injected so the handler stays
+  // testable. Multi-select; a size stat failure is non-fatal (null size, still attachable).
+  const pickAttachments = async (): Promise<PickedAttachment[]> => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'] }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (result.canceled) return []
+    return Promise.all(
+      result.filePaths.map(async (path) => ({
+        path,
+        filename: basename(path),
+        size: await stat(path).then(
+          (s) => s.size,
+          () => null
+        )
+      }))
+    )
+  }
+  registerSendHandlers(ipcMain, { dao, store: secretStore, sendMessage, pickAttachments })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
