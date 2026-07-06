@@ -38,6 +38,23 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Context menu & bulk actions** (#32, fourth slice — completes #32): the inbox feed gains
+  **multi-select** and a **right-click menu**, so triage no longer has to be one row at a time. A
+  per-row **checkbox** (shift-click extends a range from the last one) selects messages; while any are
+  selected a **bulk action bar** offers Mark read / Mark unread / Archive / Delete / Move to folder /
+  Clear over the whole selection. **Right-clicking** a row opens a context menu with the same actions
+  for that row — or, if it's part of the selection, for all selected rows (the labels show the count).
+  There is deliberately **no bulk IPC**: a mass action is just a loop of the same single-row calls the
+  row buttons already make (#32.1–32.3), and main's per-message `mail:flags` / `mail:removed` pushes
+  patch the feed — so nothing new had to be added to the main process. The selection reducer (toggle /
+  shift-range / prune) is a pure module and unit-tested; the checkboxes and menu that drive it are
+  renderer glue. The menu is `position: fixed` at the click point so it draws over the virtualized list
+  instead of being clipped, dismisses on Escape or an outside click, and is keyboard/AT-accessible
+  (ARIA menu roles). Off in the Drafts feed (drafts are edited, not triaged). Follow-ups: the context
+  menu has no Move-to-folder item (the per-row picker and bulk bar cover moves); no arrow-key menu
+  navigation; a stray selected id can linger if a background resync drops a row without a `mail:removed`
+  push.
+
 - **Move to any folder, incl. across accounts** (#32, third slice): each inbox row gains a **📁 folder
   picker** (a native dropdown, its list grouped by account) to move a message to any folder. A folder on
   the **same account** is a single atomic IMAP `MOVE`; a folder on **another account** — servers can't

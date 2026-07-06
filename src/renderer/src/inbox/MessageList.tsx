@@ -19,6 +19,12 @@ interface RowData {
   onMoveToFolder?: (id: number, folderId: number) => void
   /** Every account's folders — the move-to-folder picker's options, grouped by account. */
   accounts: AccountSummary[]
+  /** Checkbox-selected row ids for bulk actions (#32.4); empty set when multi-select is off. */
+  selectedIds: Set<number>
+  /** Toggle a row's checkbox; a shift-click extends a range from the anchor (#32.4). Off in Drafts. */
+  onToggleSelect?: (id: number, shiftKey: boolean) => void
+  /** Right-click a row → open its context menu at the pointer (#32.4). Off in Drafts. */
+  onContextMenu?: (id: number, x: number, y: number) => void
   /** The message currently open in the reading pane, highlighted here. */
   selectedId: number | null
 }
@@ -39,14 +45,21 @@ function Row({
   onMove,
   onMoveToFolder,
   accounts,
+  selectedIds,
+  onToggleSelect,
+  onContextMenu,
   selectedId
 }: RowComponentProps<RowData>): React.JSX.Element {
   const m = messages[index]
   const sender = senderLabel(m)
   const color = accountColor(m.accountId)
   const selected = m.id === selectedId
+  const checked = selectedIds.has(m.id)
   const classes =
-    'msg-row' + (m.seen ? '' : ' msg-row--unread') + (selected ? ' msg-row--selected' : '')
+    'msg-row' +
+    (m.seen ? '' : ' msg-row--unread') +
+    (selected ? ' msg-row--selected' : '') +
+    (checked ? ' msg-row--checked' : '')
   return (
     <div
       className={classes}
@@ -55,6 +68,14 @@ function Row({
       tabIndex={0}
       aria-selected={selected}
       onClick={() => onOpen(m.id)}
+      onContextMenu={
+        onContextMenu
+          ? (e) => {
+              e.preventDefault()
+              onContextMenu(m.id, e.clientX, e.clientY)
+            }
+          : undefined
+      }
       onKeyDown={(e) => {
         // Only the row itself opens on Enter/Space — a keypress on a nested flag button is its own.
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -63,6 +84,21 @@ function Row({
         }
       }}
     >
+      {onToggleSelect ? (
+        <input
+          type="checkbox"
+          className="msg-row__select"
+          checked={checked}
+          aria-label={checked ? 'Deselect message' : 'Select message'}
+          // Logic lives in onClick (it carries shiftKey for range-select); onChange is a no-op so the
+          // controlled checkbox doesn't warn. stopPropagation keeps the click off the row's open handler.
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleSelect(m.id, e.shiftKey)
+          }}
+          onChange={() => {}}
+        />
+      ) : null}
       <span className="msg-row__stripe" style={{ background: color }} aria-hidden="true" />
       <span className="msg-row__avatar" style={{ background: color }} aria-hidden="true">
         {initial(sender)}
@@ -198,6 +234,12 @@ export interface MessageListProps {
   onMoveToFolder?: (id: number, folderId: number) => void
   /** Every account's folders — the move-to-folder picker's options. */
   accounts: AccountSummary[]
+  /** Checkbox-selected row ids for bulk actions (#32.4); empty set when multi-select is off. */
+  selectedIds: Set<number>
+  /** Toggle a row's checkbox; a shift-click extends a range from the anchor (#32.4). Off in Drafts. */
+  onToggleSelect?: (id: number, shiftKey: boolean) => void
+  /** Right-click a row → open its context menu at the pointer (#32.4). Off in Drafts. */
+  onContextMenu?: (id: number, x: number, y: number) => void
   /** The message currently open in the reading pane, highlighted in the list. */
   selectedId: number | null
 }
@@ -218,6 +260,9 @@ function MessageList({
   onMove,
   onMoveToFolder,
   accounts,
+  selectedIds,
+  onToggleSelect,
+  onContextMenu,
   selectedId
 }: MessageListProps): React.JSX.Element {
   if (messages.length === 0) {
@@ -261,6 +306,9 @@ function MessageList({
         onMove,
         onMoveToFolder,
         accounts,
+        selectedIds,
+        onToggleSelect,
+        onContextMenu,
         selectedId
       }}
       style={{ height: '100%' }}

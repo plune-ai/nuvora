@@ -982,6 +982,114 @@
   word-break: break-word;
 }
 
+/* ---- Multi-select + bulk actions (#32.4) ------------------------------ */
+/* Row checkbox: hidden until the row is hovered, focused, or checked — same reveal-on-hover as the
+   triage glyphs. Sits between the colour stripe and the avatar. */
+.msg-row__select {
+  flex: 0 0 auto;
+  margin-left: 14px;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--nv-action);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.msg-row:hover .msg-row__select,
+.msg-row__select:focus-visible,
+.msg-row__select:checked {
+  opacity: 1;
+}
+/* With a checkbox present the avatar's own left margin would double the gap — drop it. */
+.msg-row__select + .msg-row__stripe + .msg-row__avatar {
+  margin-left: 8px;
+}
+
+/* A checked row tints like the reading-pane selection. */
+.msg-row--checked,
+.msg-row--checked:hover {
+  background: var(--nv-selected);
+}
+
+/* Bulk action bar — appears above the list while any row is selected. */
+.inbox-bulkbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-selected);
+}
+
+.inbox-bulkbar__count {
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.inbox-bulkbar__btn,
+.inbox-bulkbar__clear,
+.inbox-bulkbar__move {
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.inbox-bulkbar__btn:hover,
+.inbox-bulkbar__clear:hover,
+.inbox-bulkbar__move:hover {
+  background: var(--nv-hover);
+}
+
+.inbox-bulkbar__btn--danger {
+  color: #d14343;
+}
+
+.inbox-bulkbar__clear {
+  margin-left: auto;
+}
+
+/* Right-click context menu (#32.4): fixed to the viewport at the click point, above everything —
+   so it draws over the virtualized feed instead of being clipped by its scroll container. */
+.inbox-ctxmenu {
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--nv-border);
+  border-radius: 10px;
+  background: var(--nv-surface);
+  box-shadow: 0 10px 30px rgba(20, 24, 31, 0.22);
+}
+
+.inbox-ctxmenu__item {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-ctxmenu__item:hover {
+  background: var(--nv-hover);
+}
+
+.inbox-ctxmenu__item--danger {
+  color: #d14343;
+}
+
 @keyframes inbox-spin {
   to {
     transform: rotate(360deg);
