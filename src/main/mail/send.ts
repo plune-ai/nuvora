@@ -72,6 +72,9 @@ function toMailOptions(account: Account, m: ComposedMessage): SendMailOptions {
     subject: m.subject,
     text: m.text,
     html: m.html,
+    // Threading headers for a reply (#158); nodemailer emits them only when set.
+    inReplyTo: m.inReplyTo,
+    references: m.references,
     attachments: m.attachments?.map((a) => ({
       filename: a.filename,
       path: a.path,

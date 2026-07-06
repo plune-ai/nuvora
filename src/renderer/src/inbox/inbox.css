@@ -480,6 +480,30 @@
   font-size: 12px;
 }
 
+/* Reply / Reply all / Forward action bar on the open message (#158). */
+.thread-msg__actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 0 12px;
+}
+
+.thread-msg__action {
+  flex: 0 0 auto;
+  padding: 5px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.thread-msg__action:hover {
+  background: var(--nv-hover);
+}
+
 /* ---- Message body (sandboxed iframe) ---------------------------------- */
 .msg-body {
   flex: 1 1 auto;

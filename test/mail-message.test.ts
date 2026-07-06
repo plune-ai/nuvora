@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import { registerMessageHandlers, type SaveAttachment } from '../src/main/mail/message'
-import { IpcChannel, type DownloadResult, type MessageBody } from '../src/shared/ipc'
+import {
+  IpcChannel,
+  type DownloadResult,
+  type MessageBody,
+  type ReplyContext
+} from '../src/shared/ipc'
 
 // The reading-pane message handlers touch two injected IO seams — the sync manager's on-open
 // `fetchBody` and the save-dialog `saveAttachment`. Both are faked here so the handler logic
@@ -30,6 +35,7 @@ let raw: DatabaseSync
 let dao: Dao
 let ipcMain: ReturnType<typeof createFakeIpcMain>
 let fetchBody: ReturnType<typeof vi.fn>
+let fetchReplyContext: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
@@ -45,17 +51,21 @@ beforeEach(() => {
   // vi.fn records the real call args regardless of the (unused) impl params, so the assertions
   // below can still check what fetchBody / saveAttachment were called with.
   fetchBody = vi.fn(async () => {})
+  fetchReplyContext = vi.fn(async (): Promise<ReplyContext | null> => null)
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
     dao,
     fetchBody: fetchBody as unknown as (id: number) => Promise<void>,
+    fetchReplyContext: fetchReplyContext as unknown as (id: number) => Promise<ReplyContext | null>,
     saveAttachment: saveAttachment as unknown as SaveAttachment
   })
 })
 
 const getBody = (messageId: number): Promise<MessageBody> =>
   ipcMain.handlers[IpcChannel.MailMessageBody]({}, { messageId }) as Promise<MessageBody>
+const getReplyContext = (messageId: number): Promise<ReplyContext | null> =>
+  ipcMain.handlers[IpcChannel.MailReplyContext]({}, { messageId }) as Promise<ReplyContext | null>
 const download = (attachmentId: number): Promise<DownloadResult> =>
   ipcMain.handlers[IpcChannel.MailDownloadAttachment](
     {},
@@ -122,6 +132,32 @@ describe('mail:messageBody', () => {
       fetched: false,
       attachments: []
     })
+  })
+})
+
+describe('mail:replyContext', () => {
+  const ctx: ReplyContext = {
+    accountId: 1,
+    accountEmail: 'a@x.com',
+    from: [{ name: 'Sender', address: 's@x.com' }],
+    replyTo: [],
+    to: [{ name: null, address: 'a@x.com' }],
+    cc: [],
+    subject: 'Hi',
+    date: 1_700_000_000_000,
+    messageId: '<m1@x>',
+    references: null,
+    bodyText: 'body'
+  }
+
+  it('delegates to the injected fetchReplyContext (the manager does the dofetch + fallback)', async () => {
+    fetchReplyContext.mockResolvedValueOnce(ctx)
+    expect(await getReplyContext(42)).toEqual(ctx)
+    expect(fetchReplyContext).toHaveBeenCalledWith(42)
+  })
+
+  it('passes through a null context (message gone) unchanged', async () => {
+    expect(await getReplyContext(999)).toBeNull()
   })
 })
 

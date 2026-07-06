@@ -36,6 +36,8 @@ export const IpcChannel = {
   MailSend: 'mail:send',
   /** Request/response: open a native file picker, returning the chosen attachments (#157). */
   MailPickAttachments: 'mail:pickAttachments',
+  /** Request/response: the addressing + threading context to reply to / forward a message (#158). */
+  MailReplyContext: 'mail:replyContext',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -310,6 +312,10 @@ export interface ComposedMessage {
   text?: string
   html?: string
   attachments?: ComposedAttachment[]
+  /** RFC 5322 `In-Reply-To` — the original's Message-ID when this is a reply (#158). */
+  inReplyTo?: string
+  /** RFC 5322 `References` chain (space-separated Message-IDs) for threading a reply (#158). */
+  references?: string
 }
 
 /** A part to attach. A file on disk (`path`) or literal text (`content`); `cid` marks an inline image. */
@@ -342,6 +348,42 @@ export type SendMessageResult =
 /** How a send failed — mirrors `main/mail/send.ts` (re-declared here to keep this module Node-free). */
 export type SendErrorKind = 'auth' | 'transient' | 'permanent'
 
+/** A parsed mail address (name may be absent). Used by the reply context (#158). */
+export interface EmailAddress {
+  name: string | null
+  address: string
+}
+
+/**
+ * Everything the renderer needs to compose a Reply / Reply All / Forward of one message (#158).
+ *
+ * The addressing fields (`from`/`replyTo`/`to`/`cc`) come from the original's IMAP ENVELOPE,
+ * fetched on demand when the user hits reply — the local store only keeps `from` + a `to`
+ * snapshot, so `cc` and `reply-to` (which Reply All / Reply need) are dofetched fresh. When that
+ * fetch can't run (offline, no server UID) main falls back to the stored fields (`cc` empty) so a
+ * reply is still possible, just without the original Cc. The threading fields (`messageId` /
+ * `references`) and the quoted `bodyText` come from the local row. Recipient calculation, subject
+ * prefixing and quoting are the renderer's pure job (`inbox/reply.ts`).
+ */
+export interface ReplyContext {
+  /** Account the original belongs to — the reply is sent from it, and its email is excluded from Reply All. */
+  accountId: number
+  accountEmail: string
+  from: EmailAddress[]
+  replyTo: EmailAddress[]
+  to: EmailAddress[]
+  cc: EmailAddress[]
+  subject: string | null
+  /** Epoch ms of the original (for the "On <date>, <sender> wrote:" attribution). */
+  date: number | null
+  /** The original's Message-ID → the reply's `In-Reply-To`. */
+  messageId: string | null
+  /** The original's `References` chain (space-separated Message-IDs); the reply appends its Message-ID. */
+  references: string | null
+  /** Cached plaintext body for quoting; null when the body was never fetched (offline / not opened). */
+  bodyText: string | null
+}
+
 /**
  * Request/response contract: channel → `{ request, response }`.
  *
@@ -367,6 +409,7 @@ export interface IpcRequestMap {
     response: SendMessageResult
   }
   'mail:pickAttachments': { request: void; response: PickedAttachment[] }
+  'mail:replyContext': { request: { messageId: number }; response: ReplyContext | null }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

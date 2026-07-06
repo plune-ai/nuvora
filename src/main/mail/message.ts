@@ -1,5 +1,11 @@
 import type { IpcMain } from 'electron'
-import { IpcChannel, type AttachmentMeta, type DownloadResult, type MessageBody } from '@shared/ipc'
+import {
+  IpcChannel,
+  type AttachmentMeta,
+  type DownloadResult,
+  type MessageBody,
+  type ReplyContext
+} from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
 import type { Dao } from '@main/db/dao'
 import type { Attachment } from '@main/db/models'
@@ -22,6 +28,8 @@ export interface MessageHandlerDeps {
   dao: Dao
   /** Fetch + cache a message's body/attachments on demand (sync manager's `fetchBody`, #29). */
   fetchBody: (messageId: number) => Promise<void>
+  /** Resolve a message's reply/forward addressing context (sync manager's `fetchReplyContext`, #158). */
+  fetchReplyContext: (messageId: number) => Promise<ReplyContext | null>
   saveAttachment: SaveAttachment
 }
 
@@ -30,7 +38,15 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 }
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
-  const { dao, fetchBody, saveAttachment } = deps
+  const { dao, fetchBody, fetchReplyContext, saveAttachment } = deps
+
+  // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
+  // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
+  // offline — so this only ever returns null when the message itself is gone. The renderer turns
+  // the context into a prefilled draft (`inbox/reply.ts`); recipient math never happens in main.
+  handleIpc(ipcMain, IpcChannel.MailReplyContext, (req): Promise<ReplyContext | null> => {
+    return fetchReplyContext(req.messageId)
+  })
 
   handleIpc(ipcMain, IpcChannel.MailMessageBody, async (req): Promise<MessageBody> => {
     // Best-effort live fetch (no-op if already cached / no UID). A failure — offline, auth — is
