@@ -60,6 +60,28 @@ export interface UnreadTally {
   unread: number
 }
 
+/** Optional narrowing applied on top of the text match in {@link MessageRepo.search} (#33). */
+export interface SearchFilters {
+  /** Restrict to one account (else all accounts). */
+  accountId?: number
+  /** Restrict to one folder. */
+  folderId?: number
+  /** Inclusive lower bound on message date (epoch ms). */
+  dateFrom?: number
+  /** Inclusive upper bound on message date (epoch ms). */
+  dateTo?: number
+  /** When true, only messages that carry attachments. */
+  hasAttachments?: boolean
+}
+
+/**
+ * A full-text search hit (#33): the lean inbox row plus a `highlight` excerpt — the
+ * FTS5 `snippet()` of the best-matching column with `<mark>…</mark>` around the terms.
+ */
+export interface SearchResultRow extends InboxListRow {
+  highlight: string
+}
+
 /** Shared create/get/update/delete surface every entity exposes. */
 export interface Repo<Row, New> {
   create(data: New): number
@@ -110,6 +132,13 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
   uidsByFolder(folderId: number): number[]
   /** Hard-delete rows for the given folder UIDs (expunged on the server); returns rows removed (#84). */
   removeByUids(folderId: number, uids: number[]): number
+  /**
+   * Full-text search (#33): messages whose indexed text matches the FTS5 `match`
+   * expression (build it with `buildMatchQuery`), newest-relevant first by `bm25()`,
+   * each with a `<mark>`-highlighted `snippet()`. `filters` narrows by account/folder/
+   * date-range/attachments; `limit` caps the result set. Excludes locally-deleted rows.
+   */
+  search(match: string, filters?: SearchFilters, limit?: number): SearchResultRow[]
 }
 export interface ContactRepo extends Repo<Contact, NewContact> {
   listByAccount(accountId: number): Contact[]
@@ -272,6 +301,42 @@ export function createDao(db: Database): Dao {
           )
         }
         return removed
+      },
+      search: (match: string, filters: SearchFilters = {}, limit = 200): SearchResultRow[] => {
+        // Filters are bound params (never interpolated); the MATCH string is built by
+        // buildMatchQuery so user text can't inject FTS5 syntax. bm25() ranks best-first
+        // (more relevant = more negative); m.date DESC breaks ties for a stable order.
+        const clauses = ['messages_fts MATCH ?', 'm.deleted = 0']
+        const params: (string | number)[] = [match]
+        if (filters.accountId != null) {
+          clauses.push('m.account_id = ?')
+          params.push(filters.accountId)
+        }
+        if (filters.folderId != null) {
+          clauses.push('m.folder_id = ?')
+          params.push(filters.folderId)
+        }
+        if (filters.dateFrom != null) {
+          clauses.push('m.date >= ?')
+          params.push(filters.dateFrom)
+        }
+        if (filters.dateTo != null) {
+          clauses.push('m.date <= ?')
+          params.push(filters.dateTo)
+        }
+        if (filters.hasAttachments) clauses.push('m.has_attachments = 1')
+        params.push(limit)
+        return all<SearchResultRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet,
+                  snippet(messages_fts, -1, '<mark>', '</mark>', '…', 12) AS highlight
+           FROM messages_fts
+           JOIN messages m ON m.id = messages_fts.rowid
+           WHERE ${clauses.join(' AND ')}
+           ORDER BY bm25(messages_fts), m.date DESC
+           LIMIT ?`,
+          ...params
+        )
       },
       update: (id: number, patch: Patch<Message>): boolean => updateById(db, 'messages', id, patch),
       remove: (id: number): boolean => deleteById(db, 'messages', id)

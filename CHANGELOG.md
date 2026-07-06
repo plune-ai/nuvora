@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Full-text mail search (#33, backend slice). An FTS5 index (`messages_fts`) over every
+  message's subject, sender, recipients and body text, kept in step with the store by
+  external-content triggers — so indexing rides the existing sync/body-fetch writes with
+  no changes to the sync engine. A new `mail:search` IPC sanitises the query (user text
+  can't inject FTS syntax), ranks hits by relevance (`bm25`), and returns a
+  `<mark>`-highlighted `snippet()` per result, with filters for account, folder, date
+  range and attachments. The search UI that drives it is the next slice.
+
 ### Changed
 
 - Dependency updates (Dependabot): Electron 39 → 43, TypeScript 5 → 6,

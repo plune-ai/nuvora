@@ -136,4 +136,16 @@ describe('runMigrations', () => {
     expect(v2?.sql).toContain('CREATE TABLE account_secrets')
     expect(v2?.sql).toContain('ON DELETE CASCADE')
   })
+
+  it('ships a v6 migration that creates the messages_fts full-text index (#33)', () => {
+    const v6 = MIGRATIONS.find((m) => m.version === 6)
+    expect(v6).toBeDefined()
+    expect(v6?.name).toBe('messages_fts')
+    expect(v6?.sql).toContain('CREATE VIRTUAL TABLE messages_fts')
+    expect(v6?.sql).toContain('fts5')
+    // The external-content triggers ARE the incremental indexing — they must ship with it.
+    expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_ai')
+    expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_au')
+    expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_ad')
+  })
 })

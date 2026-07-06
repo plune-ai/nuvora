@@ -44,6 +44,8 @@ export const IpcChannel = {
   MailDeleteDraft: 'mail:deleteDraft',
   /** Request/response: the drafts feed — Drafts-folder messages across accounts (#159). */
   MailListDrafts: 'mail:listDrafts',
+  /** Request/response: full-text search across all stored mail (FTS5), with filters (#33). */
+  MailSearch: 'mail:search',
   /** Request/response: set a message's read/star flags — optimistic local write + queued IMAP STORE (#32). */
   MailSetFlags: 'mail:setFlags',
   /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
@@ -294,6 +296,29 @@ export interface InboxMessage {
   snippet: string | null
 }
 
+/** Filters narrowing a full-text search (#33) — every field optional; omitted = no constraint. */
+export interface SearchFilters {
+  /** Restrict to one account (else all accounts). */
+  accountId?: number
+  /** Restrict to one folder. */
+  folderId?: number
+  /** Inclusive lower bound on message date (epoch ms). */
+  dateFrom?: number
+  /** Inclusive upper bound on message date (epoch ms). */
+  dateTo?: number
+  /** When true, only messages that carry attachments. */
+  hasAttachments?: boolean
+}
+
+/**
+ * A full-text search hit (#33): a normal {@link InboxMessage} plus a `highlight` — the
+ * FTS5 `snippet()` excerpt with `<mark>…</mark>` around the matched terms. The renderer
+ * shows `highlight` in place of `snippet` on a search result row.
+ */
+export interface SearchResultMessage extends InboxMessage {
+  highlight: string
+}
+
 /** A folder shown under its account in the sidebar (#28), with its own unread count. */
 export interface FolderSummary {
   id: number
@@ -497,6 +522,10 @@ export interface IpcRequestMap {
   }
   'mail:deleteDraft': { request: { messageId: number }; response: void }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
+  'mail:search': {
+    request: { query: string; filters?: SearchFilters }
+    response: SearchResultMessage[]
+  }
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }

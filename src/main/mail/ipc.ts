@@ -1,6 +1,13 @@
 import type { IpcMain } from 'electron'
-import { IpcChannel, type AccountSummary, type InboxMessage, type ThreadView } from '@shared/ipc'
+import {
+  IpcChannel,
+  type AccountSummary,
+  type InboxMessage,
+  type SearchResultMessage,
+  type ThreadView
+} from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
+import { buildMatchQuery } from '@main/mail/search'
 import type { Dao, InboxListRow } from '@main/db/dao'
 
 /**
@@ -42,6 +49,18 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.MailListDrafts, (): InboxMessage[] =>
     dao.messages.listDrafts().map(toInboxMessage)
   )
+
+  // #33: full-text search over all stored mail. buildMatchQuery sanitises the raw text into
+  // a safe FTS5 MATCH expression (empty → no results, not an error); the DAO ranks by bm25 and
+  // returns a <mark>-highlighted snippet per hit. Filters (account/folder/date/attachments) pass
+  // straight through as bound params.
+  handleIpc(ipcMain, IpcChannel.MailSearch, (req): SearchResultMessage[] => {
+    const match = buildMatchQuery(req.query)
+    if (!match) return []
+    return dao.messages
+      .search(match, req.filters)
+      .map((r) => ({ ...toInboxMessage(r), highlight: r.highlight }))
+  })
 
   // #29: a thread's messages for the reading pane. Pure DAO read (no network) — the heavy
   // bodies load per-message on expand via mail:messageBody. An unthreaded message (thread_id
