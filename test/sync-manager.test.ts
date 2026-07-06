@@ -53,6 +53,8 @@ function harness(
     failDelete?: boolean
     /** When true the fake flag STORE rejects — to test applyFlags throwing so the outbox retries (#32). */
     failFlagStore?: boolean
+    /** When true the fake `messageMove` rejects — to test applyMove throwing so the outbox retries (#32). */
+    failMove?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -76,6 +78,7 @@ function harness(
   appends: () => Array<{ path: string; flags: string[]; size: number }>
   messageDeletes: () => Array<{ range: string; uid: boolean }>
   flagStores: () => Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }>
+  moves: () => Array<{ range: string; destination: string; uid: boolean }>
   removed: () => number[]
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
@@ -139,6 +142,8 @@ function harness(
   // Flag STOREs (#32): applyFlags opens the folder rw and adds/removes flags by UID.
   const flagStores: Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =
     []
+  // Moves (#32): applyMove opens the source folder rw and MOVEs a UID to the destination.
+  const moves: Array<{ range: string; destination: string; uid: boolean }> = []
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
@@ -182,6 +187,15 @@ function harness(
     ): Promise<unknown> => {
       if (opts.failFlagStore) throw new Error('store failure')
       flagStores.push({ op: 'remove', range, flags, uid: o.uid })
+      return {}
+    },
+    messageMove: async (
+      range: string,
+      destination: string,
+      o: { uid: boolean }
+    ): Promise<unknown> => {
+      if (opts.failMove) throw new Error('move failure')
+      moves.push({ range, destination, uid: o.uid })
       return {}
     }
   }
@@ -267,6 +281,7 @@ function harness(
     messageDeletes: (): Array<{ range: string; uid: boolean }> => messageDeletes,
     flagStores: (): Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =>
       flagStores,
+    moves: (): Array<{ range: string; destination: string; uid: boolean }> => moves,
     removed: (): number[] => removedMessages
   }
 }
@@ -850,6 +865,31 @@ describe('createSyncManager — apply flags (#32)', () => {
     const h = harness({ failFlagStore: true })
     await expect(
       h.manager.applyFlags(1, { folder: 'INBOX', uid: 7, add: ['\\Seen'], remove: [] })
+    ).rejects.toThrow()
+    expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
+    expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
+  })
+})
+
+describe('createSyncManager — apply move (#32)', () => {
+  it('opens the source folder read-write and MOVEs the UID to the target, then releases', async () => {
+    const h = harness()
+    await h.manager.applyMove(1, {
+      sourceFolder: 'INBOX',
+      uid: 7,
+      targetFolder: '[Gmail]/Trash'
+    })
+
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: undefined }]) // rw, not EXAMINE
+    expect(h.moves()).toEqual([{ range: '7', destination: '[Gmail]/Trash', uid: true }])
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.logouts()).toBe(1) // connection + permit released
+  })
+
+  it('throws on a MOVE failure so the outbox retries, still closing the connection', async () => {
+    const h = harness({ failMove: true })
+    await expect(
+      h.manager.applyMove(1, { sourceFolder: 'INBOX', uid: 7, targetFolder: 'Archive' })
     ).rejects.toThrow()
     expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
     expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit

@@ -23,6 +23,7 @@ let dao: Dao
 let accountId: number
 let sendMessage: ReturnType<typeof vi.fn>
 let applyFlags: ReturnType<typeof vi.fn>
+let applyMove: ReturnType<typeof vi.fn>
 let emit: ReturnType<typeof vi.fn>
 let counts: OutboxCounts[]
 let timers: Array<{ fn: () => unknown; ms: number }>
@@ -34,6 +35,7 @@ function makeOutbox(): Outbox {
     store,
     sendMessage: sendMessage as never,
     applyFlags: applyFlags as never,
+    applyMove: applyMove as never,
     emit: emit as never,
     schedule: (fn, ms) => {
       timers.push({ fn, ms })
@@ -52,6 +54,7 @@ beforeEach(() => {
   timers = []
   sendMessage = vi.fn(async () => sent)
   applyFlags = vi.fn(async () => {})
+  applyMove = vi.fn(async () => {})
   outbox = makeOutbox()
 })
 
@@ -249,6 +252,56 @@ describe('flag ops (#32) — a second queue type over the same engine', () => {
     // The kicked drain reaches applyFlags synchronously (its call precedes the first await).
     expect(applyFlags).toHaveBeenCalledWith(accountId, change)
     // Let the in-flight drain (from enqueueFlag's own kick) settle past its awaits, then it's gone.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+})
+
+describe('move ops (#32) — delete/archive over the same engine', () => {
+  const change = { sourceFolder: 'INBOX', uid: 7, targetFolder: '[Gmail]/Trash' }
+  const seedMove = (payload: unknown = change): number =>
+    dao.outbox.create({
+      account_id: accountId,
+      type: 'move',
+      payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
+      status: 'pending'
+    })
+
+  it('drains a queued move: runs the injected IMAP MOVE and removes it', async () => {
+    seedMove()
+    await outbox.drain()
+
+    expect(applyMove).toHaveBeenCalledWith(accountId, change)
+    expect(sendMessage).not.toHaveBeenCalled() // a move never touches the SMTP path
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('retries a failing move with backoff, then DROPS it (never `failed`) at the cap', async () => {
+    applyMove.mockRejectedValue(new Error('offline'))
+    seedMove()
+
+    await outbox.drain() // attempt 1 → pending, timer @5s
+    await timers[0].fn() // 2 → @10s
+    await timers[1].fn() // 3 → @20s
+    await timers[2].fn() // 4 → @40s
+    await timers[3].fn() // 5 → hits the cap → dropped (the sweep reconciles source/destination)
+
+    expect(timers.map((t) => t.ms)).toEqual([5_000, 10_000, 20_000, 40_000])
+    // Best-effort like a flag: a given-up move leaves NO row — it never inflates the `failed` count.
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('drops (does not fail) a move row with a corrupt payload', async () => {
+    seedMove('not json')
+    await outbox.drain()
+
+    expect(applyMove).not.toHaveBeenCalled()
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('enqueueMove persists the change and kicks an immediate delivery', async () => {
+    outbox.enqueueMove(accountId, change)
+    expect(applyMove).toHaveBeenCalledWith(accountId, change)
     await new Promise((r) => setTimeout(r, 0))
     expect(pending() + sending() + failed()).toBe(0)
   })

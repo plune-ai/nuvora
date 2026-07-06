@@ -9,7 +9,7 @@ import type { ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { applyFlagsEvent } from './flags'
 import { accountLabel, errorText, totalUnread } from './util'
-import type { MessageFlagChanges } from '@shared/ipc'
+import type { MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
 
 /**
@@ -124,6 +124,12 @@ function InboxApp(): React.JSX.Element {
     window.mailAPI.setFlags(id, changes).catch((e) => console.error('[inbox] setFlags failed:', e))
   }, [])
 
+  // Delete / archive from a list row (#32). Fire-and-forget: main drops the row and pushes
+  // `mail:removed`, which prunes it below — so no optimistic local state to reconcile here.
+  const moveMessage = useCallback((id: number, target: MailMoveTarget): void => {
+    window.mailAPI.move(id, target).catch((e) => console.error('[inbox] move failed:', e))
+  }, [])
+
   // Reply / Reply All / Forward (#158): the main process resolves the original's addressing (it
   // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
   // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
@@ -168,6 +174,13 @@ function InboxApp(): React.JSX.Element {
   // a user toggle here and mark-read-on-open from the reading pane (both route through `mail:flags`).
   useIpcEvent(IpcChannel.MailFlags, (evt) => setMessages((ms) => applyFlagsEvent(ms, evt)))
 
+  // Delete / archive / move (#32) prunes the removed row here, and closes the reading pane if the
+  // message that left was the open one. The destination folder's next sweep re-materializes it there.
+  useIpcEvent(IpcChannel.MailRemoved, (evt) => {
+    setMessages((ms) => ms.filter((m) => m.id !== evt.messageId))
+    setOpenMessageId((open) => (open === evt.messageId ? null : open))
+  })
+
   const inDrafts = selected === 'drafts'
   const selectedAccount =
     typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
@@ -207,8 +220,9 @@ function InboxApp(): React.JSX.Element {
             // In the Drafts scope a click reopens the composer (#159); elsewhere it opens the
             // reading pane (#29). A draft has no thread to read — you edit it, not view it.
             onOpen={inDrafts ? openDraft : setOpenMessageId}
-            // Drafts have no read/star affordance — you edit them, not triage them (#32).
+            // Drafts have no read/star or delete/archive affordance — you edit them, not triage them (#32).
             onToggleFlag={inDrafts ? undefined : toggleFlag}
+            onMove={inDrafts ? undefined : moveMessage}
             selectedId={openMessageId}
           />
         </div>

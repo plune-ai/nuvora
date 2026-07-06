@@ -3,6 +3,7 @@ import {
   IpcChannel,
   type AttachmentMeta,
   type DownloadResult,
+  type MailMoveTarget,
   type MessageBody,
   type MessageFlagChanges,
   type ReplyContext
@@ -33,6 +34,8 @@ export interface MessageHandlerDeps {
   fetchReplyContext: (messageId: number) => Promise<ReplyContext | null>
   /** Apply a read/star flag change — optimistic local write + queued IMAP STORE (`createMailFlags`, #32). */
   setFlags: (messageId: number, changes: MessageFlagChanges) => void
+  /** Delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (`createMailMoves`, #32). */
+  move: (messageId: number, target: MailMoveTarget) => void
   saveAttachment: SaveAttachment
 }
 
@@ -41,7 +44,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 }
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
-  const { dao, fetchBody, fetchReplyContext, setFlags, saveAttachment } = deps
+  const { dao, fetchBody, fetchReplyContext, setFlags, move, saveAttachment } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -80,6 +83,12 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // local write, pushes `mail:flags`, and queues the IMAP STORE; there's nothing to await back.
   handleIpc(ipcMain, IpcChannel.MailSetFlags, (req): void => {
     setFlags(req.messageId, req.changes)
+  })
+
+  // #32: delete (→ Trash) or archive a message. Optimistic + fire-and-forget, like setFlags — the
+  // service drops the local row, pushes `mail:removed`, and queues the IMAP MOVE; nothing to await.
+  handleIpc(ipcMain, IpcChannel.MailMove, (req): void => {
+    move(req.messageId, req.target)
   })
 
   handleIpc(ipcMain, IpcChannel.MailDownloadAttachment, async (req): Promise<DownloadResult> => {

@@ -1,5 +1,5 @@
 import { List, type RowComponentProps } from 'react-window'
-import type { InboxMessage, MessageFlagChanges } from '@shared/ipc'
+import type { InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, senderLabel } from './util'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
@@ -13,6 +13,8 @@ interface RowData {
   onOpen: (id: number) => void
   /** Toggle a row's read/star flags (#32); omitted in the Drafts scope (no triage affordance there). */
   onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
+  /** Delete (→ Trash) or archive a row (#32); omitted in the Drafts scope. */
+  onMove?: (id: number, target: MailMoveTarget) => void
   /** The message currently open in the reading pane, highlighted here. */
   selectedId: number | null
 }
@@ -30,6 +32,7 @@ function Row({
   now,
   onOpen,
   onToggleFlag,
+  onMove,
   selectedId
 }: RowComponentProps<RowData>): React.JSX.Element {
   const m = messages[index]
@@ -71,32 +74,64 @@ function Row({
           📎
         </span>
       ) : null}
-      {onToggleFlag ? (
+      {onToggleFlag || onMove ? (
         <span className="msg-row__actions">
-          <button
-            type="button"
-            className={`msg-row__flag${m.flagged ? ' msg-row__flag--on' : ''}`}
-            aria-pressed={m.flagged}
-            aria-label={m.flagged ? 'Remove star' : 'Star'}
-            title={m.flagged ? 'Remove star' : 'Star'}
-            onClick={(e) => {
-              e.stopPropagation() // don't open the thread — this row action stands alone
-              onToggleFlag(m.id, { flagged: !m.flagged })
-            }}
-          >
-            {m.flagged ? '★' : '☆'}
-          </button>
-          <button
-            type="button"
-            className={`msg-row__read${m.seen ? '' : ' msg-row__read--unread'}`}
-            aria-pressed={!m.seen}
-            aria-label={m.seen ? 'Mark as unread' : 'Mark as read'}
-            title={m.seen ? 'Mark as unread' : 'Mark as read'}
-            onClick={(e) => {
-              e.stopPropagation()
-              onToggleFlag(m.id, { seen: !m.seen })
-            }}
-          />
+          {onToggleFlag ? (
+            <>
+              <button
+                type="button"
+                className={`msg-row__flag${m.flagged ? ' msg-row__flag--on' : ''}`}
+                aria-pressed={m.flagged}
+                aria-label={m.flagged ? 'Remove star' : 'Star'}
+                title={m.flagged ? 'Remove star' : 'Star'}
+                onClick={(e) => {
+                  e.stopPropagation() // don't open the thread — this row action stands alone
+                  onToggleFlag(m.id, { flagged: !m.flagged })
+                }}
+              >
+                {m.flagged ? '★' : '☆'}
+              </button>
+              <button
+                type="button"
+                className={`msg-row__read${m.seen ? '' : ' msg-row__read--unread'}`}
+                aria-pressed={!m.seen}
+                aria-label={m.seen ? 'Mark as unread' : 'Mark as read'}
+                title={m.seen ? 'Mark as unread' : 'Mark as read'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggleFlag(m.id, { seen: !m.seen })
+                }}
+              />
+            </>
+          ) : null}
+          {onMove ? (
+            <>
+              <button
+                type="button"
+                className="msg-row__move"
+                aria-label="Archive"
+                title="Archive"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onMove(m.id, 'archive')
+                }}
+              >
+                🗄
+              </button>
+              <button
+                type="button"
+                className="msg-row__move"
+                aria-label="Delete"
+                title="Delete"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onMove(m.id, 'trash')
+                }}
+              >
+                🗑
+              </button>
+            </>
+          ) : null}
         </span>
       ) : (
         <span
@@ -119,6 +154,8 @@ export interface MessageListProps {
   onOpen: (id: number) => void
   /** Toggle a row's read/star flags (#32); omitted in the Drafts scope. */
   onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
+  /** Delete (→ Trash) or archive a row (#32); omitted in the Drafts scope. */
+  onMove?: (id: number, target: MailMoveTarget) => void
   /** The message currently open in the reading pane, highlighted in the list. */
   selectedId: number | null
 }
@@ -136,6 +173,7 @@ function MessageList({
   onRetry,
   onOpen,
   onToggleFlag,
+  onMove,
   selectedId
 }: MessageListProps): React.JSX.Element {
   if (messages.length === 0) {
@@ -171,7 +209,7 @@ function MessageList({
       rowComponent={Row}
       rowCount={messages.length}
       rowHeight={ROW_HEIGHT}
-      rowProps={{ messages, now, onOpen, onToggleFlag, selectedId }}
+      rowProps={{ messages, now, onOpen, onToggleFlag, onMove, selectedId }}
       style={{ height: '100%' }}
     />
   )

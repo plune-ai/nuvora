@@ -5,10 +5,11 @@
  *
  * `drain()` dispatches a row by its `type`: `'send'` delivers over SMTP (`send.ts`, standalone of
  * the IMAP pool — why the outbox is a plain module, not on the sync manager); `'flag'` runs an
- * injected IMAP STORE (`applyFlags`, provided by the manager which owns the connection pool). Flag
- * ops are best-effort: on give-up the row is dropped, not `failed`, because the #83 CONDSTORE sweep
- * is the server-of-truth for read-state and reconciles a lost flag change on the next incremental
- * pass — so the `failed` count (the error indicator) stays about *mail that didn't send*.
+ * injected IMAP STORE (`applyFlags`) and `'move'` an injected IMAP MOVE (`applyMove`) — both provided
+ * by the manager which owns the connection pool. Flag and move ops are best-effort: on give-up the
+ * row is dropped, not `failed` — a lost flag is reconciled by the #83 CONDSTORE sweep, and a lost
+ * move simply leaves the server copy untouched (recovered on a full resync). Neither is lost mail, so
+ * the `failed` count (the error indicator) stays about *mail that didn't send*.
  */
 import type { Dao } from '@main/db/dao'
 import type { OutboxItem } from '@main/db/models'
@@ -46,6 +47,20 @@ export interface FlagChange {
   remove: string[]
 }
 
+/**
+ * A queued IMAP move (#32): MOVE message `uid` from `sourceFolder` to `targetFolder` within one
+ * account (delete → Trash, archive → Archive). Folder paths (not the local row id) are stored so the
+ * op is self-contained — it still applies after the caller optimistically dropped the local row, and
+ * the destination folder's next sweep re-creates the row with its new server UID.
+ */
+export interface MoveChange {
+  /** IMAP folder path the message currently lives in. */
+  sourceFolder: string
+  uid: number
+  /** IMAP folder path to move it to. */
+  targetFolder: string
+}
+
 export interface OutboxDeps {
   dao: Dao
   store: SecretStore
@@ -63,6 +78,11 @@ export interface OutboxDeps {
    * send-only outbox) → `'flag'` rows can't drain and are dropped after the retry cap.
    */
   applyFlags?: (accountId: number, change: FlagChange) => Promise<void>
+  /**
+   * Apply a queued IMAP move on a pooled connection (#32). Injected by the sync manager. Must throw
+   * on failure so the row is retried. Absent (a send-only outbox) → `'move'` rows drop after the cap.
+   */
+  applyMove?: (accountId: number, change: MoveChange) => Promise<void>
   /** Injected for tests (a fake clock). Defaults to a self-unref'ing `setTimeout` (never blocks exit). */
   schedule?: (fn: () => void, ms: number) => void
 }
@@ -80,6 +100,12 @@ export interface Outbox {
    * delivers now when online, else queues and replays with the shared backoff.
    */
   enqueueFlag(accountId: number, change: FlagChange): void
+  /**
+   * Queue a server-side move (delete → Trash / archive) and kick a drain (#32). Fire-and-forget:
+   * the caller already dropped the local row optimistically, so this only persists + delivers the
+   * MOVE — it runs now when online, else queues and replays with the shared backoff.
+   */
+  enqueueMove(accountId: number, change: MoveChange): void
   /**
    * Replay the queue: attempt every pending row once, reschedule a backoff retry if any remain.
    * `resetBackoff` restarts the exponential wait from scratch — call it when connectivity was just
@@ -155,11 +181,27 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     }
   }
 
+  /** Apply one queued move (#32), same best-effort contract as {@link flagOnce}: any failure is
+   *  retriable, and after the cap the row is dropped (the sweep re-syncs the source/destination). */
+  const moveOnce = async (
+    accountId: number,
+    change: MoveChange
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!deps.applyMove) return { ok: false, message: 'no move executor' } // prod always injects it
+    try {
+      await deps.applyMove(accountId, change)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
   /** Terminal disposition for a row that can't even be attempted (account gone / corrupt payload):
-   *  a flag is dropped (best-effort, sweep reconciles); a send is preserved as `failed` (never lose mail). */
+   *  only a send is preserved as `failed` (never lose mail); best-effort ops (flag/move) are dropped,
+   *  the #83 sweep reconciles what we couldn't apply. */
   const dropOrFail = (item: OutboxItem, reason: string): void => {
-    if (item.type === 'flag') dao.outbox.remove(item.id)
-    else dao.outbox.update(item.id, { status: 'failed', last_error: reason })
+    if (item.type === 'send') dao.outbox.update(item.id, { status: 'failed', last_error: reason })
+    else dao.outbox.remove(item.id)
     emitCounts()
   }
 
@@ -175,16 +217,22 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     emitCounts()
     const attempts = item.attempts + 1
 
-    if (item.type === 'flag') {
-      const outcome = await flagOnce(item.account_id, payload as FlagChange)
+    // Best-effort ops (#32): a flag STORE or a move. Same policy — retry a bounded number of times,
+    // then DROP (never `failed`); the #83 sweep is server-of-truth and reconciles a change that never
+    // landed, so a give-up is not lost mail.
+    if (item.type === 'flag' || item.type === 'move') {
+      const outcome =
+        item.type === 'flag'
+          ? await flagOnce(item.account_id, payload as FlagChange)
+          : await moveOnce(item.account_id, payload as MoveChange)
       if (outcome.ok) dao.outbox.remove(item.id)
       else if (attempts < MAX_SEND_ATTEMPTS)
         dao.outbox.update(item.id, { status: 'pending', attempts, last_error: outcome.message })
       else {
-        // Give up: a flag is best-effort, the #83 sweep is server-of-truth and reconciles it. Drop
-        // the row (never `failed` — it's not lost mail) but leave a trace, since the user's read/star
-        // action silently didn't reach the server until the next sweep.
-        console.warn(`[outbox] dropping flag change after ${attempts} attempts: ${outcome.message}`)
+        // Leave a trace: the user's action silently didn't reach the server until the next sweep.
+        console.warn(
+          `[outbox] dropping ${item.type} after ${attempts} attempts: ${outcome.message}`
+        )
         dao.outbox.remove(item.id)
       }
       emitCounts()
@@ -296,6 +344,19 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     void drain()
   }
 
+  const enqueueMove = (accountId: number, change: MoveChange): void => {
+    // Same shape as enqueueFlag: the caller already dropped the local row, so persist as `pending`
+    // and kick a drain — delivers the MOVE now if online, else queues with the shared backoff.
+    dao.outbox.create({
+      account_id: accountId,
+      type: 'move',
+      payload: JSON.stringify(change),
+      status: 'pending'
+    })
+    emitCounts()
+    void drain()
+  }
+
   // Startup recovery: a crash mid-send leaves a row stuck in `sending` that would never retry.
   // Reset those to `pending` so they replay. ponytail: at-least-once — a crash after the server
   // accepted but before we removed the row re-sends on retry; losing mail is worse than a rare dup.
@@ -304,5 +365,5 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     dao.outbox.update(stuck.id, { status: 'pending' })
   }
 
-  return { enqueueAndSend, enqueueFlag, drain }
+  return { enqueueAndSend, enqueueFlag, enqueueMove, drain }
 }

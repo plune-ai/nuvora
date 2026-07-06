@@ -10,6 +10,7 @@ import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message
 import { registerSendHandlers } from '@main/mail/send-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
+import { createMailMoves } from '@main/mail/moves'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
@@ -94,6 +95,7 @@ app.whenReady().then(() => {
     dao,
     store: secretStore,
     applyFlags: syncManager.applyFlags,
+    applyMove: syncManager.applyMove,
     emit: (counts) => {
       const win = BrowserWindow.getAllWindows()[0]
       if (win) emitToWindow(win, IpcChannel.OutboxChanged, counts)
@@ -107,6 +109,16 @@ app.whenReady().then(() => {
     emit: (event) => {
       const win = BrowserWindow.getAllWindows()[0]
       if (win) emitToWindow(win, IpcChannel.MailFlags, event)
+    }
+  })
+  // Delete / archive actions (#32): optimistic local drop + `mail:removed` push + a queued IMAP MOVE
+  // through the outbox. Drives `mail:move`.
+  const mailMoves = createMailMoves({
+    dao,
+    outbox,
+    emit: (event) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.MailRemoved, event)
     }
   })
 
@@ -137,6 +149,7 @@ app.whenReady().then(() => {
     fetchBody: syncManager.fetchBody,
     fetchReplyContext: syncManager.fetchReplyContext,
     setFlags: mailFlags.setFlags,
+    move: mailMoves.moveToRole,
     saveAttachment
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.

@@ -40,7 +40,7 @@ import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { buildMimeMessage } from '@main/mail/send'
-import type { FlagChange } from '@main/mail/outbox'
+import type { FlagChange, MoveChange } from '@main/mail/outbox'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
@@ -85,6 +85,14 @@ interface FlagStoreClient {
   mailboxOpen(path: string): Promise<unknown>
   messageFlagsAdd(range: string, flags: string[], options: { uid: true }): Promise<unknown>
   messageFlagsRemove(range: string, flags: string[], options: { uid: true }): Promise<unknown>
+  mailboxClose(): Promise<void>
+}
+
+/** The IMAP MOVE surface for a delete/archive (#32); `ImapFlow` satisfies it structurally. */
+interface MoveClient {
+  /** Read-write SELECT of the source folder (not EXAMINE) — a MOVE expunges from it. */
+  mailboxOpen(path: string): Promise<unknown>
+  messageMove(range: string, destination: string, options: { uid: true }): Promise<unknown>
   mailboxClose(): Promise<void>
 }
 
@@ -180,6 +188,13 @@ export interface SyncManager {
    * sweep reconciles anything that never lands. Idempotent (STORE of an already-set flag is a no-op).
    */
   applyFlags(accountId: number, change: FlagChange): Promise<void>
+  /**
+   * Apply a queued move to the server (#32): open the source folder read-write and MOVE the message
+   * UID to the target folder (delete → Trash, archive → Archive; same account). The outbox's `'move'`
+   * executor — like {@link applyFlags} it **throws** on failure so the outbox retries, and the sweep
+   * of the source/destination folders reconciles a move that never lands.
+   */
+  applyMove(accountId: number, change: MoveChange): Promise<void>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -576,6 +591,38 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #32: the outbox's IMAP-MOVE executor for a queued delete/archive. Open the source folder
+  // read-write and MOVE the UID to the target folder. Mirrors applyFlags — *throws* on any failure
+  // so the outbox retries; the sweep reconciles a move that never lands (the row is still on the
+  // server in the source folder, and reappears there on the next pass).
+  const applyMove = async (accountId: number, change: MoveChange): Promise<void> => {
+    const account = deps.dao.accounts.get(accountId)
+    if (!account) throw new Error(`Unknown account ${accountId}`)
+
+    const release = await connLimiter.acquire(accountId, NEVER_ABORT)
+    if (!release) throw new Error('Could not open a connection.') // surfaces as a transient retry
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      const rw = client as unknown as MoveClient
+      await rw.mailboxOpen(change.sourceFolder) // read-write (not EXAMINE) — a MOVE expunges the source
+      try {
+        await rw.messageMove(String(change.uid), change.targetFolder, { uid: true })
+      } finally {
+        await rw.mailboxClose()
+      }
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -597,6 +644,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     fetchReplyContext,
     saveDraft,
     deleteDraft,
-    applyFlags
+    applyFlags,
+    applyMove
   }
 }
