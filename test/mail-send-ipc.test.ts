@@ -34,6 +34,8 @@ let dao: Dao
 let ipcMain: ReturnType<typeof createFakeIpcMain>
 let sendMessage: ReturnType<typeof vi.fn>
 let pickAttachments: ReturnType<typeof vi.fn>
+let saveDraftFn: ReturnType<typeof vi.fn>
+let deleteDraftFn: ReturnType<typeof vi.fn>
 let accountId: number
 
 beforeEach(() => {
@@ -45,12 +47,16 @@ beforeEach(() => {
 
   sendMessage = vi.fn(async () => ({ messageId: '<id@x>', accepted: ['to@x.com'], rejected: [] }))
   pickAttachments = vi.fn(async (): Promise<PickedAttachment[]> => [])
+  saveDraftFn = vi.fn(async () => ({ ok: true }))
+  deleteDraftFn = vi.fn(async () => {})
   ipcMain = createFakeIpcMain()
   registerSendHandlers(ipcMain as never, {
     dao,
     store,
     sendMessage: sendMessage as unknown as SendFn,
-    pickAttachments
+    pickAttachments,
+    saveDraft: saveDraftFn as never,
+    deleteDraft: deleteDraftFn as never
   })
 })
 
@@ -104,5 +110,32 @@ describe('mail:pickAttachments', () => {
     pickAttachments.mockResolvedValueOnce(picked)
     const result = await ipcMain.handlers[IpcChannel.MailPickAttachments]({}, undefined)
     expect(result).toEqual(picked)
+  })
+})
+
+describe('mail:saveDraft (#159)', () => {
+  it('delegates to the injected saveDraft with the account + message, returning its result', async () => {
+    const message = { to: ['to@x.com'], subject: 'wip', text: 'later' }
+    const result = await ipcMain.handlers[IpcChannel.MailSaveDraft]({}, { accountId, message })
+
+    // Pure delegation — unlike mail:send, the manager's saveDraft resolves the account itself.
+    expect(saveDraftFn).toHaveBeenCalledWith(accountId, message)
+    expect(result).toEqual({ ok: true })
+  })
+
+  it('passes an expected failure straight through as typed data (not a thrown IPC error)', async () => {
+    saveDraftFn.mockResolvedValueOnce({ ok: false, message: 'No Drafts folder has synced yet.' })
+    const result = await ipcMain.handlers[IpcChannel.MailSaveDraft](
+      {},
+      { accountId, message: { to: ['to@x.com'], subject: 's', text: 'b' } }
+    )
+    expect(result).toEqual({ ok: false, message: 'No Drafts folder has synced yet.' })
+  })
+})
+
+describe('mail:deleteDraft (#159)', () => {
+  it('delegates to the injected deleteDraft with the message id', async () => {
+    await ipcMain.handlers[IpcChannel.MailDeleteDraft]({}, { messageId: 42 })
+    expect(deleteDraftFn).toHaveBeenCalledWith(42)
   })
 })

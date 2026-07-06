@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ReplyContext } from '../src/shared/ipc'
 import {
   buildReplyDraft,
+  draftFromContext,
   replyRecipients,
   replySubject,
   replyThreading,
@@ -24,6 +25,7 @@ function ctx(overrides: Partial<ReplyContext> = {}): ReplyContext {
       { name: 'Bob', address: 'bob@x.com' }
     ],
     cc: [{ name: 'Carol', address: 'carol@x.com' }],
+    bcc: [],
     subject: 'Lunch',
     date: 1_700_000_000_000,
     messageId: '<m1@x>',
@@ -164,6 +166,54 @@ describe('buildReplyDraft', () => {
   it('quotes an empty body gracefully when it was never fetched', () => {
     const d = buildReplyDraft(ctx({ bodyText: null, date: null }), 'reply')
     expect(d.body).toBe('\n\nAlice <alice@x.com> wrote:\n>')
+  })
+})
+
+describe('draftFromContext', () => {
+  it('restores To/Cc/Bcc, subject and the freshly-fetched body verbatim — no reply math', () => {
+    const d = draftFromContext(
+      ctx({
+        to: [{ name: 'Bob', address: 'bob@x.com' }],
+        cc: [{ name: 'Carol', address: 'carol@x.com' }],
+        bcc: [{ name: null, address: 'secret@x.com' }]
+      }),
+      'Draft body as last saved'
+    )
+    expect(d.accountId).toBe(7)
+    expect(d.to).toBe('Bob <bob@x.com>')
+    expect(d.cc).toBe('Carol <carol@x.com>')
+    // Bcc must survive the round-trip — dropping it silently would leak/lose a recipient (#159).
+    expect(d.bcc).toBe('secret@x.com')
+    expect(d.subject).toBe('Lunch')
+    expect(d.body).toBe('Draft body as last saved')
+  })
+
+  it('prefers the passed body over the (possibly stale) context body, and never prefixes the subject', () => {
+    const d = draftFromContext(ctx({ subject: 'Re: Lunch', bodyText: 'STALE' }), 'FRESH')
+    expect(d.body).toBe('FRESH') // uses the on-open fetched body, not ctx.bodyText
+    expect(d.subject).toBe('Re: Lunch') // verbatim — resuming a draft is not replying
+  })
+
+  it('carries no threading headers — a resumed draft is not a reply', () => {
+    const d = draftFromContext(ctx({ messageId: '<m1@x>', references: '<m0@x>' }), 'body')
+    expect(d.inReplyTo).toBeUndefined()
+    expect(d.references).toBeUndefined()
+  })
+
+  it('degrades to empty fields when subject/body are null and there are no recipients', () => {
+    const d = draftFromContext(
+      ctx({ to: [], cc: [], bcc: [], subject: null, bodyText: null }),
+      null
+    )
+    expect(d).toEqual({
+      accountId: 7,
+      to: '',
+      cc: '',
+      bcc: '',
+      subject: '',
+      body: '',
+      attachments: []
+    })
   })
 })
 

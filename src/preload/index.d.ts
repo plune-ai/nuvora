@@ -16,6 +16,7 @@ import type {
   OAuthAccountResult,
   PickedAttachment,
   ReplyContext,
+  SaveDraftResult,
   SendMessageResult,
   SyncCancelResult,
   ThreadView
@@ -51,6 +52,12 @@ export interface MailbirdApi {
   sendMessage: (accountId: number, message: ComposedMessage) => Promise<SendMessageResult>
   /** Open a native file picker for attachments; resolves with the chosen files (or empty) (#157). */
   pickAttachments: () => Promise<PickedAttachment[]>
+  /** Save a composed message as an IMAP draft for the given account (#159). */
+  saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
+  /** Delete a stored draft — server expunge + local remove (#159). */
+  deleteDraft: (messageId: number) => Promise<void>
+  /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
+  listDrafts: () => Promise<InboxMessage[]>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

@@ -136,7 +136,15 @@ app.whenReady().then(() => {
       }))
     )
   }
-  registerSendHandlers(ipcMain, { dao, store: secretStore, sendMessage, pickAttachments })
+  registerSendHandlers(ipcMain, {
+    dao,
+    store: secretStore,
+    sendMessage,
+    pickAttachments,
+    // Drafts (#159): the IMAP APPEND / expunge live on the sync manager (it owns the connection pool).
+    saveDraft: syncManager.saveDraft,
+    deleteDraft: syncManager.deleteDraft
+  })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

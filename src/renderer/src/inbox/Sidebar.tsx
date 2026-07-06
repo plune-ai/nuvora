@@ -1,8 +1,8 @@
 import type { AccountSummary } from '@shared/ipc'
 import { accountColor, accountLabel, totalUnread } from './util'
 
-/** What the message feed is scoped to: every account, or one account's INBOX. */
-export type InboxSelection = number | 'all'
+/** What the message feed is scoped to: every account's INBOX, one account's INBOX, or all drafts (#159). */
+export type InboxSelection = number | 'all' | 'drafts'
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -35,6 +35,18 @@ function Sidebar({ accounts, selected, onSelect }: SidebarProps): React.JSX.Elem
         <span className="sidebar__square sidebar__square--all" aria-hidden="true" />
         <span className="sidebar__label">All accounts</span>
         <Badge count={totalUnread(accounts)} />
+      </button>
+
+      {/* Drafts feed (#159): every account's Drafts folder, one global entry. No count badge —
+          the drafts tally isn't fetched yet (a follow-up); clicking a draft reopens the composer. */}
+      <button
+        type="button"
+        className={`sidebar__item${selected === 'drafts' ? ' sidebar__item--active' : ''}`}
+        aria-current={selected === 'drafts' ? 'true' : undefined}
+        onClick={() => onSelect('drafts')}
+      >
+        <span className="sidebar__square sidebar__square--drafts" aria-hidden="true" />
+        <span className="sidebar__label">Drafts</span>
       </button>
 
       {accounts.map((account) => (

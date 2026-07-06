@@ -80,6 +80,10 @@
   background: linear-gradient(135deg, #4c8dff 0%, #3fb984 100%);
 }
 
+.sidebar__square--drafts {
+  background: linear-gradient(135deg, #f0a63d 0%, #d8722c 100%);
+}
+
 .sidebar__label {
   flex: 1 1 auto;
   overflow: hidden;
@@ -775,7 +779,8 @@
 }
 
 .compose__attach,
-.compose__cancel {
+.compose__cancel,
+.compose__save-draft {
   flex: 0 0 auto;
   padding: 7px 14px;
   border: 1px solid var(--nv-border);
@@ -792,7 +797,8 @@
 }
 
 .compose__attach:hover,
-.compose__cancel:hover {
+.compose__cancel:hover,
+.compose__save-draft:hover {
   background: var(--nv-hover);
 }
 
@@ -814,6 +820,7 @@
 
 .compose__attach:disabled,
 .compose__cancel:disabled,
+.compose__save-draft:disabled,
 .compose__send:disabled {
   filter: none;
   background: var(--nv-border);
@@ -822,6 +829,7 @@
 }
 
 .compose__cancel:disabled,
+.compose__save-draft:disabled,
 .compose__attach:disabled {
   background: var(--nv-surface);
 }

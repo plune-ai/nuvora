@@ -22,6 +22,8 @@ export interface MessageEnvelope {
   replyTo?: EnvelopeAddress[]
   to?: EnvelopeAddress[]
   cc?: EnvelopeAddress[]
+  /** Present in the ENVELOPE for a stored draft (its Bcc header is kept); stripped for received mail (#159). */
+  bcc?: EnvelopeAddress[]
 }
 
 /** The one-message ENVELOPE fetch the manager runs; `ImapFlow` satisfies it structurally. */
@@ -82,6 +84,9 @@ export function mergeReplyContext(
     replyTo: toEmailAddresses(envelope?.replyTo),
     to: envTo.length > 0 ? envTo : parseToSnapshot(message.to_addresses),
     cc: toEmailAddresses(envelope?.cc),
+    // Only a stored draft carries Bcc in its envelope; empty otherwise. Lets a resumed draft keep
+    // its Bcc (#159) — the reply logic (#158) ignores this field, replies never Bcc.
+    bcc: toEmailAddresses(envelope?.bcc),
     subject: message.subject,
     date: message.date,
     messageId: message.message_id,

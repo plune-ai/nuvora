@@ -9,16 +9,22 @@ export interface ComposerProps {
   accounts: AccountSummary[]
   /** Pre-selected sender — the inbox's current account scope, or the first account for "all". */
   defaultAccountId: number | null
-  /** A prefilled draft for a Reply / Reply All / Forward (#158); omit for a blank compose. */
+  /** A prefilled draft for a Reply / Reply All / Forward (#158) or a resumed draft (#159); omit for a blank compose. */
   initialDraft?: ComposeDraft
-  /** Dialog title / aria-label; defaults to "New message". Reply/forward pass their own. */
+  /** Dialog title / aria-label; defaults to "New message". Reply/forward/draft pass their own. */
   title?: string
+  /**
+   * When resuming a stored draft (#159), its message id. A successful Send or Save then deletes it
+   * (server expunge + local remove), so editing a draft replaces it instead of leaving a duplicate.
+   */
+  originDraftId?: number
   onClose: () => void
 }
 
 type SendStatus =
   | { kind: 'idle' }
   | { kind: 'sending' }
+  | { kind: 'saving' }
   | { kind: 'error'; message: string }
   | { kind: 'sent'; rejected: string[] }
 
@@ -45,6 +51,7 @@ function Composer({
   defaultAccountId,
   initialDraft,
   title = 'New message',
+  originDraftId,
   onClose
 }: ComposerProps): React.JSX.Element {
   const [draft, setDraft] = useState<ComposeDraft>(
@@ -52,6 +59,9 @@ function Composer({
   )
   const [status, setStatus] = useState<SendStatus>({ kind: 'idle' })
   const sending = status.kind === 'sending'
+  const saving = status.kind === 'saving'
+  // Any in-flight IPC (send or save-draft) freezes the form and its buttons.
+  const busy = sending || saving
 
   const update = useCallback(
     <K extends keyof ComposeDraft>(key: K, value: ComposeDraft[K]): void => {
@@ -82,7 +92,7 @@ function Composer({
   const submit = useCallback(
     async (e: React.FormEvent): Promise<void> => {
       e.preventDefault()
-      if (sending) return // guard a stray Enter while a send is already in flight
+      if (busy) return // guard a stray Enter while a send/save is already in flight
       const problem = validateDraft(draft)
       if (problem) {
         setStatus({ kind: 'error', message: problem })
@@ -94,6 +104,9 @@ function Composer({
       try {
         const result = await window.mailAPI.sendMessage(accountId, toComposedMessage(draft))
         if (result.ok) {
+          // The message went out — drop the draft it came from (#159), best-effort. A stored draft
+          // must not outlive a successful send; a delete fault self-heals on the next sync.
+          if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
           setStatus({ kind: 'sent', rejected: result.rejected })
         } else {
           setStatus({ kind: 'error', message: `${sendErrorHint(result.kind)} (${result.message})` })
@@ -103,8 +116,32 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, sending]
+    [draft, busy, originDraftId]
   )
+
+  // Save the current draft to the server's Drafts folder (#159). Unlike Send, a draft needn't be
+  // complete — only a sending account is required (that's where the Drafts folder lives). On
+  // success the composer closes; resuming an existing draft replaces it (delete the origin).
+  const saveDraft = useCallback(async (): Promise<void> => {
+    if (busy) return
+    const accountId = draft.accountId
+    if (accountId == null) {
+      setStatus({ kind: 'error', message: 'Choose an account to save a draft' })
+      return
+    }
+    setStatus({ kind: 'saving' })
+    try {
+      const result = await window.mailAPI.saveDraft(accountId, toComposedMessage(draft))
+      if (!result.ok) {
+        setStatus({ kind: 'error', message: result.message })
+        return
+      }
+      if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
+      onClose()
+    } catch (err) {
+      setStatus({ kind: 'error', message: errorText(err) })
+    }
+  }, [draft, busy, originDraftId, onClose])
 
   return (
     <div className="compose-overlay" role="presentation">
@@ -114,7 +151,7 @@ function Composer({
         aria-modal="true"
         aria-label={title}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !sending) onClose()
+          if (e.key === 'Escape' && !busy) onClose()
         }}
       >
         <header className="compose__header">
@@ -123,7 +160,7 @@ function Composer({
             type="button"
             className="compose__close"
             onClick={onClose}
-            disabled={sending}
+            disabled={busy}
             aria-label="Close composer"
           >
             ✕
@@ -152,7 +189,7 @@ function Composer({
               <select
                 className="compose__input"
                 value={draft.accountId ?? ''}
-                disabled={sending}
+                disabled={busy}
                 onChange={(e) =>
                   update('accountId', e.target.value ? Number(e.target.value) : null)
                 }
@@ -173,7 +210,7 @@ function Composer({
                 className="compose__input"
                 type="text"
                 value={draft.to}
-                disabled={sending}
+                disabled={busy}
                 autoFocus
                 placeholder="name@example.com, another@example.com"
                 onChange={(e) => update('to', e.target.value)}
@@ -186,7 +223,7 @@ function Composer({
                 className="compose__input"
                 type="text"
                 value={draft.cc}
-                disabled={sending}
+                disabled={busy}
                 onChange={(e) => update('cc', e.target.value)}
               />
             </label>
@@ -197,7 +234,7 @@ function Composer({
                 className="compose__input"
                 type="text"
                 value={draft.bcc}
-                disabled={sending}
+                disabled={busy}
                 onChange={(e) => update('bcc', e.target.value)}
               />
             </label>
@@ -208,7 +245,7 @@ function Composer({
                 className="compose__input"
                 type="text"
                 value={draft.subject}
-                disabled={sending}
+                disabled={busy}
                 onChange={(e) => update('subject', e.target.value)}
               />
             </label>
@@ -216,7 +253,7 @@ function Composer({
             <textarea
               className="compose__body"
               value={draft.body}
-              disabled={sending}
+              disabled={busy}
               placeholder="Write your message…"
               onChange={(e) => update('body', e.target.value)}
             />
@@ -235,7 +272,7 @@ function Composer({
                     <button
                       type="button"
                       className="attach-list__save"
-                      disabled={sending}
+                      disabled={busy}
                       onClick={() => removeAttachment(a.path)}
                       aria-label={`Remove ${a.filename}`}
                     >
@@ -253,19 +290,24 @@ function Composer({
             ) : null}
 
             <footer className="compose__footer">
-              <button type="button" className="compose__attach" onClick={attach} disabled={sending}>
+              <button type="button" className="compose__attach" onClick={attach} disabled={busy}>
                 Attach…
               </button>
               <span className="compose__spacer" />
-              <button
-                type="button"
-                className="compose__cancel"
-                onClick={onClose}
-                disabled={sending}
-              >
+              <button type="button" className="compose__cancel" onClick={onClose} disabled={busy}>
                 Cancel
               </button>
-              <button type="submit" className="compose__send" disabled={sending}>
+              {/* Explicit manual save (#159) — no autosave yet (a follow-up); a draft needn't be
+                  complete, so this bypasses the send validation and only needs a sending account. */}
+              <button
+                type="button"
+                className="compose__save-draft"
+                onClick={saveDraft}
+                disabled={busy}
+              >
+                {saving ? 'Saving…' : 'Save draft'}
+              </button>
+              <button type="submit" className="compose__send" disabled={busy}>
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </footer>

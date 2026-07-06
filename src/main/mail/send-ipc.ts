@@ -3,6 +3,7 @@ import {
   IpcChannel,
   type ComposedMessage,
   type PickedAttachment,
+  type SaveDraftResult,
   type SendMessageResult
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
@@ -35,10 +36,14 @@ export interface SendHandlerDeps {
   sendMessage: SendFn
   /** Open a native file picker and return the chosen attachments (dialog + stat, injected). */
   pickAttachments: () => Promise<PickedAttachment[]>
+  /** Save a composed message as an IMAP draft (#159); the sync manager's `saveDraft`. */
+  saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
+  /** Delete a stored draft (#159); the sync manager's `deleteDraft`. */
+  deleteDraft: (messageId: number) => Promise<void>
 }
 
 export function registerSendHandlers(ipcMain: IpcMain, deps: SendHandlerDeps): void {
-  const { dao, store, sendMessage, pickAttachments } = deps
+  const { dao, store, sendMessage, pickAttachments, saveDraft, deleteDraft } = deps
 
   handleIpc(ipcMain, IpcChannel.MailSend, async (req): Promise<SendMessageResult> => {
     const account = dao.accounts.get(req.accountId)
@@ -61,4 +66,14 @@ export function registerSendHandlers(ipcMain: IpcMain, deps: SendHandlerDeps): v
   })
 
   handleIpc(ipcMain, IpcChannel.MailPickAttachments, () => pickAttachments())
+
+  // #159: save the composed message as a draft (IMAP APPEND). Resolves the sender account server-side
+  // just like mail:send (no from-spoofing); a failure is typed data, not a thrown IPC error.
+  handleIpc(ipcMain, IpcChannel.MailSaveDraft, (req): Promise<SaveDraftResult> =>
+    saveDraft(req.accountId, req.message)
+  )
+
+  // #159: delete a stored draft (server expunge + local remove). Fire-and-forget from the composer
+  // after a send or a re-save — best-effort, so it resolves void even on a server failure.
+  handleIpc(ipcMain, IpcChannel.MailDeleteDraft, (req): Promise<void> => deleteDraft(req.messageId))
 }
