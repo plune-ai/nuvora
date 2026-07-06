@@ -7,33 +7,25 @@ import {
   type SendMessageResult
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
-import type { Dao } from '@main/db/dao'
-import type { SecretStore } from '@main/accounts/secrets'
-import { SendError, type SendResult } from './send'
 
 /**
  * Compose/send write handlers (#157, Compose/send #30): the outbound counterpart to the read
  * handlers in `ipc.ts` / `message.ts`.
  *
- * `mail:send` resolves the sender account (so `from` is the account's own identity, never the
- * payload's) and delegates to the SMTP transport (#156); a send failure comes back as a typed
- * *data* result (`{ ok:false, kind }`), not a thrown IPC error, so the compose UI can steer the
- * user (re-auth vs retry) off `kind`. `mail:pickAttachments` opens a native file picker. Both IO
- * seams — the transport and the picker — are injected, so the handler logic unit-tests against a
- * real node:sqlite DAO with fakes, no SMTP socket or Electron dialog.
+ * `mail:send` hands the message to the offline outbox (#31), which persists it, resolves the sender
+ * account server-side (so `from` is the account's own identity, never the payload's) and attempts
+ * delivery — returning a typed *data* result (delivered / queued / hard failure), never a thrown
+ * IPC error, so the compose UI can steer the user off it. `mail:pickAttachments` opens a native
+ * file picker. Both IO seams are injected, so the handler logic unit-tests with fakes — no SMTP
+ * socket, no Electron dialog.
  */
 
-/** Send one composed message for an account. Injected so the handler tests without a real SMTP socket. */
-export type SendFn = (
-  account: NonNullable<ReturnType<Dao['accounts']['get']>>,
-  store: SecretStore,
-  message: ComposedMessage
-) => Promise<SendResult>
+/** Persist + attempt a composed send (the outbox's `enqueueAndSend`). Injected so the handler tests without SMTP. */
+export type SendFn = (accountId: number, message: ComposedMessage) => Promise<SendMessageResult>
 
 export interface SendHandlerDeps {
-  dao: Dao
-  store: SecretStore
-  sendMessage: SendFn
+  /** Persist the message to the outbox and attempt delivery (#31). */
+  send: SendFn
   /** Open a native file picker and return the chosen attachments (dialog + stat, injected). */
   pickAttachments: () => Promise<PickedAttachment[]>
   /** Save a composed message as an IMAP draft (#159); the sync manager's `saveDraft`. */
@@ -43,27 +35,13 @@ export interface SendHandlerDeps {
 }
 
 export function registerSendHandlers(ipcMain: IpcMain, deps: SendHandlerDeps): void {
-  const { dao, store, sendMessage, pickAttachments, saveDraft, deleteDraft } = deps
+  const { send, pickAttachments, saveDraft, deleteDraft } = deps
 
-  handleIpc(ipcMain, IpcChannel.MailSend, async (req): Promise<SendMessageResult> => {
-    const account = dao.accounts.get(req.accountId)
-    if (!account) {
-      return { ok: false, kind: 'permanent', message: `Unknown account ${req.accountId}` }
-    }
-    try {
-      const result = await sendMessage(account, store, req.message)
-      return {
-        ok: true,
-        messageId: result.messageId,
-        accepted: result.accepted,
-        rejected: result.rejected
-      }
-    } catch (error) {
-      if (error instanceof SendError) return { ok: false, kind: error.kind, message: error.message }
-      // An unexpected (non-transport) failure — surface it, don't retry blindly.
-      return { ok: false, kind: 'permanent', message: (error as Error)?.message ?? String(error) }
-    }
-  })
+  // #31: enqueue to the outbox and attempt delivery. Account resolution, transport and error
+  // classification all live in the outbox; the handler is a thin pass-through of its typed result.
+  handleIpc(ipcMain, IpcChannel.MailSend, (req): Promise<SendMessageResult> =>
+    send(req.accountId, req.message)
+  )
 
   handleIpc(ipcMain, IpcChannel.MailPickAttachments, () => pickAttachments())
 

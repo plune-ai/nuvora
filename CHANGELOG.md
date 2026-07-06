@@ -38,6 +38,26 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Offline outbox for outbound mail** (#31): sending is now resilient to a dropped connection.
+  Every send is persisted to `outbox_queue` first, then delivered at once — so a send is never lost.
+  Online, it delivers immediately and the composer confirms "sent" as before; offline (or on a
+  transient network failure) the message stays queued and the composer confirms **"queued — will
+  send when you're back online"**, keeping the draft as a safety net. Queued mail replays
+  automatically with an exponential backoff (5 s → ×2 → 5 min cap, capped at 5 attempts), and a
+  restored connection — OS wake or the renderer's `online` transition — drains the queue at once
+  with the backoff reset (mirroring the #86 push re-arm). A crash mid-send is recovered on the next
+  launch (rows stuck in `sending` reset to `pending` and replay; delivery is at-least-once — a rare
+  duplicate is preferred to a lost message). A new always-available **outbox pill** (top-right,
+  under the sync-state pill) surfaces the queue as `sending` / `queued` / `error`, so mail queued
+  offline leaves a visible trace after the composer closes. `mail:send` now routes through the
+  outbox (`main/mail/outbox.ts`, an SMTP path independent of the IMAP connection pool); the engine
+  — persist, deliver, classify, retry/backoff, give-up — is unit-tested with an injected transport
+  and clock. Scope: this slice queues **sending** only; queueing flag/move/delete operations and the
+  server-is-truth read-state conflict resolution ride with the mailbox-actions work (#32), for which
+  the `outbox_queue.type` column and the generic drain are already in place. Follow-ups: no
+  view/retry/discard UI for a failed queued message yet (it stays a visible `error` row), and the
+  origin draft of a queued send is kept until a delivery-confirmation signal exists.
+
 - **Drafts** (#159, final slice of Compose/send #30): the composer gains a **Save draft** button and
   the sidebar a global **Drafts** feed. Saving compiles the message to MIME without sending
   (`nodemailer` `MailComposer`, `keepBcc` so a draft keeps its Bcc) and IMAP-`APPEND`s it (with the
