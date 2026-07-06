@@ -38,6 +38,28 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Read / star, synced through the outbox** (#32, first slice): messages can now be marked
+  read/unread and starred/unstarred, and opening a message to read it marks it read automatically.
+  Each action applies in three moves — an **optimistic local write** so the list updates instantly, a
+  `mail:flags` **push** so every open view patches that one row without a refetch, and a **queued IMAP
+  `STORE`** through the offline outbox (#31) so the change survives being offline and replays with the
+  shared backoff. Mark-read-on-open is a deliberate main-side action in the body-fetch handler (the
+  #29 fetch stays read-only `EXAMINE`, so reading a body never implicitly sets `\Seen`); it no-ops for
+  an already-read message or a UID-less local draft. Flag sync is **best-effort**: the #83 CONDSTORE
+  sweep is the server-of-truth, so a `STORE` that never lands (offline past the retry cap) is dropped —
+  never surfaced as failed mail — and the next sweep reconciles local state to the server's, which is
+  the read-state conflict resolution the #31 outbox slice deferred here. The outbox pill stays about
+  outbound _mail_ only: flag rows share the queue for persistence + retry but never light it up. The
+  inbox list gains per-row **star** and **read-toggle** controls (keyboard-accessible, hidden in the
+  Drafts feed). The flag semantics (desired-state → local write + IMAP deltas) and the outbox's new
+  flag branch are unit-tested with a fake DAO and injected `applyFlags`; the `STORE` executor (a
+  read-write mailbox open on a pooled connection) is covered against a fake IMAP client. Scope: this
+  slice is **read/star + sync** only; delete/archive → Trash (#32.2), move incl. cross-account (#32.3),
+  and the context menu + multi-select (#32.4) are the remaining slices of #32. Follow-ups: sweep-driven
+  flag changes still surface via a list reload (not the `mail:flags` push), the reading pane has no
+  star/read affordance of its own yet, and mark-read-on-open opens a second short-lived connection for
+  the `STORE` after the body fetch.
+
 - **Offline outbox for outbound mail** (#31): sending is now resilient to a dropped connection.
   Every send is persisted to `outbox_queue` first, then delivered at once — so a send is never lost.
   Online, it delivers immediately and the composer confirms "sent" as before; offline (or on a

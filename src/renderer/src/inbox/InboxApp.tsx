@@ -7,7 +7,9 @@ import ThreadView from './ThreadView'
 import Composer from './Composer'
 import type { ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
+import { applyFlagsEvent } from './flags'
 import { accountLabel, errorText, totalUnread } from './util'
+import type { MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
 
 /**
@@ -116,6 +118,12 @@ function InboxApp(): React.JSX.Element {
     setOpenMessageId(null)
   }, [])
 
+  // Toggle read/star from a list row (#32). Fire-and-forget: main applies the change and pushes
+  // `mail:flags`, which patches the row below — so there's no optimistic local write to reconcile.
+  const toggleFlag = useCallback((id: number, changes: MessageFlagChanges): void => {
+    window.mailAPI.setFlags(id, changes).catch((e) => console.error('[inbox] setFlags failed:', e))
+  }, [])
+
   // Reply / Reply All / Forward (#158): the main process resolves the original's addressing (it
   // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
   // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
@@ -156,6 +164,10 @@ function InboxApp(): React.JSX.Element {
   // live sweep ever churns the feed.
   useIpcEvent(IpcChannel.SyncProgress, reload, { throttleMs: 500 })
 
+  // Read/star changes (#32) patch just the affected row in place — instant, no refetch. Covers both
+  // a user toggle here and mark-read-on-open from the reading pane (both route through `mail:flags`).
+  useIpcEvent(IpcChannel.MailFlags, (evt) => setMessages((ms) => applyFlagsEvent(ms, evt)))
+
   const inDrafts = selected === 'drafts'
   const selectedAccount =
     typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
@@ -195,6 +207,8 @@ function InboxApp(): React.JSX.Element {
             // In the Drafts scope a click reopens the composer (#159); elsewhere it opens the
             // reading pane (#29). A draft has no thread to read — you edit it, not view it.
             onOpen={inDrafts ? openDraft : setOpenMessageId}
+            // Drafts have no read/star affordance — you edit them, not triage them (#32).
+            onToggleFlag={inDrafts ? undefined : toggleFlag}
             selectedId={openMessageId}
           />
         </div>

@@ -4,6 +4,7 @@ import {
   type AttachmentMeta,
   type DownloadResult,
   type MessageBody,
+  type MessageFlagChanges,
   type ReplyContext
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
@@ -30,6 +31,8 @@ export interface MessageHandlerDeps {
   fetchBody: (messageId: number) => Promise<void>
   /** Resolve a message's reply/forward addressing context (sync manager's `fetchReplyContext`, #158). */
   fetchReplyContext: (messageId: number) => Promise<ReplyContext | null>
+  /** Apply a read/star flag change — optimistic local write + queued IMAP STORE (`createMailFlags`, #32). */
+  setFlags: (messageId: number, changes: MessageFlagChanges) => void
   saveAttachment: SaveAttachment
 }
 
@@ -38,7 +41,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 }
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
-  const { dao, fetchBody, fetchReplyContext, saveAttachment } = deps
+  const { dao, fetchBody, fetchReplyContext, setFlags, saveAttachment } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -60,6 +63,10 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
     if (!msg) {
       return { id: req.messageId, bodyHtml: null, bodyText: null, fetched: false, attachments: [] }
     }
+    // Mark-read-on-open (#32): opening a message to read it is the explicit read action the #29
+    // body fetch deliberately doesn't do (it opens read-only so BODY[] never implicitly sets \Seen).
+    // `setFlags` no-ops for an already-read message or a UID-less draft, so this is safe to fire.
+    if (msg.seen !== 1) setFlags(msg.id, { seen: true })
     return {
       id: msg.id,
       bodyHtml: msg.body_html,
@@ -67,6 +74,12 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
       fetched: msg.body_fetched === 1,
       attachments: dao.attachments.listByMessage(msg.id).map(toAttachmentMeta)
     }
+  })
+
+  // #32: set a message's read/star flags. Optimistic + fire-and-forget — the service applies the
+  // local write, pushes `mail:flags`, and queues the IMAP STORE; there's nothing to await back.
+  handleIpc(ipcMain, IpcChannel.MailSetFlags, (req): void => {
+    setFlags(req.messageId, req.changes)
   })
 
   handleIpc(ipcMain, IpcChannel.MailDownloadAttachment, async (req): Promise<DownloadResult> => {

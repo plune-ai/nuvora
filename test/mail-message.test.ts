@@ -36,6 +36,7 @@ let dao: Dao
 let ipcMain: ReturnType<typeof createFakeIpcMain>
 let fetchBody: ReturnType<typeof vi.fn>
 let fetchReplyContext: ReturnType<typeof vi.fn>
+let setFlags: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
@@ -52,12 +53,14 @@ beforeEach(() => {
   // below can still check what fetchBody / saveAttachment were called with.
   fetchBody = vi.fn(async () => {})
   fetchReplyContext = vi.fn(async (): Promise<ReplyContext | null> => null)
+  setFlags = vi.fn()
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
     dao,
     fetchBody: fetchBody as unknown as (id: number) => Promise<void>,
     fetchReplyContext: fetchReplyContext as unknown as (id: number) => Promise<ReplyContext | null>,
+    setFlags,
     saveAttachment: saveAttachment as unknown as SaveAttachment
   })
 })
@@ -71,6 +74,8 @@ const download = (attachmentId: number): Promise<DownloadResult> =>
     {},
     { attachmentId }
   ) as Promise<DownloadResult>
+const setFlagsIpc = (messageId: number, changes: unknown): unknown =>
+  ipcMain.handlers[IpcChannel.MailSetFlags]({}, { messageId, changes })
 
 describe('mail:messageBody', () => {
   it('triggers the on-open fetch, then returns the cached body + attachments in wire shape', async () => {
@@ -132,6 +137,25 @@ describe('mail:messageBody', () => {
       fetched: false,
       attachments: []
     })
+  })
+
+  it('marks an unread message read on open (#32), delegating to setFlags', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5, seen: 0 })
+    await getBody(id)
+    expect(setFlags).toHaveBeenCalledWith(id, { seen: true })
+  })
+
+  it('does not re-mark an already-read message', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5, seen: 1 })
+    await getBody(id)
+    expect(setFlags).not.toHaveBeenCalled()
+  })
+})
+
+describe('mail:setFlags', () => {
+  it('delegates the change to the injected flag service verbatim (#32)', () => {
+    setFlagsIpc(42, { seen: true, flagged: false })
+    expect(setFlags).toHaveBeenCalledWith(42, { seen: true, flagged: false })
   })
 })
 

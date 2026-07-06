@@ -44,6 +44,8 @@ export const IpcChannel = {
   MailDeleteDraft: 'mail:deleteDraft',
   /** Request/response: the drafts feed — Drafts-folder messages across accounts (#159). */
   MailListDrafts: 'mail:listDrafts',
+  /** Request/response: set a message's read/star flags — optimistic local write + queued IMAP STORE (#32). */
+  MailSetFlags: 'mail:setFlags',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -86,17 +88,28 @@ export interface MailNewEvent {
 }
 
 /**
- * Payload for {@link IpcChannel.MailFlags}: a message's flags changed (read, starred…).
+ * Payload for {@link IpcChannel.MailFlags}: a message's read/star flags changed (#32). Emitted
+ * after a user action (mark read/unread, star) or a mark-read-on-open, carrying the message's new
+ * flag state so open views patch that one row in place instead of refetching the whole feed.
  *
- * ponytail: provisional shape — enough to wire the push pipe. The real flag model is
- * owned by the sync/action issues (#83 CONDSTORE, #32 read/delete/move); widen there.
+ * `messageId` is the local row id (globally unique), so no `accountId` is needed to locate the row.
+ * Sweep-driven flag changes (#83) surface via the `sync:progress`-triggered reload, not this push.
  */
 export interface MailFlagsEvent {
-  accountId: string
-  /** Server UID (or local id) of the affected message. */
-  messageId: string
-  /** Flag deltas as a plain map, e.g. `{ seen: true, flagged: false }`. */
-  flags: Record<string, boolean>
+  messageId: number
+  seen: boolean
+  flagged: boolean
+}
+
+/**
+ * The read/star flags a user can toggle on a message (#32), the request body for
+ * {@link IpcChannel.MailSetFlags}. Each field is the *desired* state (not a toggle), so the change
+ * is idempotent and order-independent; an omitted field is left unchanged. `answered`/`deleted` are
+ * sync/delete concerns (#83/#32 later slices), not user-set here.
+ */
+export interface MessageFlagChanges {
+  seen?: boolean
+  flagged?: boolean
 }
 
 /**
@@ -146,6 +159,10 @@ export interface SyncCancelResult {
  * actively going out, else `queued` while unsent mail waits for connectivity, else `error` when a
  * queued message gave up (or hit a hard reject), else hidden. A message queued offline leaves a
  * visible trace here after the composer closes, so it isn't silently forgotten.
+ *
+ * Counts outbound *mail* only. Read/star flag STOREs (#32) share the outbox queue but are best-effort
+ * background (the #83 sweep reconciles them), so they never appear here — a star toggled offline is
+ * not "unsent mail".
  */
 export interface OutboxCounts {
   /** Unsent messages waiting to retry (offline / transient failure) — the "queued" state. */
@@ -457,6 +474,7 @@ export interface IpcRequestMap {
   }
   'mail:deleteDraft': { request: { messageId: number }; response: void }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
+  'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

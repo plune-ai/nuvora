@@ -40,6 +40,7 @@ import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { buildMimeMessage } from '@main/mail/send'
+import type { FlagChange } from '@main/mail/outbox'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
@@ -75,6 +76,15 @@ interface DeleteClient {
   /** Read-write SELECT (not EXAMINE) — an expunge needs write access. */
   mailboxOpen(path: string): Promise<unknown>
   messageDelete(range: string, options: { uid: true }): Promise<unknown>
+  mailboxClose(): Promise<void>
+}
+
+/** The IMAP STORE surface for a read/star flag change (#32); `ImapFlow` satisfies it structurally. */
+interface FlagStoreClient {
+  /** Read-write SELECT (not EXAMINE) — a STORE needs write access. */
+  mailboxOpen(path: string): Promise<unknown>
+  messageFlagsAdd(range: string, flags: string[], options: { uid: true }): Promise<unknown>
+  messageFlagsRemove(range: string, flags: string[], options: { uid: true }): Promise<unknown>
   mailboxClose(): Promise<void>
 }
 
@@ -163,6 +173,13 @@ export interface SyncManager {
    * and forgets it).
    */
   deleteDraft(messageId: number): Promise<void>
+  /**
+   * Apply a queued read/star flag change to the server (#32): open the folder read-write and STORE
+   * the flag deltas on the message UID. The outbox's `'flag'` executor — unlike the fire-and-forget
+   * draft ops, this **throws** on failure so the outbox retries (offline / transient), and the #83
+   * sweep reconciles anything that never lands. Idempotent (STORE of an already-set flag is a no-op).
+   */
+  applyFlags(accountId: number, change: FlagChange): Promise<void>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -526,6 +543,39 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #32: the outbox's IMAP-STORE executor for a queued read/star change. Open the folder read-write
+  // and add/remove the flag deltas on the UID. Unlike the draft ops this *throws* on any failure so
+  // the outbox retries; a give-up there is harmless — the #83 sweep is server-of-truth for flags.
+  const applyFlags = async (accountId: number, change: FlagChange): Promise<void> => {
+    const account = deps.dao.accounts.get(accountId)
+    if (!account) throw new Error(`Unknown account ${accountId}`)
+
+    const release = await connLimiter.acquire(accountId, NEVER_ABORT)
+    if (!release) throw new Error('Could not open a connection.') // surfaces as a transient retry
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      const rw = client as unknown as FlagStoreClient
+      await rw.mailboxOpen(change.folder) // read-write (not EXAMINE) — a STORE needs write access
+      const uid = String(change.uid)
+      try {
+        if (change.add.length > 0) await rw.messageFlagsAdd(uid, change.add, { uid: true })
+        if (change.remove.length > 0) await rw.messageFlagsRemove(uid, change.remove, { uid: true })
+      } finally {
+        await rw.mailboxClose()
+      }
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -546,6 +596,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     fetchBody,
     fetchReplyContext,
     saveDraft,
-    deleteDraft
+    deleteDraft,
+    applyFlags
   }
 }
