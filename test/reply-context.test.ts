@@ -61,12 +61,14 @@ describe('parseToSnapshot', () => {
 })
 
 describe('mergeReplyContext', () => {
-  it('takes addressing from the envelope and threading/body from the row', () => {
+  it('takes addressing (incl. a draft Bcc) from the envelope and threading/body from the row', () => {
     const envelope: MessageEnvelope = {
       from: [{ name: 'Alice', address: 'alice@x.com' }],
       replyTo: [{ address: 'list@x.com' }],
       to: [{ name: 'Me', address: 'me@x.com' }],
-      cc: [{ name: 'Carol', address: 'carol@x.com' }]
+      cc: [{ name: 'Carol', address: 'carol@x.com' }],
+      // Only a stored draft's envelope carries Bcc — it must survive to restore the draft (#159).
+      bcc: [{ address: 'secret@x.com' }]
     }
     expect(mergeReplyContext(msg(), account, envelope)).toEqual({
       accountId: 3,
@@ -75,6 +77,7 @@ describe('mergeReplyContext', () => {
       replyTo: [{ name: null, address: 'list@x.com' }],
       to: [{ name: 'Me', address: 'me@x.com' }],
       cc: [{ name: 'Carol', address: 'carol@x.com' }],
+      bcc: [{ name: null, address: 'secret@x.com' }],
       subject: 'Hi',
       date: 123,
       messageId: '<m1@x>',
@@ -89,6 +92,7 @@ describe('mergeReplyContext', () => {
     expect(r.to).toEqual([{ name: 'Me', address: 'me@x.com' }])
     expect(r.cc).toEqual([])
     expect(r.replyTo).toEqual([])
+    expect(r.bcc).toEqual([])
     // threading + body still come from the row, so a reply threads correctly even offline
     expect(r.messageId).toBe('<m1@x>')
     expect(r.references).toBe('<m0@x>')

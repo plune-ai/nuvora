@@ -13,6 +13,7 @@ import type { SyncProgressEvent } from '@shared/ipc'
 import type { MailboxView } from '../src/main/sync/folders'
 import {
   defaultListFolders,
+  folderRole,
   syncAccount,
   SyncCancelledError,
   type MailboxListEntry,
@@ -271,13 +272,55 @@ describe('syncAccount', () => {
   })
 })
 
+describe('folderRole', () => {
+  it('maps a SPECIAL-USE flag to a role, and null for an ordinary or flag-less mailbox', () => {
+    expect(folderRole(new Set(['\\Drafts']))).toBe('drafts')
+    expect(folderRole(new Set(['\\Sent']))).toBe('sent')
+    expect(folderRole(new Set(['\\HasNoChildren', '\\Trash']))).toBe('trash')
+    expect(folderRole(new Set(['\\HasChildren']))).toBeNull()
+    expect(folderRole(undefined)).toBeNull()
+  })
+})
+
 describe('defaultListFolders', () => {
-  it('lists selectable mailboxes and drops \\Noselect containers', async () => {
+  it('lists selectable mailboxes with their role and drops \\Noselect containers', async () => {
     const client = fakeClient([
       { path: 'INBOX', fixture: fx([]) },
       { path: '[Gmail]', flags: new Set(['\\Noselect']), fixture: fx([]) },
-      { path: '[Gmail]/All Mail', fixture: fx([]) }
+      { path: '[Gmail]/Drafts', flags: new Set(['\\Drafts']), fixture: fx([]) }
     ])
-    expect(await defaultListFolders(client)).toEqual(['INBOX', '[Gmail]/All Mail'])
+    expect(await defaultListFolders(client)).toEqual([
+      { name: 'INBOX', role: null },
+      { name: '[Gmail]/Drafts', role: 'drafts' }
+    ])
+  })
+})
+
+describe('syncAccount — folder roles (#159)', () => {
+  it('persists a mailbox SPECIAL-USE role onto its folder row', async () => {
+    const account = makeAccount()
+    const client = fakeClient([
+      { path: 'INBOX', fixture: fx([1]) },
+      { path: 'Drafts', flags: new Set(['\\Drafts']), fixture: fx([2]) }
+    ])
+    await syncAccount(client, dao, account)
+    expect(dao.folders.getByRole(account.id, 'drafts')?.name).toBe('Drafts')
+    expect(dao.folders.getByName(account.id, 'INBOX')?.role).toBeNull()
+  })
+
+  it('backfills the role on a re-sweep of a folder synced before role tracking', async () => {
+    const account = makeAccount()
+    // Simulate a folder swept by an older version: a row with no role, already initial_synced.
+    const folderId = dao.folders.create({
+      account_id: account.id,
+      name: 'Drafts',
+      uid_validity: 100
+    })
+    dao.folders.update(folderId, { initial_synced: 1 })
+    expect(dao.folders.get(folderId)?.role).toBeNull()
+
+    const client = fakeClient([{ path: 'Drafts', flags: new Set(['\\Drafts']), fixture: fx([]) }])
+    await syncAccount(client, dao, account)
+    expect(dao.folders.get(folderId)?.role).toBe('drafts')
   })
 })

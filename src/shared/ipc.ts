@@ -38,6 +38,12 @@ export const IpcChannel = {
   MailPickAttachments: 'mail:pickAttachments',
   /** Request/response: the addressing + threading context to reply to / forward a message (#158). */
   MailReplyContext: 'mail:replyContext',
+  /** Request/response: save a composed message as an IMAP draft — APPEND to the Drafts folder (#159). */
+  MailSaveDraft: 'mail:saveDraft',
+  /** Request/response: delete a stored draft — server expunge + local remove (#159). */
+  MailDeleteDraft: 'mail:deleteDraft',
+  /** Request/response: the drafts feed — Drafts-folder messages across accounts (#159). */
+  MailListDrafts: 'mail:listDrafts',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -348,6 +354,14 @@ export type SendMessageResult =
 /** How a send failed — mirrors `main/mail/send.ts` (re-declared here to keep this module Node-free). */
 export type SendErrorKind = 'auth' | 'transient' | 'permanent'
 
+/**
+ * Result of {@link IpcChannel.MailSaveDraft} (#159). A save can fail for expected reasons — no
+ * Drafts folder has synced for the account yet, offline, or an auth lapse — so like
+ * {@link SendMessageResult} the failure is data (`ok: false` + a human message), not a thrown IPC
+ * error, letting the composer show why the draft couldn't be stored.
+ */
+export type SaveDraftResult = { ok: true } | { ok: false; message: string }
+
 /** A parsed mail address (name may be absent). Used by the reply context (#158). */
 export interface EmailAddress {
   name: string | null
@@ -373,6 +387,9 @@ export interface ReplyContext {
   replyTo: EmailAddress[]
   to: EmailAddress[]
   cc: EmailAddress[]
+  /** Original's Bcc — empty for a received message (the server strips it); populated for a stored
+   *  draft the user is resuming, so restoring a draft doesn't silently drop its Bcc (#159). */
+  bcc: EmailAddress[]
   subject: string | null
   /** Epoch ms of the original (for the "On <date>, <sender> wrote:" attribution). */
   date: number | null
@@ -410,6 +427,12 @@ export interface IpcRequestMap {
   }
   'mail:pickAttachments': { request: void; response: PickedAttachment[] }
   'mail:replyContext': { request: { messageId: number }; response: ReplyContext | null }
+  'mail:saveDraft': {
+    request: { accountId: number; message: ComposedMessage }
+    response: SaveDraftResult
+  }
+  'mail:deleteDraft': { request: { messageId: number }; response: void }
+  'mail:listDrafts': { request: void; response: InboxMessage[] }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

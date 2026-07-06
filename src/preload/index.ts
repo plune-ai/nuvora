@@ -100,6 +100,16 @@ const mailAPI = {
   /** Open a native file picker for attachments; resolves with the chosen files (or empty) (#157). */
   pickAttachments: () => invokeIpc(IpcChannel.MailPickAttachments, undefined),
 
+  /** Save a composed message as an IMAP draft for the given account (#159). */
+  saveDraft: (accountId: number, message: IpcRequestMap['mail:saveDraft']['request']['message']) =>
+    invokeIpc(IpcChannel.MailSaveDraft, { accountId, message }),
+
+  /** Delete a stored draft — server expunge + local remove (#159). */
+  deleteDraft: (messageId: number) => invokeIpc(IpcChannel.MailDeleteDraft, { messageId }),
+
+  /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
+  listDrafts: () => invokeIpc(IpcChannel.MailListDrafts, undefined),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

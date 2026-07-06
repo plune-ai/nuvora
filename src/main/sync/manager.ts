@@ -30,13 +30,16 @@
 import type { BrowserWindow } from 'electron'
 import {
   IpcChannel,
+  type ComposedMessage,
   type ConnectionStateEvent,
   type ReplyContext,
+  type SaveDraftResult,
   type SyncProgressEvent
 } from '@shared/ipc'
 import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
+import { buildMimeMessage } from '@main/mail/send'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
@@ -61,6 +64,19 @@ const MAX_CONNECTIONS_PER_ACCOUNT = 3
 
 /** A never-aborting signal for connection waits with no cancellation seam (#29 on-open body fetch). */
 const NEVER_ABORT = new AbortController().signal
+
+/** The IMAP APPEND surface for saving a draft (#159); `ImapFlow` satisfies it structurally. */
+interface AppendClient {
+  append(path: string, content: Buffer, flags: string[], idate: Date): Promise<unknown>
+}
+
+/** The IMAP delete surface for removing a draft (#159); `ImapFlow` satisfies it structurally. */
+interface DeleteClient {
+  /** Read-write SELECT (not EXAMINE) — an expunge needs write access. */
+  mailboxOpen(path: string): Promise<unknown>
+  messageDelete(range: string, options: { uid: true }): Promise<unknown>
+  mailboxClose(): Promise<void>
+}
 
 /** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
 function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -133,6 +149,20 @@ export interface SyncManager {
    * blocked by being offline. Null only when the message/account/folder no longer exists.
    */
   fetchReplyContext(messageId: number): Promise<ReplyContext | null>
+  /**
+   * Save a composed message as an IMAP draft (#159): build its MIME (no send) and APPEND it with
+   * the `\Draft` flag to the account's Drafts folder, then kick a sweep so it surfaces in the
+   * drafts feed. Expected failures (no Drafts folder synced, offline, auth) come back as a
+   * {@link SaveDraftResult} `ok:false` — a save is never a thrown IPC error.
+   */
+  saveDraft(accountId: number, message: ComposedMessage): Promise<SaveDraftResult>
+  /**
+   * Delete a stored draft (#159): expunge it from the server's Drafts folder and drop the local
+   * row. Best-effort and idempotent — a gone/never-synced draft just clears locally; a server
+   * failure leaves the row for a later sync to reconcile. Never throws (the send/save flow fires
+   * and forgets it).
+   */
+  deleteDraft(messageId: number): Promise<void>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -411,6 +441,91 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #159: save a composed message as a draft — build its MIME (no send) and IMAP-APPEND it with the
+  // \Draft flag to the account's Drafts folder, then kick a sweep so it lands in the drafts feed.
+  // Expected failures are data (SaveDraftResult), never a throw — the composer shows why.
+  const saveDraft = async (
+    accountId: number,
+    message: ComposedMessage
+  ): Promise<SaveDraftResult> => {
+    const account = deps.dao.accounts.get(accountId)
+    if (!account) return { ok: false, message: `Unknown account ${accountId}` }
+    const folder = deps.dao.folders.getByRole(accountId, 'drafts')
+    if (!folder) return { ok: false, message: 'No Drafts folder has synced for this account yet.' }
+
+    let mime: Buffer
+    try {
+      mime = await buildMimeMessage(account, message)
+    } catch (error) {
+      return { ok: false, message: (error as Error)?.message ?? String(error) }
+    }
+
+    const release = await connLimiter.acquire(accountId, NEVER_ABORT)
+    if (!release) return { ok: false, message: 'Could not open a connection.' }
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      // APPEND is a standalone command — no mailboxOpen needed; the \Draft flag marks it a draft.
+      await (client as unknown as AppendClient).append(folder.name, mime, ['\\Draft'], new Date())
+      start(accountId) // sweep so the appended draft syncs into the drafts feed
+      return { ok: true }
+    } catch (error) {
+      console.error(`[sync] draft save failed for account ${accountId}:`, error)
+      return { ok: false, message: (error as Error)?.message ?? String(error) }
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
+    }
+  }
+
+  // #159: delete a stored draft — expunge it from the server's Drafts folder and drop the local row.
+  // Best-effort and idempotent: a gone/never-synced draft clears locally with no connection; a server
+  // failure leaves the row for a later sync to reconcile. Never throws (send/save fire-and-forget it).
+  const deleteDraft = async (messageId: number): Promise<void> => {
+    const message = deps.dao.messages.get(messageId)
+    if (!message) return
+    const account = deps.dao.accounts.get(message.account_id)
+    const folder = deps.dao.folders.get(message.folder_id)
+    // Orphaned locally (account/folder gone) or never synced (no server UID) → just drop the row.
+    if (!account || !folder || message.uid == null) {
+      deps.dao.messages.remove(messageId)
+      return
+    }
+
+    const release = await connLimiter.acquire(account.id, NEVER_ABORT)
+    if (!release) return
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      const rw = client as unknown as DeleteClient
+      await rw.mailboxOpen(folder.name) // read-write (not EXAMINE) — an expunge needs write access
+      try {
+        await rw.messageDelete(String(message.uid), { uid: true })
+      } finally {
+        await rw.mailboxClose()
+      }
+      deps.dao.messages.remove(messageId) // drop the local row only after the server expunge succeeds
+    } catch (error) {
+      // Offline / auth lapse: keep the row so a later sync reconciles (offline queue is #31).
+      console.error(`[sync] draft delete failed for message ${messageId}:`, error)
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -429,6 +544,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     unwatch: stopWatch,
     rearmWatchers,
     fetchBody,
-    fetchReplyContext
+    fetchReplyContext,
+    saveDraft,
+    deleteDraft
   }
 }

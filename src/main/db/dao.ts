@@ -75,6 +75,8 @@ export interface AccountRepo extends Repo<Account, NewAccount> {
 export interface FolderRepo extends Repo<Folder, NewFolder> {
   listByAccount(accountId: number): Folder[]
   getByName(accountId: number, name: string): Folder | undefined
+  /** The account's folder for a SPECIAL-USE role ('drafts' | 'sent' | …), or undefined (#159). */
+  getByRole(accountId: number, role: string): Folder | undefined
 }
 export interface ThreadRepo extends Repo<Thread, NewThread> {
   listByAccount(accountId: number): Thread[]
@@ -94,6 +96,12 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    * Excludes locally-deleted rows; the body is never selected.
    */
   listInbox(opts?: { accountId?: number }): InboxListRow[]
+  /**
+   * Drafts feed (#159): messages in every account's Drafts folder (`folders.role = 'drafts'`),
+   * newest first, projected to the lean {@link InboxListRow}. The read-side twin of
+   * {@link listInbox} — one global list behind the sidebar's "Drafts" entry.
+   */
+  listDrafts(): InboxListRow[]
   /** Per-account unread INBOX count for the sidebar badges (#28). Accounts with none are absent. */
   inboxUnreadByAccount(): UnreadTally[]
   /** Per-folder unread count for the sidebar folder badges (#28). Folders with none are absent. */
@@ -166,6 +174,12 @@ export function createDao(db: Database): Dao {
         all<Folder>('SELECT * FROM folders WHERE account_id = ? ORDER BY name', accountId),
       getByName: (accountId: number, name: string): Folder | undefined =>
         one<Folder>('SELECT * FROM folders WHERE account_id = ? AND name = ?', accountId, name),
+      getByRole: (accountId: number, role: string): Folder | undefined =>
+        one<Folder>(
+          'SELECT * FROM folders WHERE account_id = ? AND role = ? ORDER BY id LIMIT 1',
+          accountId,
+          role
+        ),
       update: (id: number, patch: Patch<Folder>): boolean => updateById(db, 'folders', id, patch),
       remove: (id: number): boolean => deleteById(db, 'folders', id)
     },
@@ -216,6 +230,16 @@ export function createDao(db: Database): Dao {
           ...params
         )
       },
+      listDrafts: (): InboxListRow[] =>
+        // Scoped by folders.role = 'drafts' (populated from the SPECIAL-USE \Drafts flag in
+        // sync, #159) — cross-account, one global feed for the sidebar's "Drafts" entry.
+        all<InboxListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet
+           FROM messages m JOIN folders f ON f.id = m.folder_id
+           WHERE f.role = 'drafts' AND m.deleted = 0
+           ORDER BY m.date DESC, m.id DESC`
+        ),
       inboxUnreadByAccount: (): UnreadTally[] =>
         all<UnreadTally>(
           `SELECT m.account_id AS id, COUNT(*) AS unread

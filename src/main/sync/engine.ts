@@ -47,13 +47,43 @@ export interface SyncAccountOptions {
   pageSize?: number
 }
 
+/** A selectable folder to sweep, with its resolved SPECIAL-USE role (#159). */
+export interface FolderToSync {
+  name: string
+  /** 'drafts' | 'sent' | … from the mailbox's SPECIAL-USE flag, or null for an ordinary folder. */
+  role: string | null
+}
+
+/** IMAP SPECIAL-USE (RFC 6154) attribute → our `folders.role` value. */
+const ROLE_BY_FLAG: ReadonlyArray<readonly [string, string]> = [
+  ['\\Drafts', 'drafts'],
+  ['\\Sent', 'sent'],
+  ['\\Junk', 'junk'],
+  ['\\Trash', 'trash'],
+  ['\\Archive', 'archive']
+]
+
+/**
+ * Map a mailbox's LIST flags to a well-known role (#159). The server advertises SPECIAL-USE
+ * attributes (`\Drafts`, `\Sent`, …) as flags; the drafts feed and draft APPEND (#159) need to
+ * find the Drafts folder by role, so we record it here. Null when the mailbox has no such flag.
+ */
+export function folderRole(flags?: Set<string>): string | null {
+  if (!flags) return null
+  for (const [flag, role] of ROLE_BY_FLAG) if (flags.has(flag)) return role
+  return null
+}
+
 /**
  * Selectable folders to sweep: every LISTed mailbox that isn't `\Noselect` (a pure
- * container node holds no messages). Server order is kept — INBOX first on most servers.
+ * container node holds no messages), each with its resolved SPECIAL-USE role (#159).
+ * Server order is kept — INBOX first on most servers.
  */
-export async function defaultListFolders(client: SyncClient): Promise<string[]> {
+export async function defaultListFolders(client: SyncClient): Promise<FolderToSync[]> {
   const boxes = await client.list()
-  return boxes.filter((b) => !b.flags?.has('\\Noselect')).map((b) => b.path)
+  return boxes
+    .filter((b) => !b.flags?.has('\\Noselect'))
+    .map((b) => ({ name: b.path, role: folderRole(b.flags) }))
 }
 
 /**
@@ -73,7 +103,7 @@ export async function syncAccount(
   // membership; a flag-only incremental pass leaves it untouched and must not trigger a rebuild.
   let storedAny = false
   let folderIndex = 0
-  for (const name of folders) {
+  for (const { name, role } of folders) {
     folderIndex += 1
     throwIfAborted(signal)
 
@@ -82,6 +112,9 @@ export async function syncAccount(
     // change — which voids every cached UID — demotes it back to a full initial sweep below.
     const synced = dao.folders.getByName(account.id, name)
     if (synced?.initial_synced) {
+      // #159: this branch skips syncFolder (which sets role), so backfill the role here for a
+      // folder swept before role tracking existed — the drafts feed/APPEND resolve by role.
+      if (role != null && synced.role !== role) dao.folders.update(synced.id, { role })
       const res = await incrementalSyncFolder(client, dao, account, synced, { signal })
       if (res.newMessages > 0 || res.deletions > 0) storedAny = true
       onProgress?.({
@@ -97,7 +130,7 @@ export async function syncAccount(
 
     // #77: EXAMINE + record UIDVALIDITY/UIDNEXT/HIGHESTMODSEQ (and flag a resync on a
     // UIDVALIDITY change). syncFolder opens *and closes* the mailbox, so we re-open below.
-    const { folderId, needsResync } = await syncFolder(client, dao, account, name)
+    const { folderId, needsResync } = await syncFolder(client, dao, account, name, role)
     const folder = dao.folders.get(folderId)
 
     // A UIDVALIDITY change voided the cached UIDs — restart this folder from the top.

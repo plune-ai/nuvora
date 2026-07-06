@@ -38,6 +38,25 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Drafts** (#159, final slice of Compose/send #30): the composer gains a **Save draft** button and
+  the sidebar a global **Drafts** feed. Saving compiles the message to MIME without sending
+  (`nodemailer` `MailComposer`, `keepBcc` so a draft keeps its Bcc) and IMAP-`APPEND`s it (with the
+  `\Draft` flag) to the account's Drafts folder, then kicks a sweep so it lands in the feed. A draft
+  needn't be complete — only a sending account is required — so Save bypasses the send validation.
+  The Drafts feed is a cross-account read (`mail:listDrafts`) scoped by a new `folders.role`, which
+  sync now populates from each mailbox's SPECIAL-USE flag (`\Drafts`/`\Sent`/`\Junk`/`\Trash`/
+  `\Archive`); clicking a draft reopens the composer prefilled — To/Cc/**Bcc**, subject and the
+  freshly-fetched body restored verbatim (reusing #29's on-open body fetch and #158's ENVELOPE
+  dofetch, which now also carries Bcc). A draft is deleted (server expunge + local row) once it is
+  **sent** or re-**saved**, so editing a draft replaces it instead of leaving a duplicate; the delete
+  is best-effort and idempotent (a server failure keeps the row for a later sync to reconcile, never
+  losing a draft still on the server). Two new sync-manager ops (`saveDraft`/`deleteDraft`) run under
+  the per-account connection cap; the pure draft→draft mapping (`inbox/reply.ts` `draftFromContext`)
+  and the role resolver (`sync/engine.ts` `folderRole`) are unit-tested. Follow-ups: no autosave (the
+  Save button is manual), attachments are **not** restored when resuming a draft (shared with
+  reply/forward — a resumed draft that had attachments drops them on re-save), plain-text body only,
+  and no drafts count badge in the sidebar.
+
 - **Reply / Reply All / Forward** (#158, third slice of Compose/send #30): the reading pane's open
   message gains Reply, Reply all and Forward actions that open the composer prefilled. Recipients
   follow RFC 5322 — Reply targets the original's `Reply-To` (falling back to `From`); Reply All also

@@ -12,6 +12,7 @@
  * classifies the failure for whoever drives it.
  */
 import { createTransport } from 'nodemailer'
+import MailComposer from 'nodemailer/lib/mail-composer'
 import type { Transporter, SendMailOptions } from 'nodemailer'
 import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 import type { Address } from 'nodemailer/lib/mailer'
@@ -83,6 +84,19 @@ function toMailOptions(account: Account, m: ComposedMessage): SendMailOptions {
       cid: a.cid
     }))
   }
+}
+
+/**
+ * Compile a composed message to raw MIME bytes WITHOUT sending it (#159) — the input for an IMAP
+ * APPEND to the Drafts folder. Reuses the same account-identity envelope mapping as a real send
+ * ({@link toMailOptions}); nodemailer's MailComposer does the MIME encoding with no transport or
+ * socket. `keepBcc` retains the Bcc header in the stored draft (a send strips Bcc from the DATA,
+ * but a draft the user owns should preserve it so resuming the draft doesn't silently drop Bcc).
+ */
+export function buildMimeMessage(account: Account, message: ComposedMessage): Promise<Buffer> {
+  const node = new MailComposer(toMailOptions(account, message)).compile()
+  node.keepBcc = true
+  return node.build()
 }
 
 /** Network/connection-level nodemailer error codes that are worth retrying. */

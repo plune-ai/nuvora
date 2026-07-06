@@ -37,6 +37,12 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     dao.messages.listInbox(req).map(toInboxMessage)
   )
 
+  // #159: the drafts feed behind the sidebar's "Drafts" entry — Drafts-folder messages across
+  // accounts. Same lean projection as the inbox; the composer reopens one on click.
+  handleIpc(ipcMain, IpcChannel.MailListDrafts, (): InboxMessage[] =>
+    dao.messages.listDrafts().map(toInboxMessage)
+  )
+
   // #29: a thread's messages for the reading pane. Pure DAO read (no network) — the heavy
   // bodies load per-message on expand via mail:messageBody. An unthreaded message (thread_id
   // NULL, e.g. threading hasn't grouped it) opens as a one-message thread.

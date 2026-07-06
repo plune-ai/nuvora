@@ -5,7 +5,7 @@ import type { Account } from '../src/main/db/models'
 import type { SecretStore } from '../src/main/accounts/secrets'
 import type { AccessToken } from '../src/main/accounts/auth-provider'
 import type { ComposedMessage } from '../src/shared/ipc'
-import { sendMessage, SendError } from '../src/main/mail/send'
+import { sendMessage, SendError, buildMimeMessage } from '../src/main/mail/send'
 
 // The transport layer for outbound mail (#156). Like the IMAP connection tests, the nodemailer
 // client is injected so the auth branching, envelope mapping and error classification are
@@ -207,4 +207,37 @@ describe('sendMessage — error classification', () => {
       expect(t.close).toHaveBeenCalledOnce() // finally runs even on failure
     }
   )
+})
+
+describe('buildMimeMessage — draft MIME (#159)', () => {
+  it('compiles the account-identity envelope to MIME bytes without sending', async () => {
+    const mime = (
+      await buildMimeMessage(account({ display_name: 'Me' }), {
+        to: ['to@x.com'],
+        cc: ['c@x.com'],
+        subject: 'Draft subject',
+        text: 'draft body'
+      })
+    ).toString()
+
+    expect(mime).toContain('From: Me <me@x.com>') // account identity, same mapping as a send
+    expect(mime).toContain('To: to@x.com')
+    expect(mime).toContain('Cc: c@x.com')
+    expect(mime).toContain('Subject: Draft subject')
+    expect(mime).toContain('draft body')
+  })
+
+  it('keeps the Bcc header so a resumed draft does not silently drop its Bcc', async () => {
+    const mime = (
+      await buildMimeMessage(account(), {
+        to: ['to@x.com'],
+        bcc: ['secret@x.com'],
+        subject: 's',
+        text: 'b'
+      })
+    ).toString()
+
+    // A real send strips Bcc from the DATA; a stored draft must retain it (keepBcc).
+    expect(mime).toContain('Bcc: secret@x.com')
+  })
 })

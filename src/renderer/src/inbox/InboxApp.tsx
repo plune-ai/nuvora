@@ -6,12 +6,18 @@ import MessageList from './MessageList'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
 import type { ComposeDraft } from './compose'
-import { buildReplyDraft, replyTitle, type ReplyMode } from './reply'
+import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { accountLabel, errorText, totalUnread } from './util'
 import './inbox.css'
 
-/** The composer is either a blank new message or a reply/forward prefilled from a message (#158). */
-type ComposeState = { kind: 'new' } | { kind: 'reply'; draft: ComposeDraft; title: string }
+/**
+ * The composer is either a blank new message, a reply/forward prefilled from a message (#158),
+ * or a resumed draft (#159; `originDraftId` is deleted when the resumed draft is sent or re-saved).
+ */
+type ComposeState =
+  | { kind: 'new' }
+  | { kind: 'reply'; draft: ComposeDraft; title: string }
+  | { kind: 'draft'; draft: ComposeDraft; originDraftId: number }
 
 /**
  * The unified inbox screen (#28): a two-pane shell (accounts sidebar + virtualized message
@@ -43,10 +49,12 @@ function InboxApp(): React.JSX.Element {
     accounts: AccountSummary[]
     messages: InboxMessage[]
   }> => {
-    const accountId = selected === 'all' ? undefined : selected
     const [accountList, messageList] = await Promise.all([
       window.mailAPI.listAccounts(),
-      window.mailAPI.listInbox(accountId)
+      // #159: the "Drafts" scope reads the drafts feed; INBOX scopes read the inbox (all / one account).
+      selected === 'drafts'
+        ? window.mailAPI.listDrafts()
+        : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
     ])
     return { accounts: accountList, messages: messageList }
   }, [selected])
@@ -88,6 +96,14 @@ function InboxApp(): React.JSX.Element {
     fetchInbox().then(applyResult).catch(applyError)
   }, [fetchInbox, applyResult, applyError])
 
+  // Closing the composer refreshes the current feed (#159): a save-draft appends server-side (and
+  // syncs in via sync:progress too), a delete-on-send removes the local row now — reloading here
+  // reflects both in the Drafts list without waiting for the next push.
+  const closeComposer = useCallback((): void => {
+    setComposing(null)
+    reload()
+  }, [reload])
+
   // Explicit retry from the error state gets a spinner (setState in an event handler).
   const retry = useCallback((): void => {
     setState('loading')
@@ -114,26 +130,51 @@ function InboxApp(): React.JSX.Element {
       .catch((e) => console.error('[inbox] reply context fetch failed:', e))
   }, [])
 
+  // Resume a stored draft (#159): clicking a row in the Drafts feed reopens the composer prefilled.
+  // The body is fetched on demand (main's #29 on-open fetch) and the addressing (To/Cc/Bcc) from the
+  // draft's ENVELOPE — both in parallel. `originDraftId` lets a later Send/Save replace the draft. A
+  // null context means it's gone; a fault is logged, not surfaced (the composer just doesn't open).
+  const openDraft = useCallback((messageId: number): void => {
+    Promise.all([
+      window.mailAPI.getMessageBody(messageId),
+      window.mailAPI.getReplyContext(messageId)
+    ])
+      .then(([body, ctx]) => {
+        if (!ctx) return
+        setComposing({
+          kind: 'draft',
+          draft: draftFromContext(ctx, body.bodyText),
+          originDraftId: messageId
+        })
+      })
+      .catch((e) => console.error('[inbox] draft open failed:', e))
+  }, [])
+
   // Live refresh: each committed sweep page emits sync:progress — reload so new mail and
   // unread counts surface without a manual refresh. Throttled (high-frequency channel).
   // ponytail: full reload per tick (ceiling); swap for an incremental append if a large
   // live sweep ever churns the feed.
   useIpcEvent(IpcChannel.SyncProgress, reload, { throttleMs: 500 })
 
-  const selectedAccount = selected === 'all' ? null : accounts.find((a) => a.id === selected)
-  const scopeLabel =
-    selected === 'all' ? 'All accounts' : selectedAccount ? accountLabel(selectedAccount) : ''
+  const inDrafts = selected === 'drafts'
+  const selectedAccount =
+    typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
+  const scopeLabel = selectedAccount
+    ? accountLabel(selectedAccount)
+    : inDrafts
+      ? ''
+      : 'All accounts'
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
-  // Sender pre-selected for a new message: the scoped account, else the first (for "all").
-  const composeDefault = selected === 'all' ? (accounts[0]?.id ?? null) : selected
+  // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
+  const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
 
   return (
     <div className="inbox-app">
       <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
       <main className={`inbox-main${openMessageId != null ? ' inbox-main--split' : ''}`}>
         <header className="inbox-header">
-          <span className="inbox-header__title">Inbox</span>
-          {unread > 0 ? <span className="inbox-header__count">{unread}</span> : null}
+          <span className="inbox-header__title">{inDrafts ? 'Drafts' : 'Inbox'}</span>
+          {!inDrafts && unread > 0 ? <span className="inbox-header__count">{unread}</span> : null}
           <span className="inbox-header__scope">{scopeLabel}</span>
           <button
             type="button"
@@ -151,7 +192,9 @@ function InboxApp(): React.JSX.Element {
             state={state}
             error={error}
             onRetry={retry}
-            onOpen={setOpenMessageId}
+            // In the Drafts scope a click reopens the composer (#159); elsewhere it opens the
+            // reading pane (#29). A draft has no thread to read — you edit it, not view it.
+            onOpen={inDrafts ? openDraft : setOpenMessageId}
             selectedId={openMessageId}
           />
         </div>
@@ -171,9 +214,16 @@ function InboxApp(): React.JSX.Element {
         <Composer
           accounts={accounts}
           defaultAccountId={composeDefault}
-          initialDraft={composing.kind === 'reply' ? composing.draft : undefined}
-          title={composing.kind === 'reply' ? composing.title : undefined}
-          onClose={() => setComposing(null)}
+          initialDraft={composing.kind === 'new' ? undefined : composing.draft}
+          title={
+            composing.kind === 'reply'
+              ? composing.title
+              : composing.kind === 'draft'
+                ? 'Edit draft'
+                : undefined
+          }
+          originDraftId={composing.kind === 'draft' ? composing.originDraftId : undefined}
+          onClose={closeComposer}
         />
       ) : null}
     </div>

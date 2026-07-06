@@ -47,6 +47,10 @@ function harness(
     replyEnvelope?: MessageEnvelope
     /** When true the fake `fetchOne` rejects — to test fetchReplyContext's degraded fallback (#158). */
     failReplyFetch?: boolean
+    /** When true the fake `append` rejects — to test saveDraft's error result (#159). */
+    failAppend?: boolean
+    /** When true the fake `messageDelete` rejects — to test deleteDraft keeping the row (#159). */
+    failDelete?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -62,10 +66,14 @@ function harness(
   conn: () => Array<ConnectionStateEvent['state']>
   seedMessage: (m: Partial<Message>) => void
   seedFolder: (f: Partial<Folder>) => void
+  seedDraftsFolder: (accountId: number, f: Partial<Folder>) => void
   bodyFetches: () => Array<{ id: number }>
   replyFetches: () => Array<{ uid: number }>
   mailboxOpens: () => Array<{ path: string; readOnly?: boolean }>
   mailboxCloses: () => number
+  appends: () => Array<{ path: string; flags: string[]; size: number }>
+  messageDeletes: () => Array<{ range: string; uid: boolean }>
+  removed: () => number[]
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
   const gates = new Map<number, Deferred>()
@@ -75,6 +83,10 @@ function harness(
   // touch these getters, so the existing behaviour is unchanged.
   const messageRows = new Map<number, Partial<Message>>()
   const folderRows = new Map<number, Partial<Folder>>()
+  // Drafts DAO seams for #159: getByRole('drafts') per account, and the local-row delete the
+  // draft ops record. Empty by default so the pre-existing tests are unaffected.
+  const draftsFolders = new Map<number, Partial<Folder>>()
+  const removedMessages: number[] = []
 
   // A fake sweep: records the call (with its signal), then blocks on a per-account gate
   // the test resolves via `complete`. A cancel aborts the signal → we reject, mimicking
@@ -118,6 +130,9 @@ function harness(
   let mailboxCloses = 0
   // The reply-context dofetch (#158) runs a single ENVELOPE fetchOne by UID over the same client.
   const replyFetches: Array<{ uid: number }> = []
+  // Draft ops (#159): APPEND to a mailbox, and a UID messageDelete (expunge) for a delete.
+  const appends: Array<{ path: string; flags: string[]; size: number }> = []
+  const messageDeletes: Array<{ range: string; uid: boolean }> = []
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
@@ -134,6 +149,16 @@ function harness(
       replyFetches.push({ uid })
       if (opts.failReplyFetch) throw new Error('envelope fetch failure')
       return { envelope: opts.replyEnvelope }
+    },
+    append: async (path: string, content: Buffer, flags: string[]): Promise<unknown> => {
+      if (opts.failAppend) throw new Error('append failure')
+      appends.push({ path, flags, size: content.length })
+      return {}
+    },
+    messageDelete: async (range: string, o: { uid: boolean }): Promise<unknown> => {
+      if (opts.failDelete) throw new Error('expunge failure')
+      messageDeletes.push({ range, uid: o.uid })
+      return {}
     }
   }
   const openImapFake = (async () => {
@@ -163,8 +188,18 @@ function harness(
   const manager = createSyncManager({
     dao: {
       accounts: { get: (id: number) => ({ id }) },
-      messages: { get: (id: number) => messageRows.get(id) },
-      folders: { get: (id: number) => folderRows.get(id) }
+      messages: {
+        get: (id: number) => messageRows.get(id),
+        remove: (id: number): boolean => {
+          removedMessages.push(id)
+          return messageRows.delete(id)
+        }
+      },
+      folders: {
+        get: (id: number) => folderRows.get(id),
+        getByRole: (accountId: number, role: string) =>
+          role === 'drafts' ? draftsFolders.get(accountId) : undefined
+      }
     } as unknown as Dao,
     store: {} as SecretStore,
     attachmentStore: { save: () => '/store/x' } as unknown as SyncManagerDeps['attachmentStore'],
@@ -198,10 +233,15 @@ function harness(
         .map((e) => (e.payload as ConnectionStateEvent).state),
     seedMessage: (m: Partial<Message>): void => void messageRows.set(m.id as number, m),
     seedFolder: (f: Partial<Folder>): void => void folderRows.set(f.id as number, f),
+    seedDraftsFolder: (accountId: number, f: Partial<Folder>): void =>
+      void draftsFolders.set(accountId, f),
     bodyFetches: (): Array<{ id: number }> => bodyFetches,
     replyFetches: (): Array<{ uid: number }> => replyFetches,
     mailboxOpens: (): Array<{ path: string; readOnly?: boolean }> => mailboxOpens,
-    mailboxCloses: (): number => mailboxCloses
+    mailboxCloses: (): number => mailboxCloses,
+    appends: (): Array<{ path: string; flags: string[]; size: number }> => appends,
+    messageDeletes: (): Array<{ range: string; uid: boolean }> => messageDeletes,
+    removed: (): number[] => removedMessages
   }
 }
 
@@ -659,5 +699,98 @@ describe('createSyncManager — reply context dofetch (#158)', () => {
     h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5 }) // no folder seeded
     expect(await h.manager.fetchReplyContext(1)).toBeNull()
     expect(h.opens()).toBe(0)
+  })
+})
+
+describe('createSyncManager — save draft (#159)', () => {
+  it('APPENDs the built MIME (\\Draft) to the account Drafts folder, then sweeps it in', async () => {
+    const h = harness()
+    h.seedDraftsFolder(1, { id: 20, name: '[Gmail]/Drafts', role: 'drafts' })
+
+    const res = await h.manager.saveDraft(1, { to: ['x@x.com'], subject: 'wip', text: 'later' })
+    expect(res).toEqual({ ok: true })
+
+    const [append] = h.appends()
+    expect(append.path).toBe('[Gmail]/Drafts') // the account's \Drafts mailbox
+    expect(append.flags).toEqual(['\\Draft']) // marks the appended message a draft
+    expect(append.size).toBeGreaterThan(0) // real compiled MIME bytes, not an empty buffer
+    expect(h.logouts()).toBe(1) // connection released in finally
+
+    await h.flush()
+    expect(h.ids()).toEqual([1]) // start() kicked a sweep so the draft lands in the feed
+    h.complete(1)
+    await h.flush()
+  })
+
+  it('returns an error result (no connection) when no Drafts folder has synced yet', async () => {
+    const h = harness() // no seedDraftsFolder → getByRole('drafts') is undefined
+    const res = await h.manager.saveDraft(1, { to: ['x@x.com'], subject: 's', text: 'b' })
+
+    expect(res.ok).toBe(false)
+    if (!res.ok) expect(res.message).toMatch(/Drafts folder/) // the composer surfaces the reason
+    expect(h.opens()).toBe(0) // bailed before opening a connection
+    expect(h.appends()).toHaveLength(0)
+  })
+
+  it('returns an error result but still logs out (and sweeps nothing) when the APPEND fails', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const h = harness({ failAppend: true })
+    h.seedDraftsFolder(1, { id: 20, name: 'Drafts', role: 'drafts' })
+
+    const res = await h.manager.saveDraft(1, { to: ['x@x.com'], subject: 's', text: 'b' })
+    expect(res.ok).toBe(false)
+    expect(h.logouts()).toBe(1) // finally released the connection despite the failure
+
+    await h.flush()
+    expect(h.ids()).toEqual([]) // no sweep kicked when the APPEND never landed
+    spy.mockRestore()
+  })
+})
+
+describe('createSyncManager — delete draft (#159)', () => {
+  it('expunges the draft from the server (read-write) then drops the local row', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: '[Gmail]/Drafts' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 7 })
+
+    await h.manager.deleteDraft(1)
+
+    // read-write (readOnly undefined, not true) — an expunge can't run under EXAMINE
+    expect(h.mailboxOpens()).toEqual([{ path: '[Gmail]/Drafts', readOnly: undefined }])
+    expect(h.messageDeletes()).toEqual([{ range: '7', uid: true }]) // \Deleted + expunge, by UID
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.removed()).toEqual([1]) // local row dropped — only after the server expunge succeeded
+    expect(h.logouts()).toBe(1)
+  })
+
+  it('is a no-op for an unknown message — no connection, no local delete', async () => {
+    const h = harness()
+    await h.manager.deleteDraft(404)
+    expect(h.opens()).toBe(0)
+    expect(h.removed()).toEqual([])
+  })
+
+  it('drops the local row without a connection when the draft never synced (no UID)', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: 'Drafts' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: null })
+
+    await h.manager.deleteDraft(1)
+    expect(h.opens()).toBe(0) // nothing on the server to expunge
+    expect(h.removed()).toEqual([1]) // still cleared locally
+  })
+
+  it('keeps the local row when the server expunge fails (a later sync reconciles)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const h = harness({ failDelete: true })
+    h.seedFolder({ id: 10, name: 'Drafts' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 7 })
+
+    await h.manager.deleteDraft(1) // never throws — send/save fire-and-forget it
+    expect(h.removed()).toEqual([]) // row kept — dropping it would lose a draft still on the server
+    expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
+    expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
   })
 })

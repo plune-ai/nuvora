@@ -46,7 +46,9 @@ export async function syncFolder(
   client: FolderClient,
   dao: Dao,
   account: Account,
-  folderName: string
+  folderName: string,
+  /** SPECIAL-USE role for this mailbox (#159), resolved from the LIST flags by the caller. */
+  role: string | null = null
 ): Promise<FolderSyncResult> {
   const mbox = await client.mailboxOpen(folderName, { readOnly: true })
   try {
@@ -63,6 +65,7 @@ export async function syncFolder(
       const folderId = dao.folders.create({
         account_id: account.id,
         name: folderName,
+        role,
         uid_validity: uidValidity,
         uid_next: uidNext,
         highest_modseq: highestModseq
@@ -74,6 +77,8 @@ export async function syncFolder(
     // Once set, the flag persists across syncs until the resync clears it.
     const needsResync = existing.uid_validity != null && existing.uid_validity !== uidValidity
     dao.folders.update(existing.id, {
+      // Keep a known role if this LIST omitted the SPECIAL-USE flag (never downgrade to null) (#159).
+      role: role ?? existing.role,
       uid_validity: uidValidity,
       uid_next: uidNext,
       highest_modseq: highestModseq,

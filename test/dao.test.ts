@@ -69,6 +69,17 @@ describe('folders / messages / threads finders', () => {
     expect(folders.map((f) => f.name)).toEqual(['INBOX', 'Sent']) // ORDER BY name
   })
 
+  it('finds a folder by role, scoped to the account, or undefined when none carries it (#159)', () => {
+    const acc = makeAccount('a@x.com')
+    const other = makeAccount('b@x.com')
+    const drafts = dao.folders.create({ account_id: acc, name: '[Gmail]/Drafts', role: 'drafts' })
+    dao.folders.create({ account_id: acc, name: 'INBOX', role: 'inbox' })
+    dao.folders.create({ account_id: other, name: 'Drafts', role: 'drafts' }) // another account's
+
+    expect(dao.folders.getByRole(acc, 'drafts')?.id).toBe(drafts) // this account's, not the other's
+    expect(dao.folders.getByRole(acc, 'sent')).toBeUndefined() // no folder carries this role
+  })
+
   it('lists messages by folder newest-first and by thread oldest-first', () => {
     const acc = makeAccount()
     const folder = dao.folders.create({ account_id: acc, name: 'INBOX' })
@@ -180,6 +191,35 @@ describe('unified inbox reads (#28)', () => {
     const byFolder = dao.messages.unreadByFolder()
     expect(byFolder.find((t) => t.id === aInbox)?.unread).toBe(1)
     expect(byFolder.find((t) => t.id === aSent)?.unread).toBe(1) // folder tally isn't INBOX-scoped
+  })
+})
+
+describe('drafts reads (#159)', () => {
+  it('lists drafts across accounts newest-first, scoped by role and skipping deleted', () => {
+    const a = makeAccount('a@x.com')
+    const b = makeAccount('b@x.com')
+    const aDrafts = dao.folders.create({ account_id: a, name: 'Drafts', role: 'drafts' })
+    const aInbox = dao.folders.create({ account_id: a, name: 'INBOX', role: 'inbox' })
+    const bDrafts = dao.folders.create({ account_id: b, name: '[Gmail]/Drafts', role: 'drafts' })
+
+    const aDraft = dao.messages.create({
+      account_id: a,
+      folder_id: aDrafts,
+      date: 1000,
+      subject: 'a-draft'
+    })
+    const bDraft = dao.messages.create({
+      account_id: b,
+      folder_id: bDrafts,
+      date: 3000,
+      subject: 'b-draft'
+    })
+    dao.messages.create({ account_id: a, folder_id: aInbox, date: 9000, subject: 'inbox' }) // not a draft
+    dao.messages.create({ account_id: a, folder_id: aDrafts, date: 8000, deleted: 1 }) // deleted draft
+
+    const feed = dao.messages.listDrafts()
+    expect(feed.map((m) => m.id)).toEqual([bDraft, aDraft]) // date DESC, role='drafts' only, no deleted
+    expect(feed[0]).not.toHaveProperty('body_text') // lean projection — body stays out
   })
 })
 

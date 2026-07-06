@@ -164,3 +164,21 @@ export function buildReplyDraft(ctx: ReplyContext, mode: ReplyMode): ComposeDraf
   if (references) draft.references = references
   return draft
 }
+
+/**
+ * Build a {@link ComposeDraft} to *resume editing* a stored draft (#159) — the inverse of
+ * {@link buildReplyDraft}: no subject prefixing, no quoting, no threading headers. The draft's own
+ * To / Cc / Bcc (from its dofetched ENVELOPE — Bcc survives because the APPEND kept it) plus its
+ * subject and body are restored verbatim into the composer. `bodyText` is the freshly-fetched body
+ * (main's on-open fetch); attachments are not restored yet (ponytail: re-attach on resume is a
+ * follow-up — the body and recipients are the draft's substance).
+ */
+export function draftFromContext(ctx: ReplyContext, bodyText: string | null): ComposeDraft {
+  const draft = emptyDraft(ctx.accountId)
+  draft.to = formatAddressList(ctx.to)
+  draft.cc = formatAddressList(ctx.cc)
+  draft.bcc = formatAddressList(ctx.bcc)
+  draft.subject = ctx.subject ?? ''
+  draft.body = bodyText ?? ''
+  return draft
+}
