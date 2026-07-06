@@ -16,6 +16,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { shell } from 'electron'
+import { bundledGoogleOAuthConfig } from './bundled-config'
 
 // Google's native-app OAuth endpoints and the scopes we request. Full-mailbox
 // access (`https://mail.google.com/`) is what XOAUTH2 IMAP/SMTP needs (#75);
@@ -206,25 +207,32 @@ export function decodeIdTokenEmail(idToken: string): string | null {
 }
 
 /**
- * Read the Google OAuth client from the environment.
+ * Read the Google OAuth client, preferring the live environment and falling back to the build-time
+ * bundled config (#131).
  *
- * The client id (and Google's non-confidential Desktop-app secret) are not true
- * secrets for a native app, so config is fine — no vault. Throws a coded
- * `OAUTH_NOT_CONFIGURED` when unset so the handler can tell the user to register an
- * app and set `GOOGLE_OAUTH_CLIENT_ID`.
+ * The client id (and Google's non-confidential Desktop-app secret) are not true secrets for a native
+ * app, so config is fine — no vault. **Environment wins** so the dev `.env` (loaded via
+ * `process.loadEnvFile`, #130) and any real deployment env override the baked-in default; a **packaged
+ * build** — which can't read `.env` — falls back to `bundledGoogleOAuthConfig`, the client injected at
+ * compile time. Throws a coded `OAUTH_NOT_CONFIGURED` when neither supplies a client id, so the handler
+ * can tell the user to register an app and set `GOOGLE_OAUTH_CLIENT_ID`.
  *
- * ponytail: env only. A shipped build wants a bundled/config-file default; wire
- * that when the app ships with a real registered client.
+ * `bundled` is injectable (like `env`) purely so the fallback is unit-testable without a real build.
  */
-export function loadGoogleOAuthConfig(env: NodeJS.ProcessEnv = process.env): GoogleOAuthConfig {
-  const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim()
+export function loadGoogleOAuthConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  bundled: { clientId?: string; clientSecret?: string } = bundledGoogleOAuthConfig
+): GoogleOAuthConfig {
+  const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() || bundled.clientId?.trim()
   if (!clientId) {
     throw new OAuthError(
       'OAUTH_NOT_CONFIGURED',
       'Google OAuth is not configured — register a Desktop OAuth client and set GOOGLE_OAUTH_CLIENT_ID.'
     )
   }
-  return { clientId, clientSecret: env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || undefined }
+  const clientSecret =
+    env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || bundled.clientSecret?.trim() || undefined
+  return { clientId, clientSecret }
 }
 
 function redirectResponse(heading: string): string {

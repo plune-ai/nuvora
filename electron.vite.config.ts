@@ -12,6 +12,15 @@ export default defineConfig({
     // Keep native/CJS deps (better-sqlite3, #11) out of the bundle — they are
     // resolved from node_modules at runtime, not Rollup-bundled.
     plugins: [externalizeDepsPlugin()],
+    // Bake the Google OAuth client into a packaged build (#131): a shipped app can't read `.env`
+    // (excluded from the bundle), so the client id/secret come from the build machine's environment
+    // at compile time. Rollup replaces these tokens with string literals; `bundled-config.ts` reads
+    // them behind the live environment. Empty when the build env doesn't set them (dev/CI without the
+    // secret) — the app then stays `OAUTH_NOT_CONFIGURED`, exactly as before.
+    define: {
+      __GOOGLE_OAUTH_CLIENT_ID__: JSON.stringify(process.env.GOOGLE_OAUTH_CLIENT_ID ?? ''),
+      __GOOGLE_OAUTH_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? '')
+    },
     resolve: {
       alias: { ...shared, '@main': resolve('src/main') }
     }

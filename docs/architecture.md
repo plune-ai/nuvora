@@ -304,6 +304,17 @@ the **Gmail API** for the project and add your address as a test user while the
 consent screen is unverified. Until `GOOGLE_OAUTH_CLIENT_ID` is set, the flow
 returns `{ ok: false, code: 'OAUTH_NOT_CONFIGURED' }` and the button surfaces that.
 
+**Dev vs packaged (#131).** In `npm run dev` the client comes from `.env`, loaded into
+`process.env` by `process.loadEnvFile()` (`src/main/index.ts`, dev-only). A **packaged build
+can't read `.env`** — it's excluded from the bundle (`electron-builder.yml`), so no secret ever
+ships in the repo or installer. Instead the release build **bakes the client in at compile time**:
+`electron.vite.config.ts` `define`s `__GOOGLE_OAUTH_CLIENT_ID__` / `__GOOGLE_OAUTH_CLIENT_SECRET__`
+from the **build machine's environment** (set them in CI as secrets before `npm run build`), and
+Rollup replaces the tokens with string literals in the main bundle. `bundled-config.ts` reads them
+and `loadGoogleOAuthConfig` uses them **only as a fallback behind the live environment** — so the
+dev `.env` (and any real deployment env) still wins, and a build with no client set behaves exactly
+as before (`OAUTH_NOT_CONFIGURED`). The read stays in the one place, `loadGoogleOAuthConfig`.
+
 ### Microsoft OAuth (#22)
 
 `oauth-microsoft.ts` runs the **same** native-app flow as Google — steps 1–4 above
