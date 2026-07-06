@@ -1,12 +1,35 @@
 import { List, type RowComponentProps } from 'react-window'
 import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, senderLabel } from './util'
+import { splitHighlight } from './search'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
 const ROW_HEIGHT = 72
 
+/**
+ * A feed row: a plain inbox message, or a search hit (#33) that also carries a `highlight` — the
+ * FTS5 `snippet()` excerpt with `<mark>…</mark>` around the matched terms, shown in place of the
+ * stored snippet. `highlight` is optional so the same list renders both the inbox and search feeds.
+ */
+export type ListMessage = InboxMessage & { highlight?: string }
+
+/**
+ * Render a search-hit excerpt: the matched runs in <mark>, everything else as plain text. The
+ * excerpt is NOT HTML-escaped by FTS5, so we split it (see splitHighlight) and emit React text
+ * nodes — React escapes them — instead of `dangerouslySetInnerHTML`, which would run injected HTML.
+ */
+function Highlight({ value }: { value: string }): React.JSX.Element {
+  return (
+    <>
+      {splitHighlight(value).map((seg, i) =>
+        seg.hit ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>
+      )}
+    </>
+  )
+}
+
 interface RowData {
-  messages: InboxMessage[]
+  messages: ListMessage[]
   /** One clock per render so every visible row formats its timestamp consistently. */
   now: number
   /** Open a message's thread in the reading pane (#29). */
@@ -109,7 +132,13 @@ function Row({
           <span className="msg-row__time">{formatMessageTime(m.date, now)}</span>
         </span>
         <span className="msg-row__subject">{m.subject?.trim() || '(no subject)'}</span>
-        {m.snippet ? <span className="msg-row__snippet">{m.snippet}</span> : null}
+        {m.highlight ? (
+          <span className="msg-row__snippet">
+            <Highlight value={m.highlight} />
+          </span>
+        ) : m.snippet ? (
+          <span className="msg-row__snippet">{m.snippet}</span>
+        ) : null}
       </span>
       {m.hasAttachments ? (
         <span className="msg-row__attach" title="Has attachments" aria-label="Has attachments">
@@ -218,12 +247,14 @@ function Row({
 }
 
 export interface MessageListProps {
-  messages: InboxMessage[]
+  messages: ListMessage[]
   /** Render clock, captured at load time (kept out of render so timestamps stay pure). */
   now: number
   state: 'loading' | 'ready' | 'error'
   error: string | null
   onRetry: () => void
+  /** Text for the empty state — e.g. "No results." on the search feed (#33). Defaults to the inbox copy. */
+  emptyLabel?: string
   /** Open a message's thread in the reading pane (#29). */
   onOpen: (id: number) => void
   /** Toggle a row's read/star flags (#32); omitted in the Drafts scope. */
@@ -255,6 +286,7 @@ function MessageList({
   state,
   error,
   onRetry,
+  emptyLabel = 'No messages yet.',
   onOpen,
   onToggleFlag,
   onMove,
@@ -287,7 +319,7 @@ function MessageList({
     }
     return (
       <div className="inbox-state">
-        <span>No messages yet.</span>
+        <span>{emptyLabel}</span>
       </div>
     )
   }

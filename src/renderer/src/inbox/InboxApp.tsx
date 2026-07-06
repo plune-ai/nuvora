@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { IpcChannel, type AccountSummary, type InboxMessage } from '@shared/ipc'
+import {
+  IpcChannel,
+  type AccountSummary,
+  type InboxMessage,
+  type SearchResultMessage
+} from '@shared/ipc'
 import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
@@ -10,9 +15,13 @@ import type { ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { applyFlagsEvent } from './flags'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
+import { buildFilters, emptySearchForm, type SearchForm } from './search'
 import { accountLabel, errorText, totalUnread } from './util'
 import type { MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
+
+/** Stable empty id set for the search feed, where multi-select is off (avoids a new Set per render). */
+const NO_IDS = new Set<number>()
 
 /** A triage action applied to one or many rows (#32.4) — a flag toggle, an archive/delete, or a move. */
 type BulkAction =
@@ -69,6 +78,17 @@ function InboxApp(): React.JSX.Element {
   // pure function of props (never `Date.now()` in render). 0 is only the pre-first-load seed;
   // rows render only once `messages` is populated, which is the same batch that sets `now`.
   const [now, setNow] = useState(0)
+  // Full-text search (#33): the query box + filter form, the hits, and the feed's own load state.
+  // A non-blank query switches the feed to results; clearing it returns to the inbox/drafts feed.
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchForm, setSearchForm] = useState<SearchForm>(emptySearchForm)
+  const [results, setResults] = useState<SearchResultMessage[]>([])
+  // Seeded 'loading' so the moment a query appears (before the debounce fires) the feed shows a
+  // spinner, not a premature "No results." It only ever moves to 'ready'/'error' when a search resolves.
+  const [searchState, setSearchState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [searchError, setSearchError] = useState<string | null>(null)
+  // Bumped by the results' "Try again" to re-run the current query after a failed search.
+  const [searchNonce, setSearchNonce] = useState(0)
 
   // Pure fetch (no state writes) so the mount/selection effect and the imperative refreshers
   // (push, retry) share one query — and the effect's setState stays in a promise callback,
@@ -118,6 +138,38 @@ function InboxApp(): React.JSX.Element {
       active = false
     }
   }, [fetchInbox, applyResult, applyError])
+
+  // Debounced full-text search (#33): a non-blank query (with the current filters) runs 180ms after
+  // the last keystroke/filter change. A blank query just returns — `searching` is false, so the feed
+  // reads the inbox again and the now-stale `results` are never shown (nothing to reset here, which
+  // also keeps every setState in a callback, never synchronous in the effect body). `active` guards a
+  // slow response from a superseded query; the timer cancels an in-flight debounce.
+  useEffect(() => {
+    const q = searchQuery.trim()
+    if (q === '') return
+    let active = true
+    const filters = buildFilters(searchForm)
+    const timer = setTimeout(() => {
+      setSearchState('loading')
+      window.mailAPI
+        .search(q, filters)
+        .then((hits) => {
+          if (!active) return
+          setResults(hits)
+          setNow(Date.now())
+          setSearchState('ready')
+        })
+        .catch((e) => {
+          if (!active) return
+          setSearchError(errorText(e))
+          setSearchState('error')
+        })
+    }, 180)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [searchQuery, searchForm, searchNonce])
 
   // Imperative refreshers run outside any effect, so their setState is fine.
   const reload = useCallback((): void => {
@@ -271,6 +323,19 @@ function InboxApp(): React.JSX.Element {
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
   const selCount = selection.ids.size
 
+  // Search mode (#33): a non-blank query swaps the feed to the (read-only) results. Opening a hit
+  // still opens the reading pane, but per-row triage / multi-select are off here — a result list is
+  // a point-in-time snapshot; re-running the query (edit the box or a filter) refreshes it.
+  const searching = searchQuery.trim() !== ''
+  const feedMessages = searching ? results : messages
+  const feedState = searching ? searchState : state
+  const feedError = searching ? searchError : error
+  // Folders offered in the filter narrow to the chosen account (an all-accounts folder id would just
+  // AND to nothing); with no account chosen, every account's folders show, grouped by email.
+  const filterAccounts = accounts.filter(
+    (a) => searchForm.accountId === '' || String(a.id) === searchForm.accountId
+  )
+
   // The right-click menu's items reflect the target row's current flag state; a menu opened on a
   // selected row acts on the whole selection (labels carry the count), else on just that row (#32.4).
   let menu: React.JSX.Element | null = null
@@ -311,9 +376,25 @@ function InboxApp(): React.JSX.Element {
       <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
       <main className={`inbox-main${openMessageId != null ? ' inbox-main--split' : ''}`}>
         <header className="inbox-header">
-          <span className="inbox-header__title">{inDrafts ? 'Drafts' : 'Inbox'}</span>
-          {!inDrafts && unread > 0 ? <span className="inbox-header__count">{unread}</span> : null}
-          <span className="inbox-header__scope">{scopeLabel}</span>
+          <span className="inbox-header__title">
+            {searching ? 'Search' : inDrafts ? 'Drafts' : 'Inbox'}
+          </span>
+          {searching ? (
+            searchState === 'ready' ? (
+              <span className="inbox-header__count">{results.length}</span>
+            ) : null
+          ) : !inDrafts && unread > 0 ? (
+            <span className="inbox-header__count">{unread}</span>
+          ) : null}
+          <input
+            type="search"
+            className="inbox-search"
+            placeholder="Search mail…"
+            aria-label="Search mail"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <span className="inbox-header__scope">{searching ? '' : scopeLabel}</span>
           <button
             type="button"
             className="inbox-header__compose"
@@ -323,7 +404,67 @@ function InboxApp(): React.JSX.Element {
             New message
           </button>
         </header>
-        {!inDrafts && selCount > 0 ? (
+        {searching ? (
+          <div className="inbox-filters" role="group" aria-label="Search filters">
+            <select
+              className="inbox-filters__select"
+              aria-label="Account"
+              value={searchForm.accountId}
+              onChange={(e) =>
+                setSearchForm((s) => ({ ...s, accountId: e.target.value, folderId: '' }))
+              }
+            >
+              <option value="">All accounts</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {accountLabel(a)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="inbox-filters__select"
+              aria-label="Folder"
+              value={searchForm.folderId}
+              onChange={(e) => setSearchForm((s) => ({ ...s, folderId: e.target.value }))}
+            >
+              <option value="">All folders</option>
+              {filterAccounts.map((a) => (
+                <optgroup key={a.id} label={a.email}>
+                  {a.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <label className="inbox-filters__date">
+              From
+              <input
+                type="date"
+                value={searchForm.from}
+                onChange={(e) => setSearchForm((s) => ({ ...s, from: e.target.value }))}
+              />
+            </label>
+            <label className="inbox-filters__date">
+              To
+              <input
+                type="date"
+                value={searchForm.to}
+                onChange={(e) => setSearchForm((s) => ({ ...s, to: e.target.value }))}
+              />
+            </label>
+            <label className="inbox-filters__attach">
+              <input
+                type="checkbox"
+                checked={searchForm.hasAttachments}
+                onChange={(e) => setSearchForm((s) => ({ ...s, hasAttachments: e.target.checked }))}
+              />
+              Has attachments
+            </label>
+          </div>
+        ) : null}
+        {!searching && !inDrafts && selCount > 0 ? (
           <div className="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
             <span className="inbox-bulkbar__count">{selCount} selected</span>
             <button
@@ -388,24 +529,24 @@ function InboxApp(): React.JSX.Element {
         ) : null}
         <div className="msg-list-wrap">
           <MessageList
-            messages={messages}
+            messages={feedMessages}
             now={now}
-            state={state}
-            error={error}
-            onRetry={retry}
-            // In the Drafts scope a click reopens the composer (#159); elsewhere it opens the
-            // reading pane (#29). A draft has no thread to read — you edit it, not view it.
-            onOpen={inDrafts ? openDraft : setOpenMessageId}
-            // Drafts have no read/star or delete/archive affordance — you edit them, not triage them (#32).
-            onToggleFlag={inDrafts ? undefined : toggleFlag}
-            onMove={inDrafts ? undefined : moveMessage}
-            // The move-to-folder picker needs the folder list; drafts get no move affordance (#32.3).
-            onMoveToFolder={inDrafts ? undefined : moveToFolder}
+            state={feedState}
+            error={feedError}
+            onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
+            emptyLabel={searching ? 'No results.' : undefined}
+            // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
+            // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
+            onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
+            // Search results are a read-only snapshot, and drafts are edited not triaged — so read/star,
+            // delete/archive, move, multi-select and the context menu are all off in both (#32).
+            onToggleFlag={searching || inDrafts ? undefined : toggleFlag}
+            onMove={searching || inDrafts ? undefined : moveMessage}
+            onMoveToFolder={searching || inDrafts ? undefined : moveToFolder}
             accounts={accounts}
-            // Multi-select + context menu (#32.4); drafts are edited, not triaged, so both are off there.
-            selectedIds={selection.ids}
-            onToggleSelect={inDrafts ? undefined : toggleSelect}
-            onContextMenu={inDrafts ? undefined : openContextMenu}
+            selectedIds={searching ? NO_IDS : selection.ids}
+            onToggleSelect={searching || inDrafts ? undefined : toggleSelect}
+            onContextMenu={searching || inDrafts ? undefined : openContextMenu}
             selectedId={openMessageId}
           />
         </div>
