@@ -1,5 +1,5 @@
 import { List, type RowComponentProps } from 'react-window'
-import type { InboxMessage } from '@shared/ipc'
+import type { InboxMessage, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, senderLabel } from './util'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
@@ -11,6 +11,8 @@ interface RowData {
   now: number
   /** Open a message's thread in the reading pane (#29). */
   onOpen: (id: number) => void
+  /** Toggle a row's read/star flags (#32); omitted in the Drafts scope (no triage affordance there). */
+  onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
   /** The message currently open in the reading pane, highlighted here. */
   selectedId: number | null
 }
@@ -27,6 +29,7 @@ function Row({
   messages,
   now,
   onOpen,
+  onToggleFlag,
   selectedId
 }: RowComponentProps<RowData>): React.JSX.Element {
   const m = messages[index]
@@ -44,7 +47,8 @@ function Row({
       aria-selected={selected}
       onClick={() => onOpen(m.id)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        // Only the row itself opens on Enter/Space — a keypress on a nested flag button is its own.
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
           onOpen(m.id)
         }
@@ -67,10 +71,39 @@ function Row({
           📎
         </span>
       ) : null}
-      <span
-        className={`msg-row__dot${m.seen ? ' msg-row__dot--placeholder' : ''}`}
-        aria-hidden="true"
-      />
+      {onToggleFlag ? (
+        <span className="msg-row__actions">
+          <button
+            type="button"
+            className={`msg-row__flag${m.flagged ? ' msg-row__flag--on' : ''}`}
+            aria-pressed={m.flagged}
+            aria-label={m.flagged ? 'Remove star' : 'Star'}
+            title={m.flagged ? 'Remove star' : 'Star'}
+            onClick={(e) => {
+              e.stopPropagation() // don't open the thread — this row action stands alone
+              onToggleFlag(m.id, { flagged: !m.flagged })
+            }}
+          >
+            {m.flagged ? '★' : '☆'}
+          </button>
+          <button
+            type="button"
+            className={`msg-row__read${m.seen ? '' : ' msg-row__read--unread'}`}
+            aria-pressed={!m.seen}
+            aria-label={m.seen ? 'Mark as unread' : 'Mark as read'}
+            title={m.seen ? 'Mark as unread' : 'Mark as read'}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleFlag(m.id, { seen: !m.seen })
+            }}
+          />
+        </span>
+      ) : (
+        <span
+          className={`msg-row__dot${m.seen ? ' msg-row__dot--placeholder' : ''}`}
+          aria-hidden="true"
+        />
+      )}
     </div>
   )
 }
@@ -84,6 +117,8 @@ export interface MessageListProps {
   onRetry: () => void
   /** Open a message's thread in the reading pane (#29). */
   onOpen: (id: number) => void
+  /** Toggle a row's read/star flags (#32); omitted in the Drafts scope. */
+  onToggleFlag?: (id: number, changes: MessageFlagChanges) => void
   /** The message currently open in the reading pane, highlighted in the list. */
   selectedId: number | null
 }
@@ -100,6 +135,7 @@ function MessageList({
   error,
   onRetry,
   onOpen,
+  onToggleFlag,
   selectedId
 }: MessageListProps): React.JSX.Element {
   if (messages.length === 0) {
@@ -135,7 +171,7 @@ function MessageList({
       rowComponent={Row}
       rowCount={messages.length}
       rowHeight={ROW_HEIGHT}
-      rowProps={{ messages, now, onOpen, selectedId }}
+      rowProps={{ messages, now, onOpen, onToggleFlag, selectedId }}
       style={{ height: '100%' }}
     />
   )

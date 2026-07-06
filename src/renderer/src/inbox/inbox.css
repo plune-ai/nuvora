@@ -281,6 +281,69 @@
   font-size: 13px;
 }
 
+/* ---- Row triage actions (#32): star + read/unread toggle -------------- */
+.msg-row__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.msg-row__flag,
+.msg-row__read {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* Star: dim outline by default, surfacing on row hover / keyboard focus; amber when set. */
+.msg-row__flag {
+  font-size: 15px;
+  color: var(--nv-text-faint);
+  opacity: 0.5;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease;
+}
+.msg-row:hover .msg-row__flag,
+.msg-row__flag:focus-visible {
+  opacity: 1;
+}
+.msg-row__flag--on {
+  color: #e0a400;
+  opacity: 1;
+}
+
+/* Read toggle occupies the old dot's slot. Read → a faint clickable ring; unread → solid dot. */
+.msg-row__read {
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.msg-row__read::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--nv-text-faint);
+  opacity: 0.35;
+  transition: opacity 0.12s ease;
+}
+.msg-row:hover .msg-row__read::before,
+.msg-row__read:focus-visible::before {
+  opacity: 0.8;
+}
+.msg-row__read--unread::before {
+  border: 0;
+  background: var(--nv-action);
+  opacity: 1;
+}
+
 /* ---- States (loading / empty / error) -------------------------------- */
 .inbox-state {
   display: flex;

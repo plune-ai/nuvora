@@ -51,6 +51,8 @@ function harness(
     failAppend?: boolean
     /** When true the fake `messageDelete` rejects — to test deleteDraft keeping the row (#159). */
     failDelete?: boolean
+    /** When true the fake flag STORE rejects — to test applyFlags throwing so the outbox retries (#32). */
+    failFlagStore?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -73,6 +75,7 @@ function harness(
   mailboxCloses: () => number
   appends: () => Array<{ path: string; flags: string[]; size: number }>
   messageDeletes: () => Array<{ range: string; uid: boolean }>
+  flagStores: () => Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }>
   removed: () => number[]
 } {
   const calls: Array<{ accountId: number; signal?: AbortSignal }> = []
@@ -133,6 +136,9 @@ function harness(
   // Draft ops (#159): APPEND to a mailbox, and a UID messageDelete (expunge) for a delete.
   const appends: Array<{ path: string; flags: string[]; size: number }> = []
   const messageDeletes: Array<{ range: string; uid: boolean }> = []
+  // Flag STOREs (#32): applyFlags opens the folder rw and adds/removes flags by UID.
+  const flagStores: Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =
+    []
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
@@ -158,6 +164,24 @@ function harness(
     messageDelete: async (range: string, o: { uid: boolean }): Promise<unknown> => {
       if (opts.failDelete) throw new Error('expunge failure')
       messageDeletes.push({ range, uid: o.uid })
+      return {}
+    },
+    messageFlagsAdd: async (
+      range: string,
+      flags: string[],
+      o: { uid: boolean }
+    ): Promise<unknown> => {
+      if (opts.failFlagStore) throw new Error('store failure')
+      flagStores.push({ op: 'add', range, flags, uid: o.uid })
+      return {}
+    },
+    messageFlagsRemove: async (
+      range: string,
+      flags: string[],
+      o: { uid: boolean }
+    ): Promise<unknown> => {
+      if (opts.failFlagStore) throw new Error('store failure')
+      flagStores.push({ op: 'remove', range, flags, uid: o.uid })
       return {}
     }
   }
@@ -241,6 +265,8 @@ function harness(
     mailboxCloses: (): number => mailboxCloses,
     appends: (): Array<{ path: string; flags: string[]; size: number }> => appends,
     messageDeletes: (): Array<{ range: string; uid: boolean }> => messageDeletes,
+    flagStores: (): Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =>
+      flagStores,
     removed: (): number[] => removedMessages
   }
 }
@@ -792,5 +818,40 @@ describe('createSyncManager — delete draft (#159)', () => {
     expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
+  })
+})
+
+describe('createSyncManager — apply flags (#32)', () => {
+  it('opens the folder read-write and STOREs the add/remove deltas by UID, then releases', async () => {
+    const h = harness()
+    await h.manager.applyFlags(1, {
+      folder: 'INBOX',
+      uid: 7,
+      add: ['\\Seen'],
+      remove: ['\\Flagged']
+    })
+
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: undefined }]) // rw, not EXAMINE
+    expect(h.flagStores()).toEqual([
+      { op: 'add', range: '7', flags: ['\\Seen'], uid: true },
+      { op: 'remove', range: '7', flags: ['\\Flagged'], uid: true }
+    ])
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.logouts()).toBe(1) // connection + permit released
+  })
+
+  it('issues only the side that has flags (an add-only change runs no remove)', async () => {
+    const h = harness()
+    await h.manager.applyFlags(1, { folder: 'INBOX', uid: 9, add: ['\\Seen'], remove: [] })
+    expect(h.flagStores()).toEqual([{ op: 'add', range: '9', flags: ['\\Seen'], uid: true }])
+  })
+
+  it('throws on a STORE failure so the outbox retries, still closing the connection', async () => {
+    const h = harness({ failFlagStore: true })
+    await expect(
+      h.manager.applyFlags(1, { folder: 'INBOX', uid: 7, add: ['\\Seen'], remove: [] })
+    ).rejects.toThrow()
+    expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
+    expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
   })
 })

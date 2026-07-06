@@ -9,6 +9,7 @@ import { registerMailHandlers } from '@main/mail/ipc'
 import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message'
 import { registerSendHandlers } from '@main/mail/send-ipc'
 import { createOutbox } from '@main/mail/outbox'
+import { createMailFlags } from '@main/mail/flags'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
@@ -86,15 +87,26 @@ app.whenReady().then(() => {
     attachmentStore,
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null
   })
-  // Offline outbox (#31): every send is persisted here first, then delivered and replayed with
-  // backoff — so a send never dies with a dropped connection. Queue counts push to the renderer's
-  // indicator; the SMTP transport is the module's own default (no IMAP pool involved).
+  // Offline outbox (#31, #32): every send — and every read/star flag change — is persisted here
+  // first, then delivered and replayed with backoff, so it never dies with a dropped connection.
+  // SMTP sends use the module's own transport; flag STOREs go through the sync manager's IMAP pool.
   const outbox = createOutbox({
     dao,
     store: secretStore,
+    applyFlags: syncManager.applyFlags,
     emit: (counts) => {
       const win = BrowserWindow.getAllWindows()[0]
       if (win) emitToWindow(win, IpcChannel.OutboxChanged, counts)
+    }
+  })
+  // Read/star flag actions (#32): optimistic local write + `mail:flags` push + a queued IMAP STORE
+  // through the outbox. Drives both `mail:setFlags` and the mark-read-on-open below.
+  const mailFlags = createMailFlags({
+    dao,
+    outbox,
+    emit: (event) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.MailFlags, event)
     }
   })
 
@@ -124,6 +136,7 @@ app.whenReady().then(() => {
     dao,
     fetchBody: syncManager.fetchBody,
     fetchReplyContext: syncManager.fetchReplyContext,
+    setFlags: mailFlags.setFlags,
     saveAttachment
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.

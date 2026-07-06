@@ -110,6 +110,10 @@ const mailAPI = {
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => invokeIpc(IpcChannel.MailListDrafts, undefined),
 
+  /** Set a message's read/star flags (#32); optimistic — resolves once main has queued the change. */
+  setFlags: (messageId: number, changes: IpcRequestMap['mail:setFlags']['request']['changes']) =>
+    invokeIpc(IpcChannel.MailSetFlags, { messageId, changes }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 
