@@ -18,12 +18,20 @@ export function buildContentSecurityPolicy(isDev: boolean): string {
     'script-src': ["'self'"],
     // Vite injects critical CSS as inline <style> tags; inline styles are low-risk.
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:'],
+    // 'https:' lets the reading pane load remote email images *after* the user opts in (#29). The
+    // email renders in a sandboxed iframe whose own <meta> CSP blocks remote images by default
+    // (img-src data:) and widens to `data: https:` on "show images". A document's effective policy
+    // is the *intersection* of the inherited parent policy and its own, so the parent must permit
+    // https: for that opt-in to take effect. The trusted app UI never loads remote images itself,
+    // and untrusted mail is isolated in an opaque-origin sandbox that can't reach the app DOM.
+    'img-src': ["'self'", 'data:', 'https:'],
     'font-src': ["'self'", 'data:'],
     'connect-src': ["'self'"],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
-    // Email rendering will introduce a sandboxed iframe in #29; until then no frames.
+    // The reading pane renders email in an <iframe srcdoc> (#29). A srcdoc frame is NOT governed by
+    // frame-src (its content answers to the parent's other directives + its own <meta> CSP), so this
+    // stays 'none' — which still blocks any URL-loading frame (e.g. <iframe src="https://…">).
     'frame-src': ["'none'"],
     'form-action': ["'self'"]
   }

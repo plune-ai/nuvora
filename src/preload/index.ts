@@ -80,6 +80,16 @@ const mailAPI = {
   /** Accounts + folders + unread counts for the sidebar (#28). */
   listAccounts: () => invokeIpc(IpcChannel.MailAccounts, undefined),
 
+  /** A thread's messages (headers, newest first) for the reading pane (#29). */
+  getThread: (messageId: number) => invokeIpc(IpcChannel.MailThread, { messageId }),
+
+  /** A message's body + attachments, live-fetched on demand when it is opened (#29). */
+  getMessageBody: (messageId: number) => invokeIpc(IpcChannel.MailMessageBody, { messageId }),
+
+  /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
+  downloadAttachment: (attachmentId: number) =>
+    invokeIpc(IpcChannel.MailDownloadAttachment, { attachmentId }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

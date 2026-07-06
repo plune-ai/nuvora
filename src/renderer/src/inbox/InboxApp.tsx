@@ -3,16 +3,9 @@ import { IpcChannel, type AccountSummary, type InboxMessage } from '@shared/ipc'
 import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
-import { accountLabel, totalUnread } from './util'
+import ThreadView from './ThreadView'
+import { accountLabel, errorText, totalUnread } from './util'
 import './inbox.css'
-
-/** Pull a message out of whatever an IPC call rejected with (Error or IpcError envelope). */
-function errorText(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) {
-    return String((e as { message: unknown }).message)
-  }
-  return String(e)
-}
 
 /**
  * The unified inbox screen (#28): a two-pane shell (accounts sidebar + virtualized message
@@ -26,6 +19,8 @@ function InboxApp(): React.JSX.Element {
   const [accounts, setAccounts] = useState<AccountSummary[]>([])
   const [messages, setMessages] = useState<InboxMessage[]>([])
   const [selected, setSelected] = useState<InboxSelection>('all')
+  // The message whose thread is open in the reading pane (#29), or null when it's closed.
+  const [openMessageId, setOpenMessageId] = useState<number | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   // Render clock captured at load time — passed to the rows so timestamp formatting stays a
@@ -91,6 +86,12 @@ function InboxApp(): React.JSX.Element {
     reload()
   }, [reload])
 
+  // Switching account scope closes the reading pane — the open thread may not belong to it.
+  const selectScope = useCallback((next: InboxSelection): void => {
+    setSelected(next)
+    setOpenMessageId(null)
+  }, [])
+
   // Live refresh: each committed sweep page emits sync:progress — reload so new mail and
   // unread counts surface without a manual refresh. Throttled (high-frequency channel).
   // ponytail: full reload per tick (ceiling); swap for an incremental append if a large
@@ -104,17 +105,35 @@ function InboxApp(): React.JSX.Element {
 
   return (
     <div className="inbox-app">
-      <Sidebar accounts={accounts} selected={selected} onSelect={setSelected} />
-      <main className="inbox-main">
+      <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
+      <main className={`inbox-main${openMessageId != null ? ' inbox-main--split' : ''}`}>
         <header className="inbox-header">
           <span className="inbox-header__title">Inbox</span>
           {unread > 0 ? <span className="inbox-header__count">{unread}</span> : null}
           <span className="inbox-header__scope">{scopeLabel}</span>
         </header>
         <div className="msg-list-wrap">
-          <MessageList messages={messages} now={now} state={state} error={error} onRetry={retry} />
+          <MessageList
+            messages={messages}
+            now={now}
+            state={state}
+            error={error}
+            onRetry={retry}
+            onOpen={setOpenMessageId}
+            selectedId={openMessageId}
+          />
         </div>
       </main>
+      {openMessageId != null ? (
+        <aside className="reading-pane">
+          <ThreadView
+            key={openMessageId}
+            messageId={openMessageId}
+            now={now}
+            onClose={() => setOpenMessageId(null)}
+          />
+        </aside>
+      ) : null}
     </div>
   )
 }

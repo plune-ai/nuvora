@@ -310,6 +310,287 @@
   cursor: pointer;
 }
 
+.inbox-state__detail {
+  max-width: 40ch;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+/* ---- Reading pane (#29) ----------------------------------------------- */
+/* When a thread is open the message list shrinks to a fixed column and the
+   reading pane takes the rest; closed, `.inbox-main` keeps its `flex: 1 1 auto`. */
+.inbox-main--split {
+  flex: 0 0 380px;
+}
+
+.reading-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+}
+
+.thread-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Loading / error takeovers reuse the inbox-state layout (spinner, detail, retry). */
+.thread-view--state {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.thread-view__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.thread-view__back {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nv-text-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.thread-view__back:hover {
+  background: var(--nv-hover);
+}
+
+.thread-view__subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-view__count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--nv-border);
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.thread-view__messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Thread message (accordion item) ---------------------------------- */
+.thread-msg {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+/* The one open message grows to fill the pane; its body iframe scrolls internally. */
+.thread-msg--open {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.thread-msg__header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread-msg__header:hover {
+  background: var(--nv-hover);
+}
+
+.thread-msg__sender {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.thread-msg__time {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.thread-msg__snippet {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.thread-msg__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+
+.thread-msg__content--state {
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.thread-msg__notice {
+  margin: 8px 0 0;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+/* ---- Message body (sandboxed iframe) ---------------------------------- */
+.msg-body {
+  flex: 1 1 auto;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--nv-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.msg-body__banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--nv-selected);
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.msg-body__show {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--nv-action);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-body__frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: #fff;
+}
+
+/* ---- Attachments ------------------------------------------------------ */
+.attach-list {
+  flex: 0 0 auto;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attach-list__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-bg);
+}
+
+.attach-list__icon {
+  flex: 0 0 auto;
+}
+
+.attach-list__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attach-list__size {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.attach-list__save {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attach-list__save:disabled {
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+/* ---- Selected row (list ↔ reading pane) ------------------------------- */
+.msg-row--selected {
+  background: var(--nv-selected);
+}
+
+.msg-row--selected:hover {
+  background: var(--nv-selected);
+}
+
 @keyframes inbox-spin {
   to {
     transform: rotate(360deg);

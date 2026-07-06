@@ -50,6 +50,18 @@ export function totalUnread(accounts: Pick<AccountSummary, 'unread'>[]): number 
   return accounts.reduce((sum, a) => sum + a.unread, 0)
 }
 
+/**
+ * Pull a human message out of whatever an IPC call rejected with — the preload decodes a
+ * handler failure to an {@link IpcError} envelope (`{ message }`), but a non-envelope reason
+ * can be any value, so fall back to String(). Used by the inbox/reading error states.
+ */
+export function errorText(e: unknown): string {
+  if (e && typeof e === 'object' && 'message' in e) {
+    return String((e as { message: unknown }).message)
+  }
+  return String(e)
+}
+
 const MONTHS = [
   'Jan',
   'Feb',

@@ -5,13 +5,16 @@ import type {
   AppInfo,
   AutoconfigResult,
   ConnectionTestResult,
+  DownloadResult,
   InboxMessage,
   IpcEventMap,
   MailNewEvent,
   ManualAccountInput,
+  MessageBody,
   NetworkChangedResult,
   OAuthAccountResult,
-  SyncCancelResult
+  SyncCancelResult,
+  ThreadView
 } from '@shared/ipc'
 
 /** Public bridge exposed on `window.mailAPI` by the preload process. */
@@ -32,6 +35,12 @@ export interface MailbirdApi {
   listInbox: (accountId?: number) => Promise<InboxMessage[]>
   /** Accounts + folders + unread counts for the sidebar (#28). */
   listAccounts: () => Promise<AccountSummary[]>
+  /** A thread's messages (headers, newest first) for the reading pane (#29). */
+  getThread: (messageId: number) => Promise<ThreadView>
+  /** A message's body + attachments, live-fetched on demand when it is opened (#29). */
+  getMessageBody: (messageId: number) => Promise<MessageBody>
+  /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
+  downloadAttachment: (attachmentId: number) => Promise<DownloadResult>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

@@ -6,7 +6,12 @@ import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import { registerMailHandlers } from '../src/main/mail/ipc'
-import { IpcChannel, type AccountSummary, type InboxMessage } from '../src/shared/ipc'
+import {
+  IpcChannel,
+  type AccountSummary,
+  type InboxMessage,
+  type ThreadView
+} from '../src/shared/ipc'
 
 // Mirrors dao.test.ts: the mail read handlers are pure DAO shaping, so exercise them
 // against the real node:sqlite engine (better-sqlite3 can't load under Vitest) with a
@@ -46,6 +51,8 @@ const listInbox = (req: { accountId?: number } = {}): InboxMessage[] =>
   ipcMain.handlers[IpcChannel.MailListInbox]({}, req) as InboxMessage[]
 const listAccounts = (): AccountSummary[] =>
   ipcMain.handlers[IpcChannel.MailAccounts]({}, undefined) as AccountSummary[]
+const getThread = (messageId: number): ThreadView =>
+  ipcMain.handlers[IpcChannel.MailThread]({}, { messageId }) as ThreadView
 
 describe('registerMailHandlers — mail:listInbox', () => {
   it('maps INBOX rows to the wire shape (camelCase, boolean flags), newest-first', () => {
@@ -93,6 +100,54 @@ describe('registerMailHandlers — mail:listInbox', () => {
 
     expect(listInbox({ accountId: a }).map((m) => m.subject)).toEqual(['a'])
     expect(listInbox().map((m) => m.subject)).toEqual(['b', 'a'])
+  })
+})
+
+describe('registerMailHandlers — mail:thread', () => {
+  it('returns the thread newest-first, subject from the latest message', () => {
+    const acc = makeAccount('a@x.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const thread = dao.threads.create({ account_id: acc, subject: 'hi' })
+    const oldest = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      thread_id: thread,
+      date: 1000,
+      subject: 'hi'
+    })
+    dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      thread_id: thread,
+      date: 2000,
+      subject: 'Re: hi'
+    })
+
+    // Open from the OLDER message — the whole thread still collapses newest-first.
+    const view = getThread(oldest)
+    expect(view.subject).toBe('Re: hi') // latest message's subject
+    expect(view.messages.map((m) => m.subject)).toEqual(['Re: hi', 'hi']) // date DESC
+    expect(view.messages[0]).toMatchObject({ threadId: thread, seen: false }) // wire shape
+  })
+
+  it('opens an unthreaded message (thread_id NULL) as a one-message thread', () => {
+    const acc = makeAccount('a@x.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const id = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 1,
+      subject: 'lonely'
+    })
+
+    const view = getThread(id)
+    expect(view.subject).toBe('lonely')
+    expect(view.messages).toHaveLength(1)
+    expect(view.messages[0].id).toBe(id)
+  })
+
+  it('returns an empty thread for an unknown message', () => {
+    expect(getThread(999)).toEqual({ subject: null, messages: [] })
   })
 })
 

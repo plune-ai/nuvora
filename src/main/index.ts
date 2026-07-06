@@ -1,11 +1,14 @@
-import { app, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { join } from 'path'
+import { copyFile } from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
 import { registerMailHandlers } from '@main/mail/ipc'
+import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
+import { createFsAttachmentStore } from '@main/sync/bodies'
 import { IpcChannel } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
@@ -69,11 +72,15 @@ app.whenReady().then(() => {
   // One shared secret store for onboarding (writes) and the sync manager (reads for
   // XOAUTH2/password), so the keychain-unavailable in-memory fallback tier is shared.
   const secretStore = createSecretStore(dao.secrets)
+  // Attachment bytes + fetched bodies live under userData (#80); the on-open body fetch (#29)
+  // writes attachment files here, and the download handler copies them out to a chosen path.
+  const attachmentStore = createFsAttachmentStore(app.getPath('userData'))
   // The live initial-sync driver (#82): auto-started per account on add, streaming
-  // progress to whatever window is open.
+  // progress to whatever window is open. Also serves the reading pane's on-open body fetch (#29).
   const syncManager = createSyncManager({
     dao,
     store: secretStore,
+    attachmentStore,
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null
   })
 
@@ -88,6 +95,18 @@ app.whenReady().then(() => {
   registerIpcHandlers(ipcMain)
   // Unified-inbox reads (#28): the renderer's sidebar + message list pull through these.
   registerMailHandlers(ipcMain, { dao })
+  // Reading pane (#29): on-open body fetch + attachment download. The save step is the one bit
+  // that needs Electron's dialog + fs, injected here so the handler itself stays testable.
+  const saveAttachment: SaveAttachment = async (defaultName, sourcePath) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const result = win
+      ? await dialog.showSaveDialog(win, { defaultPath: defaultName })
+      : await dialog.showSaveDialog({ defaultPath: defaultName })
+    if (result.canceled || !result.filePath) return { saved: false }
+    await copyFile(sourcePath, result.filePath)
+    return { saved: true, path: result.filePath }
+  }
+  registerMessageHandlers(ipcMain, { dao, fetchBody: syncManager.fetchBody, saveAttachment })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

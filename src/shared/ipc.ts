@@ -26,6 +26,12 @@ export const IpcChannel = {
   MailListInbox: 'mail:listInbox',
   /** Request/response: accounts + folders + unread counts for the sidebar (#28). */
   MailAccounts: 'mail:accounts',
+  /** Request/response: a thread's messages (headers, latest first) for the reading pane (#29). */
+  MailThread: 'mail:thread',
+  /** Request/response: a message's body + attachments, live-fetched on demand when opened (#29). */
+  MailMessageBody: 'mail:messageBody',
+  /** Request/response: save an attachment to a user-chosen path (#29). */
+  MailDownloadAttachment: 'mail:downloadAttachment',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -241,6 +247,52 @@ export interface AccountSummary {
 }
 
 /**
+ * An open thread for the reading pane (#29): its messages newest-first, each a lean
+ * {@link InboxMessage} header (no body). Bodies are heavy and lazy (#80), so a message's
+ * body + attachments load on demand via {@link IpcChannel.MailMessageBody} when it expands.
+ */
+export interface ThreadView {
+  /** Subject of the thread (taken from the newest message). */
+  subject: string | null
+  /** The thread's messages, newest first — the collapse order the reading pane renders. */
+  messages: InboxMessage[]
+}
+
+/** One attachment shown under a message in the reading pane (#29). */
+export interface AttachmentMeta {
+  id: number
+  filename: string | null
+  mimeType: string | null
+  /** Size in bytes (the encoded octet count from BODYSTRUCTURE, #79); null when unknown. */
+  size: number | null
+}
+
+/**
+ * A message's fetched body + attachments (#29), loaded when the message is expanded.
+ *
+ * The HTML is rendered inside a sandboxed iframe with a strict CSP (never injected into the
+ * app DOM), so it crosses the wire as-is. `fetched` is false when the live body fetch could
+ * not run (offline, or the message has no server UID) — the pane then shows what it has.
+ */
+export interface MessageBody {
+  id: number
+  /** Raw HTML body; null when the message is plaintext-only. */
+  bodyHtml: string | null
+  /** Plaintext body; the fallback rendered when there is no HTML part. */
+  bodyText: string | null
+  /** True once the source has been fetched and cached (#80). */
+  fetched: boolean
+  attachments: AttachmentMeta[]
+}
+
+/** Result of {@link IpcChannel.MailDownloadAttachment}: where the file was saved, or a cancel. */
+export interface DownloadResult {
+  saved: boolean
+  /** Absolute path the attachment was written to; absent when the user cancelled the dialog. */
+  path?: string
+}
+
+/**
  * Request/response contract: channel → `{ request, response }`.
  *
  * Drives the typed `invoke` on the renderer side and `handle` on the main side.
@@ -257,6 +309,9 @@ export interface IpcRequestMap {
   }
   'mail:listInbox': { request: { accountId?: number }; response: InboxMessage[] }
   'mail:accounts': { request: void; response: AccountSummary[] }
+  'mail:thread': { request: { messageId: number }; response: ThreadView }
+  'mail:messageBody': { request: { messageId: number }; response: MessageBody }
+  'mail:downloadAttachment': { request: { attachmentId: number }; response: DownloadResult }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }
