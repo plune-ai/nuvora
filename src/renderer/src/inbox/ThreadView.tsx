@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { MessageBody, ThreadView as ThreadData } from '@shared/ipc'
 import { errorText, formatMessageTime, senderLabel } from './util'
 import { formatBytes } from './reading'
+import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
 
 type BodyState =
@@ -14,6 +15,8 @@ export interface ThreadViewProps {
   messageId: number
   /** Render clock for header timestamps (kept out of render, like MessageList). */
   now: number
+  /** Open the composer prefilled to reply to / forward the given message (#158). */
+  onReply: (messageId: number, mode: ReplyMode) => void
   onClose: () => void
 }
 
@@ -22,7 +25,7 @@ export interface ThreadViewProps {
  * (the newest by default); expanding one lazily loads its body via `mail:messageBody`, which
  * live-fetches the source on first open (#80 trigger). Bodies render in a sandboxed {@link BodyFrame}.
  */
-function ThreadView({ messageId, now, onClose }: ThreadViewProps): React.JSX.Element {
+function ThreadView({ messageId, now, onReply, onClose }: ThreadViewProps): React.JSX.Element {
   const [thread, setThread] = useState<ThreadData | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -127,7 +130,9 @@ function ThreadView({ messageId, now, onClose }: ThreadViewProps): React.JSX.Ele
                   <span className="thread-msg__snippet">{m.snippet}</span>
                 ) : null}
               </button>
-              {open ? <MessageContent state={bodies[m.id]} /> : null}
+              {open ? (
+                <MessageContent state={bodies[m.id]} messageId={m.id} onReply={onReply} />
+              ) : null}
             </article>
           )
         })}
@@ -136,8 +141,16 @@ function ThreadView({ messageId, now, onClose }: ThreadViewProps): React.JSX.Ele
   )
 }
 
-/** The expanded message: its sandboxed body plus a downloadable attachment list (#29). */
-function MessageContent({ state }: { state: BodyState | undefined }): React.JSX.Element {
+/** The expanded message: reply actions (#158), its sandboxed body, and a downloadable attachment list (#29). */
+function MessageContent({
+  state,
+  messageId,
+  onReply
+}: {
+  state: BodyState | undefined
+  messageId: number
+  onReply: (messageId: number, mode: ReplyMode) => void
+}): React.JSX.Element {
   const [busy, setBusy] = useState<number | null>(null)
 
   if (!state || state.status === 'loading') {
@@ -172,6 +185,29 @@ function MessageContent({ state }: { state: BodyState | undefined }): React.JSX.
 
   return (
     <div className="thread-msg__content">
+      <div className="thread-msg__actions">
+        <button
+          type="button"
+          className="thread-msg__action"
+          onClick={() => onReply(messageId, 'reply')}
+        >
+          Reply
+        </button>
+        <button
+          type="button"
+          className="thread-msg__action"
+          onClick={() => onReply(messageId, 'replyAll')}
+        >
+          Reply all
+        </button>
+        <button
+          type="button"
+          className="thread-msg__action"
+          onClick={() => onReply(messageId, 'forward')}
+        >
+          Forward
+        </button>
+      </div>
       <BodyFrame html={body.bodyHtml} text={body.bodyText} />
       {body.attachments.length > 0 ? (
         <ul className="attach-list">

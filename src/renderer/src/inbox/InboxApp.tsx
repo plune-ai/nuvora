@@ -5,8 +5,13 @@ import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
+import type { ComposeDraft } from './compose'
+import { buildReplyDraft, replyTitle, type ReplyMode } from './reply'
 import { accountLabel, errorText, totalUnread } from './util'
 import './inbox.css'
+
+/** The composer is either a blank new message or a reply/forward prefilled from a message (#158). */
+type ComposeState = { kind: 'new' } | { kind: 'reply'; draft: ComposeDraft; title: string }
 
 /**
  * The unified inbox screen (#28): a two-pane shell (accounts sidebar + virtualized message
@@ -22,8 +27,8 @@ function InboxApp(): React.JSX.Element {
   const [selected, setSelected] = useState<InboxSelection>('all')
   // The message whose thread is open in the reading pane (#29), or null when it's closed.
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
-  // Whether the compose modal (#157) is open.
-  const [composing, setComposing] = useState(false)
+  // The compose modal: null when closed, else a blank new message (#157) or a reply/forward (#158).
+  const [composing, setComposing] = useState<ComposeState | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   // Render clock captured at load time — passed to the rows so timestamp formatting stays a
@@ -95,6 +100,20 @@ function InboxApp(): React.JSX.Element {
     setOpenMessageId(null)
   }, [])
 
+  // Reply / Reply All / Forward (#158): the main process resolves the original's addressing (it
+  // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
+  // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
+  // means the message is gone; a fetch fault is logged, not surfaced — the reply just doesn't open.
+  const openReply = useCallback((messageId: number, mode: ReplyMode): void => {
+    window.mailAPI
+      .getReplyContext(messageId)
+      .then((ctx) => {
+        if (!ctx) return
+        setComposing({ kind: 'reply', draft: buildReplyDraft(ctx, mode), title: replyTitle(mode) })
+      })
+      .catch((e) => console.error('[inbox] reply context fetch failed:', e))
+  }, [])
+
   // Live refresh: each committed sweep page emits sync:progress — reload so new mail and
   // unread counts surface without a manual refresh. Throttled (high-frequency channel).
   // ponytail: full reload per tick (ceiling); swap for an incremental append if a large
@@ -119,7 +138,7 @@ function InboxApp(): React.JSX.Element {
           <button
             type="button"
             className="inbox-header__compose"
-            onClick={() => setComposing(true)}
+            onClick={() => setComposing({ kind: 'new' })}
             disabled={accounts.length === 0}
           >
             New message
@@ -143,6 +162,7 @@ function InboxApp(): React.JSX.Element {
             key={openMessageId}
             messageId={openMessageId}
             now={now}
+            onReply={openReply}
             onClose={() => setOpenMessageId(null)}
           />
         </aside>
@@ -151,7 +171,9 @@ function InboxApp(): React.JSX.Element {
         <Composer
           accounts={accounts}
           defaultAccountId={composeDefault}
-          onClose={() => setComposing(false)}
+          initialDraft={composing.kind === 'reply' ? composing.draft : undefined}
+          title={composing.kind === 'reply' ? composing.title : undefined}
+          onClose={() => setComposing(null)}
         />
       ) : null}
     </div>

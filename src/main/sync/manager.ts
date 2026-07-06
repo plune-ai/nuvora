@@ -28,11 +28,17 @@
  * or DB engine.
  */
 import type { BrowserWindow } from 'electron'
-import { IpcChannel, type ConnectionStateEvent, type SyncProgressEvent } from '@shared/ipc'
+import {
+  IpcChannel,
+  type ConnectionStateEvent,
+  type ReplyContext,
+  type SyncProgressEvent
+} from '@shared/ipc'
 import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
+import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
 import { createConnectionLimiter } from './connection-limit'
 import { SyncCancelledError, syncAccount, type SyncClient } from './engine'
@@ -119,6 +125,14 @@ export interface SyncManager {
    * throws to the caller (the IPC handler logs it) and leaves the body un-cached to retry later.
    */
   fetchBody(messageId: number): Promise<void>
+  /**
+   * Resolve a message's reply/forward addressing context (#158) for the composer. The local row
+   * keeps only `from` + a `to` snapshot, so this dofetches the original's ENVELOPE (cc + reply-to)
+   * over a short-lived connection under the per-account cap. Degrades to the stored row (no fresh
+   * cc/reply-to) when the message has no server UID or the fetch fails — a reply must never be
+   * blocked by being offline. Null only when the message/account/folder no longer exists.
+   */
+  fetchReplyContext(messageId: number): Promise<ReplyContext | null>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -351,6 +365,52 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #158: reply/forward addressing for the composer. The row has only `from` + a `to` snapshot, so
+  // Reply All needs the original's cc + reply-to dofetched from its ENVELOPE (a light header-only
+  // fetch, no body download). Offline / no-UID / any fetch failure degrades to the stored row — a
+  // reply must never be blocked by connectivity — so this resolves as long as the row still exists.
+  const fetchReplyContext = async (messageId: number): Promise<ReplyContext | null> => {
+    const message = deps.dao.messages.get(messageId)
+    if (!message) return null
+    const account = deps.dao.accounts.get(message.account_id)
+    const folder = deps.dao.folders.get(message.folder_id)
+    if (!account || !folder) return null
+    // No server UID (draft / never-synced): nothing to fetch — build from the row alone.
+    if (message.uid == null) return mergeReplyContext(message, account, null)
+
+    const release = await connLimiter.acquire(account.id, NEVER_ABORT)
+    if (!release) return mergeReplyContext(message, account, null)
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      await client.mailboxOpen(folder.name, { readOnly: true })
+      try {
+        const fetched = await (client as unknown as EnvelopeClient).fetchOne(
+          message.uid,
+          REPLY_ENVELOPE_QUERY,
+          { uid: true }
+        )
+        return mergeReplyContext(message, account, fetched ? (fetched.envelope ?? null) : null)
+      } finally {
+        await client.mailboxClose()
+      }
+    } catch (error) {
+      // A dofetch failure (offline, auth lapse, gone from server) must not block replying — fall
+      // back to the stored row (accurate To, no fresh Cc). The composer opens either way.
+      console.error(`[sync] reply-context fetch failed for message ${messageId}:`, error)
+      return mergeReplyContext(message, account, null)
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release() // free the account's connection permit
+    }
+  }
+
   return {
     start,
     cancel(accountId: number): boolean {
@@ -368,6 +428,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     watch: startWatch,
     unwatch: stopWatch,
     rearmWatchers,
-    fetchBody
+    fetchBody,
+    fetchReplyContext
   }
 }

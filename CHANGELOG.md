@@ -38,6 +38,22 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- **Reply / Reply All / Forward** (#158, third slice of Compose/send #30): the reading pane's open
+  message gains Reply, Reply all and Forward actions that open the composer prefilled. Recipients
+  follow RFC 5322 — Reply targets the original's `Reply-To` (falling back to `From`); Reply All also
+  Cc's the other recipients minus your own address, deduped; Forward leaves recipients blank. The
+  reply is sent **from the account the original arrived on**, the original is quoted (a `>`-prefixed
+  attribution for replies, a forwarded-message header block for forwards), and `In-Reply-To` /
+  `References` are set so replies thread. Because the local store keeps only `from` + a `to` snapshot,
+  the original's `Cc` / `Reply-To` are dofetched from its IMAP ENVELOPE on demand (a new
+  `mail:replyContext` IPC over the sync manager, under the per-account connection cap); offline or a
+  fetch failure degrades to the stored row (accurate To, no fresh Cc) so a reply is never blocked. The
+  recipient math, subject prefixing, quoting and threading are pure, unit-tested modules
+  (`inbox/reply.ts`, `sync/reply-context.ts`); the composer gained an optional prefilled draft.
+  Follow-ups: no re-attaching of a forwarded message's attachments, plain-text quoting only
+  (HTML-only originals quote empty), Reply All excludes only the account's primary address (not
+  aliases), and no pending indicator during the ENVELOPE dofetch.
+
 - **Plain-text composer** (#157, second slice of Compose/send #30): a "New message" button on the
   inbox header opens a modal composer — pick the sending account, address To/Cc/Bcc (comma-,
   semicolon- or newline-separated), write a subject and a plain-text body, attach files via a native

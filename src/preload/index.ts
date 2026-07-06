@@ -86,6 +86,9 @@ const mailAPI = {
   /** A message's body + attachments, live-fetched on demand when it is opened (#29). */
   getMessageBody: (messageId: number) => invokeIpc(IpcChannel.MailMessageBody, { messageId }),
 
+  /** Reply/forward addressing + threading + quoted body for a message; null if it's gone (#158). */
+  getReplyContext: (messageId: number) => invokeIpc(IpcChannel.MailReplyContext, { messageId }),
+
   /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
   downloadAttachment: (attachmentId: number) =>
     invokeIpc(IpcChannel.MailDownloadAttachment, { attachmentId }),

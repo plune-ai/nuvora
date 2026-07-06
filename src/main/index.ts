@@ -109,7 +109,12 @@ app.whenReady().then(() => {
     await copyFile(sourcePath, result.filePath)
     return { saved: true, path: result.filePath }
   }
-  registerMessageHandlers(ipcMain, { dao, fetchBody: syncManager.fetchBody, saveAttachment })
+  registerMessageHandlers(ipcMain, {
+    dao,
+    fetchBody: syncManager.fetchBody,
+    fetchReplyContext: syncManager.fetchReplyContext,
+    saveAttachment
+  })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.
   // The picker is the one bit that needs Electron's dialog + fs, injected so the handler stays
   // testable. Multi-select; a size stat failure is non-fatal (null size, still attachable).

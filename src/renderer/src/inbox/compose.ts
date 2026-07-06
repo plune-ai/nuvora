@@ -16,6 +16,9 @@ export interface ComposeDraft {
   subject: string
   body: string
   attachments: PickedAttachment[]
+  /** RFC 5322 threading headers when this draft is a reply (#158); absent for a fresh compose. */
+  inReplyTo?: string
+  references?: string
 }
 
 /** A blank draft, optionally pre-selecting the sending account. */
@@ -53,6 +56,9 @@ export function toComposedMessage(draft: ComposeDraft): ComposedMessage {
     ...(bcc.length > 0 ? { bcc } : {}),
     subject: draft.subject,
     text: draft.body,
+    // Threading headers ride along only for a reply (#158) — a fresh compose leaves them unset.
+    ...(draft.inReplyTo ? { inReplyTo: draft.inReplyTo } : {}),
+    ...(draft.references ? { references: draft.references } : {}),
     ...(draft.attachments.length > 0
       ? { attachments: draft.attachments.map((a) => ({ filename: a.filename, path: a.path })) }
       : {})

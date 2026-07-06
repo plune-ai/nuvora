@@ -129,6 +129,26 @@ describe('sendMessage — envelope', () => {
     expect(t.sent[0]).toMatchObject({ to: ['to@x.com'], subject: 'hi', html: '<p>hi</p>' })
   })
 
+  it('carries reply threading headers (In-Reply-To / References) into the envelope', async () => {
+    const t = fakeTransport()
+    const reply: ComposedMessage = {
+      to: ['a@x.com'],
+      subject: 'Re: hi',
+      text: 'body',
+      inReplyTo: '<m1@x>',
+      references: '<m0@x> <m1@x>'
+    }
+    await sendMessage(account(), store('secret'), reply, { createTransport: t.createTransport })
+    expect(t.sent[0]).toMatchObject({ inReplyTo: '<m1@x>', references: '<m0@x> <m1@x>' })
+  })
+
+  it('leaves the threading headers unset for a non-reply message', async () => {
+    const t = fakeTransport()
+    await sendMessage(account(), store('secret'), msg, { createTransport: t.createTransport })
+    expect(t.sent[0].inReplyTo).toBeUndefined()
+    expect(t.sent[0].references).toBeUndefined()
+  })
+
   it('carries cc/bcc and attachments (inline cid included) through to the envelope', async () => {
     const t = fakeTransport()
     const full: ComposedMessage = {

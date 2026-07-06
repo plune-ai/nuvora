@@ -62,6 +62,20 @@ describe('toComposedMessage', () => {
     expect(msg).not.toHaveProperty('attachments')
   })
 
+  it('carries reply threading headers (In-Reply-To / References) when the draft is a reply', () => {
+    const msg = toComposedMessage(
+      draft({ inReplyTo: '<m1@x>', references: '<m0@x> <m1@x>', body: 'reply body' })
+    )
+    expect(msg.inReplyTo).toBe('<m1@x>')
+    expect(msg.references).toBe('<m0@x> <m1@x>')
+  })
+
+  it('omits the threading headers for a plain compose (no reply)', () => {
+    const msg = toComposedMessage(draft())
+    expect(msg).not.toHaveProperty('inReplyTo')
+    expect(msg).not.toHaveProperty('references')
+  })
+
   it('carries cc, bcc and attachments (as filename + path) when present', () => {
     const msg = toComposedMessage(
       draft({

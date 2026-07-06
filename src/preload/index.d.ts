@@ -15,6 +15,7 @@ import type {
   NetworkChangedResult,
   OAuthAccountResult,
   PickedAttachment,
+  ReplyContext,
   SendMessageResult,
   SyncCancelResult,
   ThreadView
@@ -42,6 +43,8 @@ export interface MailbirdApi {
   getThread: (messageId: number) => Promise<ThreadView>
   /** A message's body + attachments, live-fetched on demand when it is opened (#29). */
   getMessageBody: (messageId: number) => Promise<MessageBody>
+  /** Reply/forward addressing + threading + quoted body for a message; null if it's gone (#158). */
+  getReplyContext: (messageId: number) => Promise<ReplyContext | null>
   /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
   downloadAttachment: (attachmentId: number) => Promise<DownloadResult>
   /** Send a composed message via SMTP for the given account; resolves with a typed outcome (#157). */

@@ -9,6 +9,10 @@ export interface ComposerProps {
   accounts: AccountSummary[]
   /** Pre-selected sender — the inbox's current account scope, or the first account for "all". */
   defaultAccountId: number | null
+  /** A prefilled draft for a Reply / Reply All / Forward (#158); omit for a blank compose. */
+  initialDraft?: ComposeDraft
+  /** Dialog title / aria-label; defaults to "New message". Reply/forward pass their own. */
+  title?: string
   onClose: () => void
 }
 
@@ -36,8 +40,16 @@ function sendErrorHint(kind: SendErrorKind): string {
  * recipient parsing, validation and the draft→wire mapping live in `compose.ts` where they're
  * unit-tested. Rich-text body + inline images are a follow-up; this slice sends `text` only.
  */
-function Composer({ accounts, defaultAccountId, onClose }: ComposerProps): React.JSX.Element {
-  const [draft, setDraft] = useState<ComposeDraft>(() => emptyDraft(defaultAccountId))
+function Composer({
+  accounts,
+  defaultAccountId,
+  initialDraft,
+  title = 'New message',
+  onClose
+}: ComposerProps): React.JSX.Element {
+  const [draft, setDraft] = useState<ComposeDraft>(
+    () => initialDraft ?? emptyDraft(defaultAccountId)
+  )
   const [status, setStatus] = useState<SendStatus>({ kind: 'idle' })
   const sending = status.kind === 'sending'
 
@@ -100,13 +112,13 @@ function Composer({ accounts, defaultAccountId, onClose }: ComposerProps): React
         className="compose"
         role="dialog"
         aria-modal="true"
-        aria-label="New message"
+        aria-label={title}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !sending) onClose()
         }}
       >
         <header className="compose__header">
-          <span className="compose__title">New message</span>
+          <span className="compose__title">{title}</span>
           <button
             type="button"
             className="compose__close"

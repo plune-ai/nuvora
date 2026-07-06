@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { BrowserWindow } from 'electron'
 import { IpcChannel, type ConnectionStateEvent } from '../src/shared/ipc'
@@ -7,6 +7,7 @@ import type { SecretStore } from '../src/main/accounts/secrets'
 import { createSyncManager, type SyncManager, type SyncManagerDeps } from '../src/main/sync/manager'
 import { SyncCancelledError, syncAccount } from '../src/main/sync/engine'
 import type { WatchActivity } from '../src/main/sync/idle'
+import type { MessageEnvelope } from '../src/main/sync/reply-context'
 import type { Folder, Message } from '../src/main/db/models'
 
 // The manager is pure scheduling glue: a queue, a per-account AbortController registry,
@@ -42,6 +43,10 @@ function harness(
     maxConnectionsPerAccount?: number
     /** When true the fake `ensureBody` rejects — to test fetchBody's cleanup on failure (#29). */
     failBodyFetch?: boolean
+    /** The ENVELOPE the fake `fetchOne` returns for the reply-context dofetch (#158). */
+    replyEnvelope?: MessageEnvelope
+    /** When true the fake `fetchOne` rejects — to test fetchReplyContext's degraded fallback (#158). */
+    failReplyFetch?: boolean
   } = {}
 ): {
   manager: SyncManager
@@ -58,6 +63,7 @@ function harness(
   seedMessage: (m: Partial<Message>) => void
   seedFolder: (f: Partial<Folder>) => void
   bodyFetches: () => Array<{ id: number }>
+  replyFetches: () => Array<{ uid: number }>
   mailboxOpens: () => Array<{ path: string; readOnly?: boolean }>
   mailboxCloses: () => number
 } {
@@ -110,6 +116,8 @@ function harness(
   // The on-open body fetch (#29) selects the message's folder read-only, then closes it.
   const mailboxOpens: Array<{ path: string; readOnly?: boolean }> = []
   let mailboxCloses = 0
+  // The reply-context dofetch (#158) runs a single ENVELOPE fetchOne by UID over the same client.
+  const replyFetches: Array<{ uid: number }> = []
   const fakeClient = {
     logout: async (): Promise<void> => {
       logouts += 1
@@ -121,6 +129,11 @@ function harness(
     },
     mailboxClose: async (): Promise<void> => {
       mailboxCloses += 1
+    },
+    fetchOne: async (uid: number): Promise<unknown> => {
+      replyFetches.push({ uid })
+      if (opts.failReplyFetch) throw new Error('envelope fetch failure')
+      return { envelope: opts.replyEnvelope }
     }
   }
   const openImapFake = (async () => {
@@ -186,6 +199,7 @@ function harness(
     seedMessage: (m: Partial<Message>): void => void messageRows.set(m.id as number, m),
     seedFolder: (f: Partial<Folder>): void => void folderRows.set(f.id as number, f),
     bodyFetches: (): Array<{ id: number }> => bodyFetches,
+    replyFetches: (): Array<{ uid: number }> => replyFetches,
     mailboxOpens: (): Array<{ path: string; readOnly?: boolean }> => mailboxOpens,
     mailboxCloses: (): number => mailboxCloses
   }
@@ -589,5 +603,61 @@ describe('createSyncManager — on-open body fetch (#29)', () => {
     await expect(h.manager.fetchBody(1)).rejects.toThrow() // rethrown for the IPC handler to log
     expect(h.mailboxCloses()).toBe(1) // finally ran — no leaked mailbox
     expect(h.logouts()).toBe(1) // finally ran — no leaked connection/permit
+  })
+})
+
+describe('createSyncManager — reply context dofetch (#158)', () => {
+  it('dofetches the ENVELOPE (folder read-only) by UID, then closes + logs out, merging its Cc', async () => {
+    const h = harness({ replyEnvelope: { cc: [{ address: 'c@x.com' }] } })
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, message_id: '<m@x>' })
+
+    const ctx = await h.manager.fetchReplyContext(1)
+
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: true }]) // never marks \Seen
+    expect(h.replyFetches()).toEqual([{ uid: 5 }])
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.logouts()).toBe(1)
+    expect(ctx?.cc).toEqual([{ name: null, address: 'c@x.com' }]) // taken from the fetched envelope
+    expect(ctx?.messageId).toBe('<m@x>') // threading still from the row
+  })
+
+  it('builds from the row without opening a connection when the message has no UID (offline/draft)', async () => {
+    const h = harness()
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: null, from_address: 'a@x.com' })
+
+    const ctx = await h.manager.fetchReplyContext(1)
+    expect(h.opens()).toBe(0) // nothing to fetch → no socket
+    expect(ctx?.from).toEqual([{ name: null, address: 'a@x.com' }])
+    expect(ctx?.cc).toEqual([]) // no envelope → no fresh Cc
+  })
+
+  it('degrades to the row (resolves, does not throw) and still cleans up when the dofetch fails', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const h = harness({ failReplyFetch: true })
+    h.seedFolder({ id: 10, name: 'INBOX' })
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5, from_address: 'a@x.com' })
+
+    const ctx = await h.manager.fetchReplyContext(1) // resolves — a reply must not be blocked
+    expect(ctx?.from).toEqual([{ name: null, address: 'a@x.com' }]) // row fallback
+    expect(ctx?.cc).toEqual([])
+    expect(h.mailboxCloses()).toBe(1) // finally ran — no leaked mailbox
+    expect(h.logouts()).toBe(1) // finally ran — no leaked connection/permit
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('returns null for an unknown message, without opening a connection', async () => {
+    const h = harness()
+    expect(await h.manager.fetchReplyContext(404)).toBeNull()
+    expect(h.opens()).toBe(0)
+  })
+
+  it('returns null when the folder row is missing (nothing to select)', async () => {
+    const h = harness()
+    h.seedMessage({ id: 1, account_id: 1, folder_id: 10, uid: 5 }) // no folder seeded
+    expect(await h.manager.fetchReplyContext(1)).toBeNull()
+    expect(h.opens()).toBe(0)
   })
 })
