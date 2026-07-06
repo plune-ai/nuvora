@@ -1090,6 +1090,65 @@
   color: #d14343;
 }
 
+/* ---- Full-text search (#33) ------------------------------------------- */
+/* Persistent search box in the header; a non-blank query switches the feed to results. */
+.inbox-search {
+  flex: 1 1 auto;
+  min-width: 140px;
+  max-width: 420px;
+  padding: 7px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-bg);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.inbox-search:focus {
+  outline: none;
+  border-color: var(--nv-action);
+  background: var(--nv-surface);
+}
+
+/* Filter bar under the header, shown only while searching (account / folder / date / attachments). */
+.inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+  font-size: 13px;
+  color: var(--nv-text-muted);
+}
+
+.inbox-filters__select,
+.inbox-filters input[type='date'] {
+  padding: 5px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.inbox-filters__date,
+.inbox-filters__attach {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Matched terms inside a result row's excerpt (FTS5 snippet(), rendered as escaped React nodes). */
+.msg-row__snippet mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #fff2a8;
+  color: inherit;
+}
+
 @keyframes inbox-spin {
   to {
     transform: rotate(360deg);

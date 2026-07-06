@@ -237,7 +237,18 @@ prefixed — so operators or quotes in the input can't inject FTS syntax or rais
 syntax error (an all-punctuation query simply matches nothing). Hits are ranked by
 `bm25()` and returned with a `<mark>`-highlighted `snippet()`, narrowed by optional
 account / folder / date-range / attachment filters (bound params). The `mail:search`
-IPC exposes it; the search UI that drives it is a later slice.
+IPC exposes it.
+
+The inbox drives it: a non-blank query in the header search box switches the feed to
+results (the same virtualized `MessageList`, since a hit is just an `InboxMessage` plus
+a `highlight`), with a filter bar for account / folder / date range / attachments.
+`src/renderer/src/inbox/search.ts` holds the pure pieces — `buildFilters` maps the form
+to the IPC filters (blank fields omitted, dates to an inclusive local-day ms window), and
+`splitHighlight` splits the `snippet()` excerpt into plain / matched runs the row renders
+as React text nodes and `<mark>`. That last part is a security boundary: the excerpt is
+**not** HTML-escaped by FTS5, so it is never fed to `dangerouslySetInnerHTML` — React
+escapes each run, so a subject like `<img onerror=…>` renders as text. Results are a
+read-only snapshot (triage / multi-select are off; re-running the query refreshes them).
 
 ### Secret storage (#24)
 

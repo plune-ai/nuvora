@@ -13,7 +13,13 @@ All notable changes to this project are documented here. The format is based on
   no changes to the sync engine. A new `mail:search` IPC sanitises the query (user text
   can't inject FTS syntax), ranks hits by relevance (`bm25`), and returns a
   `<mark>`-highlighted `snippet()` per result, with filters for account, folder, date
-  range and attachments. The search UI that drives it is the next slice.
+  range and attachments.
+- Search UI (#33, UI slice). A header search box switches the inbox feed to ranked results
+  (reusing the virtualized message list), with a filter bar for account, folder, date range
+  and attachments. Matched terms are highlighted; the `snippet()` excerpt is rendered as
+  escaped React text nodes (never `dangerouslySetInnerHTML`), so message content can't inject
+  HTML. Results are a read-only snapshot — opening a hit opens the reading pane; per-row triage
+  and multi-select are a follow-up.
 
 ### Changed
 
