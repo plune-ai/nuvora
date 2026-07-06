@@ -19,6 +19,8 @@ import type {
   PickedAttachment,
   ReplyContext,
   SaveDraftResult,
+  SearchFilters,
+  SearchResultMessage,
   SendMessageResult,
   SyncCancelResult,
   ThreadView
@@ -60,6 +62,8 @@ export interface MailbirdApi {
   deleteDraft: (messageId: number) => Promise<void>
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => Promise<InboxMessage[]>
+  /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
+  search: (query: string, filters?: SearchFilters) => Promise<SearchResultMessage[]>
   /** Set a message's read/star flags (#32); optimistic — resolves once main has queued the change. */
   setFlags: (messageId: number, changes: MessageFlagChanges) => Promise<void>
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */

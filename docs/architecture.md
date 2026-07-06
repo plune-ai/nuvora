@@ -220,6 +220,25 @@ On startup `initDatabase()` calls `runMigrations()`, which:
 The runner is unit-tested in `test/migrations.test.ts` (ordering, skip-applied,
 rollback); the real DDL is applied against the engine by `npm run smoke:db`.
 
+### Full-text search (#33)
+
+Search runs on an FTS5 **external-content** index, `messages_fts` (migration v6),
+mirroring each message's `subject`, `from_name`, `from_address`, `to_addresses` and
+`body_text`. External content means the searchable text is not duplicated — the
+virtual table holds only the inverted index, keyed to a message by
+`rowid = messages.id`. Three triggers (`AFTER INSERT / UPDATE / DELETE ON messages`)
+keep it in step, so indexing rides the existing sync and body-fetch writes with no
+sync-engine changes; the `UPDATE` trigger fires only when an indexed column changes,
+so a flag-only write (mark-read, star) skips re-indexing.
+
+`dao.messages.search()` runs the query. `buildMatchQuery` (`src/main/mail/search.ts`)
+turns raw user text into a safe FTS5 `MATCH` expression — each term quoted and
+prefixed — so operators or quotes in the input can't inject FTS syntax or raise a
+syntax error (an all-punctuation query simply matches nothing). Hits are ranked by
+`bm25()` and returned with a `<mark>`-highlighted `snippet()`, narrowed by optional
+account / folder / date-range / attachment filters (bound params). The `mail:search`
+IPC exposes it; the search UI that drives it is a later slice.
+
 ### Secret storage (#24)
 
 Account credentials (IMAP/SMTP passwords, OAuth token bundles) are encrypted with

@@ -89,7 +89,7 @@ try {
   // v4/v5 DDL runs against the real (better-sqlite3 / Electron ABI) engine; Vitest exercises
   // it on node:sqlite.
   const migrationsDir = dirname(schema3Path)
-  for (const name of ['004_sync_checkpoint.sql', '005_message_flags.sql']) {
+  for (const name of ['004_sync_checkpoint.sql', '005_message_flags.sql', '006_messages_fts.sql']) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
   const messageCols = new Set(db.pragma('table_info(messages)').map((c) => c.name))
@@ -182,6 +182,50 @@ try {
   const finalSubject = db.prepare('SELECT subject FROM messages WHERE id = ?').get(firstId).subject
   assert.strictEqual(finalSubject, 'v2', 'upsert did not update the row in place')
   console.log('[db-smoke] #79 messages upsert OK — RETURNING id stable on update, no duplicate')
+
+  // #33: FTS5 full-text search against the real engine — the virtual table + triggers from
+  // migration v6. Vitest exercises the query logic on node:sqlite; this is the only place the
+  // FTS DDL/triggers run under the actual better-sqlite3 / Electron ABI, proving it ships FTS5.
+  db.prepare(
+    "INSERT INTO accounts (email, provider, auth_type) VALUES ('fts@x.com','imap','password')"
+  ).run()
+  const ftsAcc = db.prepare("SELECT id FROM accounts WHERE email = 'fts@x.com'").get().id
+  const ftsFolder = Number(
+    db.prepare("INSERT INTO folders (account_id, name) VALUES (?, 'INBOX')").run(ftsAcc)
+      .lastInsertRowid
+  )
+  const insMsg = db.prepare(
+    'INSERT INTO messages (account_id, folder_id, uid, subject, body_text) VALUES (?, ?, ?, ?, ?)'
+  )
+  insMsg.run(ftsAcc, ftsFolder, 1, 'Invoice for April', 'Your payment is due next week')
+  insMsg.run(ftsAcc, ftsFolder, 2, 'Lunch plans', 'see you at noon')
+  // AI trigger indexed both; MATCH finds only the invoice by a body term, with a highlighted snippet.
+  const hits = db
+    .prepare(
+      `SELECT m.subject AS subject, snippet(messages_fts, -1, '[', ']', '…', 8) AS snip
+       FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid
+       WHERE messages_fts MATCH '"payment"*' ORDER BY bm25(messages_fts) LIMIT 5`
+    )
+    .all()
+  assert.strictEqual(hits.length, 1, 'FTS MATCH should find exactly the invoice message')
+  assert.strictEqual(hits[0].subject, 'Invoice for April', 'FTS returned the wrong message')
+  assert.ok(hits[0].snip.includes('[payment]'), 'snippet() should highlight the matched term')
+  const countMatch = db.prepare('SELECT COUNT(*) AS n FROM messages_fts WHERE messages_fts MATCH ?')
+  // AU trigger: change the indexed body, the index follows (old term gone, new term found).
+  const invId = db
+    .prepare('SELECT id FROM messages WHERE uid = 1 AND folder_id = ?')
+    .get(ftsFolder).id
+  db.prepare("UPDATE messages SET body_text = 'refund processed' WHERE id = ?").run(invId)
+  assert.strictEqual(
+    countMatch.get('"payment"*').n,
+    0,
+    'AU trigger should re-index the old term away'
+  )
+  assert.strictEqual(countMatch.get('"refund"*').n, 1, 'AU trigger should index the new body term')
+  // AD trigger: deleting the message drops it from the index.
+  db.prepare('DELETE FROM messages WHERE id = ?').run(invId)
+  assert.strictEqual(countMatch.get('"refund"*').n, 0, 'AD trigger should remove a deleted row')
+  console.log('[db-smoke] #33 FTS5 OK — MATCH+bm25+snippet, AI/AU/AD triggers maintain the index')
 
   console.log(
     `[db-smoke] OK — wrote+read row, journal_mode=${mode}, schema tables=${expectedTables.length}, abi=${process.versions.modules}`
