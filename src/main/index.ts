@@ -3,12 +3,12 @@ import type { OpenDialogOptions } from 'electron'
 import { join, basename } from 'path'
 import { copyFile, stat } from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { registerIpcHandlers, handleIpc } from '@main/ipc'
+import { registerIpcHandlers, handleIpc, emitToWindow } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
 import { registerMailHandlers } from '@main/mail/ipc'
 import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message'
 import { registerSendHandlers } from '@main/mail/send-ipc'
-import { sendMessage } from '@main/mail/send'
+import { createOutbox } from '@main/mail/outbox'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
@@ -86,6 +86,17 @@ app.whenReady().then(() => {
     attachmentStore,
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null
   })
+  // Offline outbox (#31): every send is persisted here first, then delivered and replayed with
+  // backoff — so a send never dies with a dropped connection. Queue counts push to the renderer's
+  // indicator; the SMTP transport is the module's own default (no IMAP pool involved).
+  const outbox = createOutbox({
+    dao,
+    store: secretStore,
+    emit: (counts) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.OutboxChanged, counts)
+    }
+  })
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -137,9 +148,8 @@ app.whenReady().then(() => {
     )
   }
   registerSendHandlers(ipcMain, {
-    dao,
-    store: secretStore,
-    sendMessage,
+    // #31: sends go through the offline outbox (persist → deliver → replay), not straight to SMTP.
+    send: outbox.enqueueAndSend,
     pickAttachments,
     // Drafts (#159): the IMAP APPEND / expunge live on the sync manager (it owns the connection pool).
     saveDraft: syncManager.saveDraft,
@@ -155,11 +165,21 @@ app.whenReady().then(() => {
   // reconnect now, instead of waiting out a backoff or a dead socket's slow TCP timeout.
   // ponytail: not debounced — a wake that also fires 'online' re-arms twice (harmless: the first
   // reconnect is aborted and superseded). Coalesce on a short timer only if that ever churns.
-  powerMonitor.on('resume', () => syncManager.rearmWatchers())
+  // #31: connectivity restored also replays the outbox — a queued send retries at once (backoff
+  // reset) instead of waiting out its exponential wait, mirroring the push re-arm above.
+  powerMonitor.on('resume', () => {
+    syncManager.rearmWatchers()
+    void outbox.drain({ resetBackoff: true })
+  })
   handleIpc(ipcMain, IpcChannel.NetworkChanged, ({ online }) => {
-    if (online) syncManager.rearmWatchers()
+    if (online) {
+      syncManager.rearmWatchers()
+      void outbox.drain({ resetBackoff: true })
+    }
     return { rearmed: online }
   })
+  // Replay any mail left queued from a previous session (#31) once the app is up.
+  void outbox.drain()
   // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
   // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
   // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on

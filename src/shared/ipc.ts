@@ -52,6 +52,8 @@ export const IpcChannel = {
   SyncProgress: 'sync:progress',
   /** Push (main → renderer): an account's connection state changed (#89). */
   SyncConnection: 'sync:connection',
+  /** Push (main → renderer): the outbox queue changed — counts of unsent/sending/failed mail (#31). */
+  OutboxChanged: 'outbox:changed',
   /** Request/response: cancel an account's in-flight initial sync (#82). */
   SyncCancel: 'sync:cancel',
   /** Request/response: renderer reports a network online/offline transition so main can
@@ -136,6 +138,22 @@ export interface ConnectionStateEvent {
 /** Result of {@link IpcChannel.SyncCancel}: whether an in-flight sync was found and aborted. */
 export interface SyncCancelResult {
   cancelled: boolean
+}
+
+/**
+ * Payload for {@link IpcChannel.OutboxChanged}: the outbox queue's health, rolled up across all
+ * accounts (#31). The renderer collapses it to a single indicator — `sending` while a message is
+ * actively going out, else `queued` while unsent mail waits for connectivity, else `error` when a
+ * queued message gave up (or hit a hard reject), else hidden. A message queued offline leaves a
+ * visible trace here after the composer closes, so it isn't silently forgotten.
+ */
+export interface OutboxCounts {
+  /** Unsent messages waiting to retry (offline / transient failure) — the "queued" state. */
+  queued: number
+  /** Messages currently being delivered — the "sending" state. */
+  sending: number
+  /** Messages that exhausted retries or hit a hard reject and need attention — the "error" state. */
+  failed: number
 }
 
 /**
@@ -343,12 +361,18 @@ export interface PickedAttachment {
 }
 
 /**
- * Result of {@link IpcChannel.MailSend}. An expected send failure (bad credentials, offline,
- * rejected recipient) is a data outcome carrying the transport's {@link SendErrorKind}, not a
- * thrown IPC error — so the compose UI can steer the user (re-auth vs retry) off `kind`.
+ * Result of {@link IpcChannel.MailSend}. Every send is first persisted to the outbox (#31), so a
+ * message is never lost, then delivery is attempted at once:
+ * - `ok:true, queued:false` — delivered now; carries the accepted/rejected recipients.
+ * - `ok:true, queued:true` — offline / a transient failure; the message stays in the outbox and
+ *   replays with backoff. The composer confirms "queued" rather than "sent".
+ * - `ok:false` — a hard failure (bad credentials, rejected recipient) that retrying won't fix; the
+ *   {@link SendErrorKind} steers the user (re-auth vs give up) and the outbox row is dropped (the
+ *   composer keeps the draft to resend).
  */
 export type SendMessageResult =
-  | { ok: true; messageId: string; accepted: string[]; rejected: string[] }
+  | { ok: true; queued?: false; messageId: string; accepted: string[]; rejected: string[] }
+  | { ok: true; queued: true }
   | { ok: false; kind: SendErrorKind; message: string }
 
 /** How a send failed — mirrors `main/mail/send.ts` (re-declared here to keep this module Node-free). */
@@ -447,6 +471,7 @@ export interface IpcEventMap {
   'mail:flags': MailFlagsEvent
   'sync:progress': SyncProgressEvent
   'sync:connection': ConnectionStateEvent
+  'outbox:changed': OutboxCounts
 }
 
 /**
@@ -554,5 +579,6 @@ export const IpcEventChannels = [
   IpcChannel.MailNew,
   IpcChannel.MailFlags,
   IpcChannel.SyncProgress,
-  IpcChannel.SyncConnection
+  IpcChannel.SyncConnection,
+  IpcChannel.OutboxChanged
 ] as const satisfies readonly (keyof IpcEventMap)[]

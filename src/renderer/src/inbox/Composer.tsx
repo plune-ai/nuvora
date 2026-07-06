@@ -27,6 +27,8 @@ type SendStatus =
   | { kind: 'saving' }
   | { kind: 'error'; message: string }
   | { kind: 'sent'; rejected: string[] }
+  // Persisted to the offline outbox (#31) — will deliver when connectivity returns.
+  | { kind: 'queued' }
 
 /** A recovery hint keyed off the transport's failure {@link SendErrorKind} — re-auth vs retry vs give up. */
 function sendErrorHint(kind: SendErrorKind): string {
@@ -103,11 +105,16 @@ function Composer({
       setStatus({ kind: 'sending' })
       try {
         const result = await window.mailAPI.sendMessage(accountId, toComposedMessage(draft))
-        if (result.ok) {
+        if (result.ok && !result.queued) {
           // The message went out — drop the draft it came from (#159), best-effort. A stored draft
           // must not outlive a successful send; a delete fault self-heals on the next sync.
           if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
           setStatus({ kind: 'sent', rejected: result.rejected })
+        } else if (result.ok) {
+          // Queued to the offline outbox (#31): it'll deliver on reconnect. Keep the origin draft as
+          // a safety net until delivery is confirmed — there's no outbox-recovery UI yet, so dropping
+          // it now would risk the only copy if the queued send later hard-fails.
+          setStatus({ kind: 'queued' })
         } else {
           setStatus({ kind: 'error', message: `${sendErrorHint(result.kind)} (${result.message})` })
         }
@@ -178,6 +185,16 @@ function Composer({
                 Not delivered to: {status.rejected.join(', ')}
               </span>
             ) : null}
+            <button type="button" className="compose__send" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        ) : status.kind === 'queued' ? (
+          <div className="compose__sent" role="status" aria-live="polite">
+            <span className="compose__sent-icon" aria-hidden="true">
+              🕓
+            </span>
+            <span>Message queued — it’ll send when you’re back online.</span>
             <button type="button" className="compose__send" onClick={onClose}>
               Close
             </button>

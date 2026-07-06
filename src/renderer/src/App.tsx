@@ -5,6 +5,7 @@ import AddAccount from './onboarding/AddAccount'
 import InboxApp from './inbox/InboxApp'
 import SyncProgress from './components/SyncProgress'
 import SyncStatus from './components/SyncStatus'
+import OutboxStatus from './components/OutboxStatus'
 
 function App(): React.JSX.Element | null {
   // Onboarding until the first account exists, then the unified inbox (#28). `null` while
@@ -42,6 +43,7 @@ function App(): React.JSX.Element | null {
     <>
       {accounts.length === 0 ? <AddAccount /> : <InboxApp />}
       <SyncStatus />
+      <OutboxStatus />
       <SyncProgress />
     </>
   )
