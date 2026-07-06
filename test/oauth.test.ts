@@ -161,6 +161,27 @@ describe('loadGoogleOAuthConfig', () => {
       /OAUTH_NOT_CONFIGURED|not configured/
     )
   })
+  it('falls back to the bundled client when the env has none (#131 packaged build)', () => {
+    const cfg = loadGoogleOAuthConfig({} as NodeJS.ProcessEnv, {
+      clientId: 'bundled-id',
+      clientSecret: 'bundled-sec'
+    })
+    expect(cfg).toEqual({ clientId: 'bundled-id', clientSecret: 'bundled-sec' })
+  })
+  it('lets the env override the bundled client (dev .env wins over the baked-in default)', () => {
+    const cfg = loadGoogleOAuthConfig(
+      {
+        GOOGLE_OAUTH_CLIENT_ID: 'env-id',
+        GOOGLE_OAUTH_CLIENT_SECRET: 'env-sec'
+      } as NodeJS.ProcessEnv,
+      { clientId: 'bundled-id', clientSecret: 'bundled-sec' }
+    )
+    expect(cfg).toEqual({ clientId: 'env-id', clientSecret: 'env-sec' })
+  })
+  it('still throws when neither the env nor the bundled config has a client id', () => {
+    expect(() => loadGoogleOAuthConfig({} as NodeJS.ProcessEnv, {})).toThrow(OAuthError)
+    expect(() => loadGoogleOAuthConfig({} as NodeJS.ProcessEnv, {})).toThrow(/not configured/)
+  })
 })
 
 describe('runLoopbackAuth', () => {

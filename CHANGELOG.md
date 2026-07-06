@@ -18,6 +18,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Google OAuth sign-in was impossible in a **packaged build** (#131). A shipped app can't read
+  `.env` — it's excluded from the bundle — so `loadGoogleOAuthConfig` never saw
+  `GOOGLE_OAUTH_CLIENT_ID` and Google sign-in stayed `OAUTH_NOT_CONFIGURED` outside `npm run dev`.
+  The release build now **bakes the client in at compile time**: `electron.vite.config.ts` `define`s
+  the id/secret from the build machine's environment (CI secrets), Rollup replaces the tokens with
+  string literals, and a new `bundled-config.ts` reads them. `loadGoogleOAuthConfig` uses them only
+  as a fallback **behind** the live environment, so the dev `.env` path is unchanged and a build with
+  no client set still behaves as before. No secret is committed or shipped in the repo. (Microsoft
+  OAuth #22 has the same env-only limitation but stays out of scope — it's inert until Entra
+  registration.)
+
 - Google OAuth sign-in was unusable in `npm run dev` even with a valid
   `GOOGLE_OAUTH_CLIENT_ID` in `.env` (#21 follow-up). Neither Node nor Electron
   auto-loads a `.env` file, so the main process never saw the variable and the flow
