@@ -27,6 +27,11 @@ All notable changes to this project are documented here. The format is based on
   hits by `bm25`, and joins each to its message (subject, sender, date) for "jump to message"
   context; unnamed inline parts (cid logos) and attachments of deleted messages are excluded.
   Optional account, folder and date-range filters. The results UI is a follow-up.
+- Attachments mode (#34, UI slice). A new "Attachments" entry in the sidebar switches the feed to
+  an attachment search: type a name or type, and each hit shows the file (icon by MIME, name, size)
+  with its message context (subject, sender, date). Clicking a hit jumps to that message in the
+  reading pane; a download button saves the file (reusing the #29 path). Account/folder/date filters,
+  as in mail search. Inline preview of a hit (image thumbnail, PDF embed) is a follow-up.
 
 ### Changed
 

@@ -84,6 +84,10 @@
   background: linear-gradient(135deg, #f0a63d 0%, #d8722c 100%);
 }
 
+.sidebar__square--attachments {
+  background: linear-gradient(135deg, #3fb984 0%, #39b6c8 100%);
+}
+
 .sidebar__label {
   flex: 1 1 auto;
   overflow: hidden;
@@ -1159,4 +1163,116 @@
   .inbox-state__spinner {
     animation: none;
   }
+}
+
+/* ---- Attachment search rows (#34.2) ----------------------------------- */
+/* Same row shape as .msg-row: a MIME-icon tile, a two-line body (filename + size, then the
+   message context), and a dimmed-until-hover download button. react-window supplies the height. */
+.attach-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 0 20px 0 0;
+  border-bottom: 1px solid var(--nv-border);
+  cursor: default;
+}
+
+.attach-row:hover {
+  background: var(--nv-hover);
+}
+
+.attach-row--selected,
+.attach-row--selected:hover {
+  background: var(--nv-selected);
+}
+
+.attach-row__stripe {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 3px;
+}
+
+.attach-row__icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 14px;
+  font-size: 18px;
+}
+
+.attach-row__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.attach-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.attach-row__name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+}
+
+.attach-row__size {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.attach-row__context {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.attach-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+}
+
+.attach-row__meta {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+}
+
+.attach-row__download {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1;
+  font-size: 15px;
+  opacity: 0.45;
+  filter: grayscale(0.5);
+  transition:
+    opacity 0.12s ease,
+    filter 0.12s ease;
+}
+
+.attach-row:hover .attach-row__download,
+.attach-row__download:focus-visible {
+  opacity: 0.9;
+  filter: none;
+}
+
+.attach-row__download:hover {
+  opacity: 1;
 }
