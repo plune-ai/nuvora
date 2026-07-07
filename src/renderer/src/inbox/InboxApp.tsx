@@ -418,6 +418,7 @@ function InboxApp(): React.JSX.Element {
         selected={selected}
         onSelect={selectScope}
         onDropToFolder={dropToFolder}
+        onFoldersChanged={reload}
       />
       <main
         className={`inbox-main${

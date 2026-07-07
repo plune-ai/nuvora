@@ -51,6 +51,12 @@ All notable changes to this project are documented here. The format is based on
   mail; a failure rejects the renderer call with the reason to show. Deleting a folder cascades to its
   messages and attachments (and their search index). The folder-management UI (sidebar affordances) is
   the next slice.
+- Folder management from the sidebar (#35, slice 2, UI). A "+ New folder" button under each account
+  adds a folder inline; right-clicking a folder opens a context menu (the same surface as the message
+  rows) with Rename — which turns the name into an inline input — and a destructive Delete, which asks
+  for confirmation inline (naming that deleting the folder also removes its mail) before running. Each
+  action drives the `folder:create` / `folder:rename` / `folder:delete` IPC from the backend slice and
+  refreshes the sidebar; a failure shows the reason under that account. Renderer-only — no new IPC.
 
 ### Changed
 
