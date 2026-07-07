@@ -1,8 +1,11 @@
 import type { AccountSummary } from '@shared/ipc'
 import { accountColor, accountLabel, totalUnread } from './util'
 
-/** What the message feed is scoped to: every account's INBOX, one account's INBOX, or all drafts (#159). */
-export type InboxSelection = number | 'all' | 'drafts'
+/**
+ * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
+ * (#159), or the attachments search across all mail (#34.2).
+ */
+export type InboxSelection = number | 'all' | 'drafts' | 'attachments'
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -47,6 +50,18 @@ function Sidebar({ accounts, selected, onSelect }: SidebarProps): React.JSX.Elem
       >
         <span className="sidebar__square sidebar__square--drafts" aria-hidden="true" />
         <span className="sidebar__label">Drafts</span>
+      </button>
+
+      {/* Attachments search (#34.2): a global entry that searches attachment names/types across
+          every account and jumps to the containing message. No badge — it's a search, not a feed. */}
+      <button
+        type="button"
+        className={`sidebar__item${selected === 'attachments' ? ' sidebar__item--active' : ''}`}
+        aria-current={selected === 'attachments' ? 'true' : undefined}
+        onClick={() => onSelect('attachments')}
+      >
+        <span className="sidebar__square sidebar__square--attachments" aria-hidden="true" />
+        <span className="sidebar__label">Attachments</span>
       </button>
 
       {accounts.map((account) => (

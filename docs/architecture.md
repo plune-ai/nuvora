@@ -266,8 +266,16 @@ sender / date for the "jump to message" context. Two kinds of row never surface:
 unnamed inline parts (a signature's cid logo has no filename) are excluded by
 `filename IS NOT NULL`, and attachments of locally-deleted messages by the join's
 `messages.deleted = 0`. Optional account / folder / date-range filters narrow on the
-containing message. The `mail:searchAttachments` IPC exposes it; the results UI is a
-follow-up.
+containing message. The `mail:searchAttachments` IPC exposes it.
+
+The renderer drives it from a sidebar **"Attachments"** scope (`InboxSelection = 'attachments'`).
+`AttachmentsFeed` owns the query + filter form and the `searchAttachments` call (debounced, like
+mail search); `AttachmentList` renders each hit as an icon-by-MIME / name / size row with its
+message context, virtualized (react-window) like the message feed. Opening a hit jumps to its
+message — it sets the shared reading pane's `openMessageId` — and a download button reuses the #29
+`downloadAttachment` path. The pure bits (`inbox/attachments.ts`: `mimeCategory`, `formatSize`,
+`buildAttachmentFilters`) are unit-tested; the `.tsx` is glue. Inline preview of a hit (image
+thumbnail, PDF embed) is the remaining follow-up.
 
 ### Secret storage (#24)
 

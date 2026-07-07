@@ -8,6 +8,7 @@ import {
 import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
+import AttachmentsFeed from './AttachmentsFeed'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
@@ -100,9 +101,13 @@ function InboxApp(): React.JSX.Element {
     const [accountList, messageList] = await Promise.all([
       window.mailAPI.listAccounts(),
       // #159: the "Drafts" scope reads the drafts feed; INBOX scopes read the inbox (all / one account).
+      // #34.2: the "Attachments" scope has its own feed (AttachmentsFeed), so the inbox list stays empty
+      // here — but we still fetch accounts (for its filters + the sidebar).
       selected === 'drafts'
         ? window.mailAPI.listDrafts()
-        : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
+        : selected === 'attachments'
+          ? Promise.resolve<InboxMessage[]>([])
+          : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
     ])
     return { accounts: accountList, messages: messageList }
   }, [selected])
@@ -311,6 +316,7 @@ function InboxApp(): React.JSX.Element {
   })
 
   const inDrafts = selected === 'drafts'
+  const inAttachments = selected === 'attachments'
   const selectedAccount =
     typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
   const scopeLabel = selectedAccount
@@ -326,7 +332,8 @@ function InboxApp(): React.JSX.Element {
   // Search mode (#33): a non-blank query swaps the feed to the (read-only) results. Opening a hit
   // still opens the reading pane, but per-row triage / multi-select are off here — a result list is
   // a point-in-time snapshot; re-running the query (edit the box or a filter) refreshes it.
-  const searching = searchQuery.trim() !== ''
+  // Mail search is off in the Attachments scope — the header box there searches attachments, not mail.
+  const searching = !inAttachments && searchQuery.trim() !== ''
   const feedMessages = searching ? results : messages
   const feedState = searching ? searchState : state
   const feedError = searching ? searchError : error
@@ -375,181 +382,194 @@ function InboxApp(): React.JSX.Element {
     <div className="inbox-app">
       <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
       <main className={`inbox-main${openMessageId != null ? ' inbox-main--split' : ''}`}>
-        <header className="inbox-header">
-          <span className="inbox-header__title">
-            {searching ? 'Search' : inDrafts ? 'Drafts' : 'Inbox'}
-          </span>
-          {searching ? (
-            searchState === 'ready' ? (
-              <span className="inbox-header__count">{results.length}</span>
-            ) : null
-          ) : !inDrafts && unread > 0 ? (
-            <span className="inbox-header__count">{unread}</span>
-          ) : null}
-          <input
-            type="search"
-            className="inbox-search"
-            placeholder="Search mail…"
-            aria-label="Search mail"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          <span className="inbox-header__scope">{searching ? '' : scopeLabel}</span>
-          <button
-            type="button"
-            className="inbox-header__compose"
-            onClick={() => setComposing({ kind: 'new' })}
-            disabled={accounts.length === 0}
-          >
-            New message
-          </button>
-        </header>
-        {searching ? (
-          <div className="inbox-filters" role="group" aria-label="Search filters">
-            <select
-              className="inbox-filters__select"
-              aria-label="Account"
-              value={searchForm.accountId}
-              onChange={(e) =>
-                setSearchForm((s) => ({ ...s, accountId: e.target.value, folderId: '' }))
-              }
-            >
-              <option value="">All accounts</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {accountLabel(a)}
-                </option>
-              ))}
-            </select>
-            <select
-              className="inbox-filters__select"
-              aria-label="Folder"
-              value={searchForm.folderId}
-              onChange={(e) => setSearchForm((s) => ({ ...s, folderId: e.target.value }))}
-            >
-              <option value="">All folders</option>
-              {filterAccounts.map((a) => (
-                <optgroup key={a.id} label={a.email}>
-                  {a.folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <label className="inbox-filters__date">
-              From
-              <input
-                type="date"
-                value={searchForm.from}
-                onChange={(e) => setSearchForm((s) => ({ ...s, from: e.target.value }))}
-              />
-            </label>
-            <label className="inbox-filters__date">
-              To
-              <input
-                type="date"
-                value={searchForm.to}
-                onChange={(e) => setSearchForm((s) => ({ ...s, to: e.target.value }))}
-              />
-            </label>
-            <label className="inbox-filters__attach">
-              <input
-                type="checkbox"
-                checked={searchForm.hasAttachments}
-                onChange={(e) => setSearchForm((s) => ({ ...s, hasAttachments: e.target.checked }))}
-              />
-              Has attachments
-            </label>
-          </div>
-        ) : null}
-        {!searching && !inDrafts && selCount > 0 ? (
-          <div className="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
-            <span className="inbox-bulkbar__count">{selCount} selected</span>
-            <button
-              type="button"
-              className="inbox-bulkbar__btn"
-              onClick={() => applyBulk('read', [...selection.ids])}
-            >
-              Mark read
-            </button>
-            <button
-              type="button"
-              className="inbox-bulkbar__btn"
-              onClick={() => applyBulk('unread', [...selection.ids])}
-            >
-              Mark unread
-            </button>
-            <button
-              type="button"
-              className="inbox-bulkbar__btn"
-              onClick={() => applyBulk('archive', [...selection.ids])}
-            >
-              Archive
-            </button>
-            <button
-              type="button"
-              className="inbox-bulkbar__btn inbox-bulkbar__btn--danger"
-              onClick={() => applyBulk('delete', [...selection.ids])}
-            >
-              Delete
-            </button>
-            {/* Same native <select> as the row picker (#32.3) — its dropdown draws over the list. */}
-            <select
-              className="inbox-bulkbar__move"
-              aria-label="Move selected to folder"
-              value=""
-              onChange={(e) => {
-                const folderId = Number(e.target.value)
-                if (folderId) bulkMoveToFolder(folderId)
-              }}
-            >
-              <option value="" disabled>
-                Move to…
-              </option>
-              {accounts.map((a) => (
-                <optgroup key={a.id} label={a.email}>
-                  {a.folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="inbox-bulkbar__clear"
-              onClick={() => setSelection(emptySelection)}
-            >
-              Clear
-            </button>
-          </div>
-        ) : null}
-        <div className="msg-list-wrap">
-          <MessageList
-            messages={feedMessages}
-            now={now}
-            state={feedState}
-            error={feedError}
-            onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
-            emptyLabel={searching ? 'No results.' : undefined}
-            // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
-            // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
-            onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
-            // Search results are a read-only snapshot, and drafts are edited not triaged — so read/star,
-            // delete/archive, move, multi-select and the context menu are all off in both (#32).
-            onToggleFlag={searching || inDrafts ? undefined : toggleFlag}
-            onMove={searching || inDrafts ? undefined : moveMessage}
-            onMoveToFolder={searching || inDrafts ? undefined : moveToFolder}
+        {inAttachments ? (
+          <AttachmentsFeed
             accounts={accounts}
-            selectedIds={searching ? NO_IDS : selection.ids}
-            onToggleSelect={searching || inDrafts ? undefined : toggleSelect}
-            onContextMenu={searching || inDrafts ? undefined : openContextMenu}
-            selectedId={openMessageId}
+            now={now}
+            onOpen={setOpenMessageId}
+            openMessageId={openMessageId}
           />
-        </div>
+        ) : (
+          <>
+            <header className="inbox-header">
+              <span className="inbox-header__title">
+                {searching ? 'Search' : inDrafts ? 'Drafts' : 'Inbox'}
+              </span>
+              {searching ? (
+                searchState === 'ready' ? (
+                  <span className="inbox-header__count">{results.length}</span>
+                ) : null
+              ) : !inDrafts && unread > 0 ? (
+                <span className="inbox-header__count">{unread}</span>
+              ) : null}
+              <input
+                type="search"
+                className="inbox-search"
+                placeholder="Search mail…"
+                aria-label="Search mail"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <span className="inbox-header__scope">{searching ? '' : scopeLabel}</span>
+              <button
+                type="button"
+                className="inbox-header__compose"
+                onClick={() => setComposing({ kind: 'new' })}
+                disabled={accounts.length === 0}
+              >
+                New message
+              </button>
+            </header>
+            {searching ? (
+              <div className="inbox-filters" role="group" aria-label="Search filters">
+                <select
+                  className="inbox-filters__select"
+                  aria-label="Account"
+                  value={searchForm.accountId}
+                  onChange={(e) =>
+                    setSearchForm((s) => ({ ...s, accountId: e.target.value, folderId: '' }))
+                  }
+                >
+                  <option value="">All accounts</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {accountLabel(a)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="inbox-filters__select"
+                  aria-label="Folder"
+                  value={searchForm.folderId}
+                  onChange={(e) => setSearchForm((s) => ({ ...s, folderId: e.target.value }))}
+                >
+                  <option value="">All folders</option>
+                  {filterAccounts.map((a) => (
+                    <optgroup key={a.id} label={a.email}>
+                      {a.folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <label className="inbox-filters__date">
+                  From
+                  <input
+                    type="date"
+                    value={searchForm.from}
+                    onChange={(e) => setSearchForm((s) => ({ ...s, from: e.target.value }))}
+                  />
+                </label>
+                <label className="inbox-filters__date">
+                  To
+                  <input
+                    type="date"
+                    value={searchForm.to}
+                    onChange={(e) => setSearchForm((s) => ({ ...s, to: e.target.value }))}
+                  />
+                </label>
+                <label className="inbox-filters__attach">
+                  <input
+                    type="checkbox"
+                    checked={searchForm.hasAttachments}
+                    onChange={(e) =>
+                      setSearchForm((s) => ({ ...s, hasAttachments: e.target.checked }))
+                    }
+                  />
+                  Has attachments
+                </label>
+              </div>
+            ) : null}
+            {!searching && !inDrafts && selCount > 0 ? (
+              <div className="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
+                <span className="inbox-bulkbar__count">{selCount} selected</span>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__btn"
+                  onClick={() => applyBulk('read', [...selection.ids])}
+                >
+                  Mark read
+                </button>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__btn"
+                  onClick={() => applyBulk('unread', [...selection.ids])}
+                >
+                  Mark unread
+                </button>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__btn"
+                  onClick={() => applyBulk('archive', [...selection.ids])}
+                >
+                  Archive
+                </button>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__btn inbox-bulkbar__btn--danger"
+                  onClick={() => applyBulk('delete', [...selection.ids])}
+                >
+                  Delete
+                </button>
+                {/* Same native <select> as the row picker (#32.3) — its dropdown draws over the list. */}
+                <select
+                  className="inbox-bulkbar__move"
+                  aria-label="Move selected to folder"
+                  value=""
+                  onChange={(e) => {
+                    const folderId = Number(e.target.value)
+                    if (folderId) bulkMoveToFolder(folderId)
+                  }}
+                >
+                  <option value="" disabled>
+                    Move to…
+                  </option>
+                  {accounts.map((a) => (
+                    <optgroup key={a.id} label={a.email}>
+                      {a.folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__clear"
+                  onClick={() => setSelection(emptySelection)}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
+            <div className="msg-list-wrap">
+              <MessageList
+                messages={feedMessages}
+                now={now}
+                state={feedState}
+                error={feedError}
+                onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
+                emptyLabel={searching ? 'No results.' : undefined}
+                // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
+                // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
+                onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
+                // Search results are a read-only snapshot, and drafts are edited not triaged — so read/star,
+                // delete/archive, move, multi-select and the context menu are all off in both (#32).
+                onToggleFlag={searching || inDrafts ? undefined : toggleFlag}
+                onMove={searching || inDrafts ? undefined : moveMessage}
+                onMoveToFolder={searching || inDrafts ? undefined : moveToFolder}
+                accounts={accounts}
+                selectedIds={searching ? NO_IDS : selection.ids}
+                onToggleSelect={searching || inDrafts ? undefined : toggleSelect}
+                onContextMenu={searching || inDrafts ? undefined : openContextMenu}
+                selectedId={openMessageId}
+              />
+            </div>
+          </>
+        )}
       </main>
       {openMessageId != null ? (
         <aside className="reading-pane">
