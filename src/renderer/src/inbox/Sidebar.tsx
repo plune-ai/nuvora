@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AccountSummary } from '@shared/ipc'
 import { accountColor, accountLabel, totalUnread } from './util'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
+import ContextMenu from './ContextMenu'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
@@ -15,6 +16,8 @@ export interface SidebarProps {
   onSelect: (selection: InboxSelection) => void
   /** Drop a dragged message row (#35.1) onto a folder → move it there (the whole selection if it was selected). */
   onDropToFolder?: (messageId: number, folderId: number) => void
+  /** Re-fetch accounts/folders after a folder create/rename/delete lands (#35.2), so the list updates. */
+  onFoldersChanged?: () => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -23,19 +26,79 @@ function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.
 }
 
 /**
+ * The inline name editor for a New / Rename folder action (#35.2). Its own local value state so a
+ * parent re-render (e.g. the drag-highlight) doesn't reset what's being typed. Enter commits a
+ * non-empty (trimmed) name — the main side is the real validator — Escape or blur cancels.
+ */
+function FolderInput({
+  initial,
+  onCommit,
+  onCancel
+}: {
+  initial: string
+  onCommit: (name: string) => void
+  onCancel: () => void
+}): React.JSX.Element {
+  const [value, setValue] = useState(initial)
+  return (
+    <input
+      className="sidebar__folder-input"
+      autoFocus
+      aria-label="Folder name"
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && value.trim()) onCommit(value.trim())
+        else if (e.key === 'Escape') onCancel()
+      }}
+      onBlur={onCancel}
+    />
+  )
+}
+
+/** Which folder action is mid-edit: creating a new one on an account, or renaming an existing row. */
+type FolderEdit = { kind: 'new'; accountId: number } | { kind: 'rename'; folderId: number }
+
+/**
  * Accounts navigation: a unified "All accounts" entry plus one row per account (colour
- * square + unread badge). The selected account expands to show its folders — kept out of
- * the unified view so the rail stays compact. Folders are informational for now; filtering
- * the feed by a specific folder is a follow-up (the feed is INBOX-scoped today).
+ * square + unread badge). The selected account expands to show its folders, each of which is a
+ * drop target (#35.1) and a right-click surface for rename/delete (#35.2); a "+ New folder" action
+ * sits at the end. Folder management runs the `folder:*` IPC directly and calls `onFoldersChanged`
+ * to refresh — there's no push for folder structure. Selecting a specific folder to scope the feed
+ * is still a follow-up (the feed is INBOX-scoped today).
  */
 function Sidebar({
   accounts,
   selected,
   onSelect,
-  onDropToFolder
+  onDropToFolder,
+  onFoldersChanged
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
+  // Folder-management transient UI state (#35.2): the open right-click menu, the in-progress
+  // name edit, the delete awaiting confirm, and the last action error (keyed by account to render
+  // under the right one). All cleared as each action resolves.
+  const [menu, setMenu] = useState<{ folderId: number; name: string; x: number; y: number } | null>(
+    null
+  )
+  const [edit, setEdit] = useState<FolderEdit | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null)
+  const [error, setError] = useState<{ accountId: number; message: string } | null>(null)
+
+  // Run a folder mutation: refresh on success, surface the reason on failure (the IPC rejects with
+  // it). The transient state (edit/confirm) is already closed by the caller, so a re-render can't
+  // resubmit it.
+  const run = async (accountId: number, op: Promise<void>): Promise<void> => {
+    setError(null)
+    try {
+      await op
+      onFoldersChanged?.()
+    } catch (e) {
+      setError({ accountId, message: (e as Error)?.message ?? 'Folder action failed.' })
+    }
+  }
+
   return (
     <nav className="inbox-sidebar" aria-label="Accounts">
       <div className="sidebar__title">Mailboxes</div>
@@ -92,54 +155,155 @@ function Sidebar({
             <Badge count={account.unread} />
           </button>
 
-          {selected === account.id && account.folders.length > 0 ? (
+          {selected === account.id ? (
             <div className="sidebar__folders">
-              {account.folders.map((folder) => (
-                <div
-                  key={folder.id}
-                  className={`sidebar__folder${
-                    dragOverId === folder.id ? ' sidebar__folder--drag-over' : ''
-                  }`}
-                  // Accept a message drag (#35.1). preventDefault on dragover is what makes this a
-                  // valid drop target; guard on our MIME type so foreign drags (files, text) are ignored.
-                  onDragOver={
-                    onDropToFolder
-                      ? (e) => {
-                          if (!e.dataTransfer.types.includes(MESSAGE_DRAG_TYPE)) return
-                          e.preventDefault()
-                          e.dataTransfer.dropEffect = 'move'
-                          setDragOverId(folder.id)
-                        }
-                      : undefined
-                  }
-                  // Only clear when leaving THIS folder — a dragover on the next folder has already
-                  // claimed the highlight, so a late dragleave here mustn't wipe it.
-                  onDragLeave={
-                    onDropToFolder
-                      ? () => setDragOverId((id) => (id === folder.id ? null : id))
-                      : undefined
-                  }
-                  onDrop={
-                    onDropToFolder
-                      ? (e) => {
-                          e.preventDefault()
-                          setDragOverId(null)
-                          const messageId = readMessageDrag(e.dataTransfer)
-                          if (messageId != null) onDropToFolder(messageId, folder.id)
-                        }
-                      : undefined
-                  }
-                >
-                  <span className="sidebar__folder-name">{folder.name}</span>
-                  {folder.unread > 0 ? (
-                    <span className="sidebar__folder-count">{folder.unread}</span>
-                  ) : null}
+              {account.folders.map((folder) =>
+                edit?.kind === 'rename' && edit.folderId === folder.id ? (
+                  // Rename in place — the name becomes an input.
+                  <div key={folder.id} className="sidebar__folder">
+                    <FolderInput
+                      initial={folder.name}
+                      onCancel={() => setEdit(null)}
+                      onCommit={(name) => {
+                        setEdit(null)
+                        if (name !== folder.name)
+                          void run(account.id, window.mailAPI.renameFolder(folder.id, name))
+                      }}
+                    />
+                  </div>
+                ) : pendingDelete?.id === folder.id ? (
+                  // Delete awaiting confirm — a destructive action gets an explicit yes.
+                  <div key={folder.id} className="sidebar__folder-confirm" role="alert">
+                    <span className="sidebar__folder-confirm-text">
+                      Delete “{folder.name}” and its mail?
+                    </span>
+                    <button
+                      type="button"
+                      className="sidebar__folder-confirm-btn sidebar__folder-confirm-btn--danger"
+                      onClick={() => {
+                        setPendingDelete(null)
+                        void run(account.id, window.mailAPI.deleteFolder(folder.id))
+                      }}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      className="sidebar__folder-confirm-btn"
+                      onClick={() => setPendingDelete(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key={folder.id}
+                    className={`sidebar__folder${
+                      dragOverId === folder.id ? ' sidebar__folder--drag-over' : ''
+                    }`}
+                    // Right-click → rename/delete menu (#35.2), the same surface as the message rows.
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setError(null) // drop a stale error from a prior failed action on this account
+                      setMenu({
+                        folderId: folder.id,
+                        name: folder.name,
+                        x: e.clientX,
+                        y: e.clientY
+                      })
+                    }}
+                    // Accept a message drag (#35.1). preventDefault on dragover is what makes this a
+                    // valid drop target; guard on our MIME type so foreign drags (files, text) are ignored.
+                    onDragOver={
+                      onDropToFolder
+                        ? (e) => {
+                            if (!e.dataTransfer.types.includes(MESSAGE_DRAG_TYPE)) return
+                            e.preventDefault()
+                            e.dataTransfer.dropEffect = 'move'
+                            setDragOverId(folder.id)
+                          }
+                        : undefined
+                    }
+                    // Only clear when leaving THIS folder — a dragover on the next folder has already
+                    // claimed the highlight, so a late dragleave here mustn't wipe it.
+                    onDragLeave={
+                      onDropToFolder
+                        ? () => setDragOverId((id) => (id === folder.id ? null : id))
+                        : undefined
+                    }
+                    onDrop={
+                      onDropToFolder
+                        ? (e) => {
+                            e.preventDefault()
+                            setDragOverId(null)
+                            const messageId = readMessageDrag(e.dataTransfer)
+                            if (messageId != null) onDropToFolder(messageId, folder.id)
+                          }
+                        : undefined
+                    }
+                  >
+                    <span className="sidebar__folder-name">{folder.name}</span>
+                    {folder.unread > 0 ? (
+                      <span className="sidebar__folder-count">{folder.unread}</span>
+                    ) : null}
+                  </div>
+                )
+              )}
+
+              {/* New folder (#35.2): an inline input when armed, otherwise the affordance to arm it.
+                  Shown even with no folders yet, so a first custom folder can be created. */}
+              {edit?.kind === 'new' && edit.accountId === account.id ? (
+                <div className="sidebar__folder">
+                  <FolderInput
+                    initial=""
+                    onCancel={() => setEdit(null)}
+                    onCommit={(name) => {
+                      setEdit(null)
+                      void run(account.id, window.mailAPI.createFolder(account.id, name))
+                    }}
+                  />
                 </div>
-              ))}
+              ) : (
+                <button
+                  type="button"
+                  className="sidebar__folder-new"
+                  onClick={() => {
+                    setError(null)
+                    setEdit({ kind: 'new', accountId: account.id })
+                  }}
+                >
+                  + New folder
+                </button>
+              )}
+
+              {error?.accountId === account.id ? (
+                <div className="sidebar__folder-error" role="alert">
+                  {error.message}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
       ))}
+
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: 'Rename',
+              onClick: () => setEdit({ kind: 'rename', folderId: menu.folderId })
+            },
+            {
+              label: 'Delete',
+              danger: true,
+              onClick: () => setPendingDelete({ id: menu.folderId, name: menu.name })
+            }
+          ]}
+        />
+      ) : null}
     </nav>
   )
 }

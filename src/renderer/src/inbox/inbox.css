@@ -149,6 +149,76 @@
   font-size: 12px;
 }
 
+/* Inline name editor for New / Rename (#35.2) — sized to sit in a folder row. */
+.sidebar__folder-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--nv-action);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--nv-text);
+  background: var(--nv-surface);
+}
+
+/* "+ New folder" affordance (#35.2) — a muted, full-width action under the folder list. */
+.sidebar__folder-new {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nv-text-faint);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sidebar__folder-new:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text-muted);
+}
+
+/* Inline delete confirm (#35.2) — a destructive action gets an explicit yes, in place. */
+.sidebar__folder-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--nv-text-muted);
+}
+.sidebar__folder-confirm-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar__folder-confirm-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sidebar__folder-confirm-btn--danger {
+  border-color: #d14343;
+  color: #d14343;
+}
+
+/* Inline folder-action error (#35.2) — the reason a create/rename/delete was rejected. */
+.sidebar__folder-error {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #d14343;
+}
+
 /* ---- Message pane ----------------------------------------------------- */
 .inbox-main {
   flex: 1 1 auto;
