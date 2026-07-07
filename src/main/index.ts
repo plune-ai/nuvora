@@ -12,9 +12,11 @@ import {
   type SaveAttachment
 } from '@main/mail/message'
 import { registerSendHandlers } from '@main/mail/send-ipc'
+import { registerFolderHandlers } from '@main/mail/folder-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailMoves } from '@main/mail/moves'
+import { createMailFolders } from '@main/mail/folders'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
@@ -127,6 +129,11 @@ app.whenReady().then(() => {
       if (win) emitToWindow(win, IpcChannel.MailRemoved, event)
     }
   })
+  // Folder actions (#35): create/rename/delete a mailbox on the server (direct, not queued) and
+  // mirror it into the local `folders` table. The IMAP lives on the sync manager (connection pool);
+  // this service owns the server-first ordering + local mirror. No push — the renderer refetches
+  // `mail:accounts` to pick up the changed folder list.
+  const mailFolders = createMailFolders({ dao, manager: syncManager })
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -198,6 +205,8 @@ app.whenReady().then(() => {
     saveDraft: syncManager.saveDraft,
     deleteDraft: syncManager.deleteDraft
   })
+  // Folder CRUD (#35): create/rename/delete a mailbox — the sidebar's folder-management surface.
+  registerFolderHandlers(ipcMain, mailFolders)
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

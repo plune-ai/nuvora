@@ -135,6 +135,17 @@ const mailAPI = {
   moveToFolder: (messageId: number, folderId: number) =>
     invokeIpc(IpcChannel.MailMoveToFolder, { messageId, folderId }),
 
+  /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
+  createFolder: (accountId: number, name: string) =>
+    invokeIpc(IpcChannel.FolderCreate, { accountId, name }),
+
+  /** Rename a folder (by id) on its server + update the local row (#35); rejects with the reason on failure. */
+  renameFolder: (folderId: number, name: string) =>
+    invokeIpc(IpcChannel.FolderRename, { folderId, name }),
+
+  /** Delete a folder (by id) on its server + drop the local row and its mail (#35); rejects on failure. */
+  deleteFolder: (folderId: number) => invokeIpc(IpcChannel.FolderDelete, { folderId }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 
