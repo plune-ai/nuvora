@@ -324,3 +324,39 @@ describe('syncAccount — folder roles (#159)', () => {
     expect(dao.folders.get(folderId)?.role).toBe('drafts')
   })
 })
+
+describe('syncAccount — folder structure reconcile (#35)', () => {
+  it('prunes a folder the server no longer lists, cascading its mail', async () => {
+    const account = makeAccount()
+    // First sweep sees INBOX + Work; both finish (initial_synced), Work holds a message.
+    await syncAccount(
+      fakeClient([
+        { path: 'INBOX', fixture: fx([1]) },
+        { path: 'Work', fixture: fx([2]) }
+      ]),
+      dao,
+      account
+    )
+    const work = dao.folders.getByName(account.id, 'Work')!
+    const workMsgId = dao.messages.listByFolder(work.id)[0].id
+
+    // Work is deleted server-side → the next LIST omits it. The reconcile drops the local row…
+    await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([1]) }]), dao, account)
+
+    expect(dao.folders.getByName(account.id, 'Work')).toBeUndefined()
+    expect(dao.messages.get(workMsgId)).toBeUndefined() // FK ON DELETE CASCADE reaped its mail
+    expect(dao.folders.getByName(account.id, 'INBOX')).toBeDefined() // the listed folder stays
+  })
+
+  it('keeps a locally-created folder the sweep has not synced yet (initial_synced guard)', async () => {
+    const account = makeAccount()
+    // A folder made via the #35 CRUD path: local row exists, but no sweep has run it yet
+    // (initial_synced defaults to 0). It is absent from this sweep's server LIST.
+    dao.folders.create({ account_id: account.id, name: 'Receipts' })
+
+    await syncAccount(fakeClient([{ path: 'INBOX', fixture: fx([1]) }]), dao, account)
+
+    // Not pruned — the guard exempts a folder we have never fully swept from the server.
+    expect(dao.folders.getByName(account.id, 'Receipts')).toBeDefined()
+  })
+})

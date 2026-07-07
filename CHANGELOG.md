@@ -57,6 +57,12 @@ All notable changes to this project are documented here. The format is based on
   for confirmation inline (naming that deleting the folder also removes its mail) before running. Each
   action drives the `folder:create` / `folder:rename` / `folder:delete` IPC from the backend slice and
   refreshes the sidebar; a failure shows the reason under that account. Renderer-only — no new IPC.
+- Folder structure sync (#35, slice 3). Each sweep now reconciles the local folder set against the
+  server's authoritative `LIST`: a folder deleted (or renamed away) on the server is pruned locally
+  instead of lingering forever as a ghost in the move picker and a `UNIQUE(account_id, name)` trap for
+  a later re-create. Pruning cascades to the folder's messages, attachments and their search index. A
+  folder created locally that the sweep hasn't synced yet is exempt, so a just-made folder is never
+  reaped mid-sweep. Folder hierarchy (a nested tree) is a follow-up.
 
 ### Changed
 
