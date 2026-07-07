@@ -18,6 +18,8 @@ import type {
   OAuthAccountResult,
   PickedAttachment,
   ReplyContext,
+  AttachmentSearchFilters,
+  AttachmentSearchResult,
   SaveDraftResult,
   SearchFilters,
   SearchResultMessage,
@@ -64,6 +66,11 @@ export interface MailbirdApi {
   listDrafts: () => Promise<InboxMessage[]>
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: SearchFilters) => Promise<SearchResultMessage[]>
+  /** Full-text search over attachment filename + MIME type, with optional filters (FTS5, #34). */
+  searchAttachments: (
+    query: string,
+    filters?: AttachmentSearchFilters
+  ) => Promise<AttachmentSearchResult[]>
   /** Set a message's read/star flags (#32); optimistic — resolves once main has queued the change. */
   setFlags: (messageId: number, changes: MessageFlagChanges) => Promise<void>
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */

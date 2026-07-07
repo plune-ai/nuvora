@@ -148,4 +148,16 @@ describe('runMigrations', () => {
     expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_au')
     expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_ad')
   })
+
+  it('ships a v7 migration that creates the attachments_fts full-text index (#34)', () => {
+    const v7 = MIGRATIONS.find((m) => m.version === 7)
+    expect(v7).toBeDefined()
+    expect(v7?.name).toBe('attachments_fts')
+    expect(v7?.sql).toContain('CREATE VIRTUAL TABLE attachments_fts')
+    expect(v7?.sql).toContain('fts5')
+    // Same external-content pattern as #33 — the triggers are the incremental indexing.
+    expect(v7?.sql).toContain('CREATE TRIGGER attachments_fts_ai')
+    expect(v7?.sql).toContain('CREATE TRIGGER attachments_fts_au')
+    expect(v7?.sql).toContain('CREATE TRIGGER attachments_fts_ad')
+  })
 })
