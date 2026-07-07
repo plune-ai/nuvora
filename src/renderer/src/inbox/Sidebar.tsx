@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { AccountSummary } from '@shared/ipc'
 import { accountColor, accountLabel, totalUnread } from './util'
+import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
@@ -11,6 +13,8 @@ export interface SidebarProps {
   accounts: AccountSummary[]
   selected: InboxSelection
   onSelect: (selection: InboxSelection) => void
+  /** Drop a dragged message row (#35.1) onto a folder → move it there (the whole selection if it was selected). */
+  onDropToFolder?: (messageId: number, folderId: number) => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -24,7 +28,14 @@ function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.
  * the unified view so the rail stays compact. Folders are informational for now; filtering
  * the feed by a specific folder is a follow-up (the feed is INBOX-scoped today).
  */
-function Sidebar({ accounts, selected, onSelect }: SidebarProps): React.JSX.Element {
+function Sidebar({
+  accounts,
+  selected,
+  onSelect,
+  onDropToFolder
+}: SidebarProps): React.JSX.Element {
+  // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
+  const [dragOverId, setDragOverId] = useState<number | null>(null)
   return (
     <nav className="inbox-sidebar" aria-label="Accounts">
       <div className="sidebar__title">Mailboxes</div>
@@ -84,7 +95,41 @@ function Sidebar({ accounts, selected, onSelect }: SidebarProps): React.JSX.Elem
           {selected === account.id && account.folders.length > 0 ? (
             <div className="sidebar__folders">
               {account.folders.map((folder) => (
-                <div key={folder.id} className="sidebar__folder">
+                <div
+                  key={folder.id}
+                  className={`sidebar__folder${
+                    dragOverId === folder.id ? ' sidebar__folder--drag-over' : ''
+                  }`}
+                  // Accept a message drag (#35.1). preventDefault on dragover is what makes this a
+                  // valid drop target; guard on our MIME type so foreign drags (files, text) are ignored.
+                  onDragOver={
+                    onDropToFolder
+                      ? (e) => {
+                          if (!e.dataTransfer.types.includes(MESSAGE_DRAG_TYPE)) return
+                          e.preventDefault()
+                          e.dataTransfer.dropEffect = 'move'
+                          setDragOverId(folder.id)
+                        }
+                      : undefined
+                  }
+                  // Only clear when leaving THIS folder — a dragover on the next folder has already
+                  // claimed the highlight, so a late dragleave here mustn't wipe it.
+                  onDragLeave={
+                    onDropToFolder
+                      ? () => setDragOverId((id) => (id === folder.id ? null : id))
+                      : undefined
+                  }
+                  onDrop={
+                    onDropToFolder
+                      ? (e) => {
+                          e.preventDefault()
+                          setDragOverId(null)
+                          const messageId = readMessageDrag(e.dataTransfer)
+                          if (messageId != null) onDropToFolder(messageId, folder.id)
+                        }
+                      : undefined
+                  }
+                >
                   <span className="sidebar__folder-name">{folder.name}</span>
                   {folder.unread > 0 ? (
                     <span className="sidebar__folder-count">{folder.unread}</span>
