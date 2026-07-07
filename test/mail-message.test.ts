@@ -4,9 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
-import { registerMessageHandlers, type SaveAttachment } from '../src/main/mail/message'
+import {
+  registerMessageHandlers,
+  type ReadAttachment,
+  type SaveAttachment
+} from '../src/main/mail/message'
 import {
   IpcChannel,
+  type AttachmentBytes,
   type DownloadResult,
   type MessageBody,
   type ReplyContext
@@ -40,6 +45,7 @@ let setFlags: ReturnType<typeof vi.fn>
 let move: ReturnType<typeof vi.fn>
 let moveToFolder: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
+let readAttachment: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
 
@@ -59,6 +65,8 @@ beforeEach(() => {
   move = vi.fn()
   moveToFolder = vi.fn()
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
+  // Default: return some bytes for the preview path; individual tests override per case.
+  readAttachment = vi.fn(async (): Promise<Buffer | null> => Buffer.from('bytes'))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
     dao,
@@ -67,7 +75,8 @@ beforeEach(() => {
     setFlags,
     move,
     moveToFolder,
-    saveAttachment: saveAttachment as unknown as SaveAttachment
+    saveAttachment: saveAttachment as unknown as SaveAttachment,
+    readAttachment: readAttachment as unknown as ReadAttachment
   })
 })
 
@@ -80,6 +89,11 @@ const download = (attachmentId: number): Promise<DownloadResult> =>
     {},
     { attachmentId }
   ) as Promise<DownloadResult>
+const attachmentBytes = (attachmentId: number): Promise<AttachmentBytes | null> =>
+  ipcMain.handlers[IpcChannel.MailAttachmentBytes](
+    {},
+    { attachmentId }
+  ) as Promise<AttachmentBytes | null>
 const setFlagsIpc = (messageId: number, changes: unknown): unknown =>
   ipcMain.handlers[IpcChannel.MailSetFlags]({}, { messageId, changes })
 const moveIpc = (messageId: number, target: unknown): unknown =>
@@ -260,5 +274,79 @@ describe('mail:downloadAttachment', () => {
     expect(fetchBody).toHaveBeenCalledWith(id) // it tried
     expect(saveAttachment).not.toHaveBeenCalled() // but there was nothing to copy
     expect(result).toEqual({ saved: false })
+  })
+})
+
+describe('mail:attachmentBytes', () => {
+  it('returns the stored bytes as a data: URL without re-fetching the body', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({
+      message_id: id,
+      filename: 'logo.png',
+      mime_type: 'image/png',
+      storage_path: '/store/1/2'
+    })
+    readAttachment.mockResolvedValueOnce(Buffer.from('PNGDATA'))
+
+    const result = await attachmentBytes(attId)
+    expect(fetchBody).not.toHaveBeenCalled() // bytes already on disk
+    expect(readAttachment).toHaveBeenCalledWith('/store/1/2')
+    expect(result).toEqual({
+      mimeType: 'image/png',
+      dataUrl: `data:image/png;base64,${Buffer.from('PNGDATA').toString('base64')}`
+    })
+  })
+
+  it('materializes the body first when the attachment was never downloaded, then reads it', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({ message_id: id, mime_type: 'text/plain' }) // NULL path
+    fetchBody.mockImplementationOnce(async () => {
+      dao.attachments.update(attId, { storage_path: '/store/fetched' })
+    })
+    readAttachment.mockResolvedValueOnce(Buffer.from('hello'))
+
+    const result = await attachmentBytes(attId)
+    expect(fetchBody).toHaveBeenCalledWith(id)
+    expect(readAttachment).toHaveBeenCalledWith('/store/fetched')
+    expect(result?.dataUrl).toBe(
+      `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`
+    )
+  })
+
+  it('falls back to application/octet-stream when the row has no MIME type', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({ message_id: id, storage_path: '/store/x' }) // mime NULL
+    const result = await attachmentBytes(attId)
+    expect(result?.mimeType).toBe('application/octet-stream')
+  })
+
+  it('returns null for an unknown attachment, without fetching or reading', async () => {
+    const result = await attachmentBytes(999)
+    expect(result).toBeNull()
+    expect(fetchBody).not.toHaveBeenCalled()
+    expect(readAttachment).not.toHaveBeenCalled()
+  })
+
+  it('returns null when the body could not be materialized (still no bytes)', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({ message_id: id, filename: 'gone.png' }) // stays NULL
+    const result = await attachmentBytes(attId)
+    expect(fetchBody).toHaveBeenCalledWith(id) // it tried
+    expect(readAttachment).not.toHaveBeenCalled() // nothing on disk to read
+    expect(result).toBeNull()
+  })
+
+  it('returns null when the file is missing/unreadable', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({ message_id: id, storage_path: '/store/gone' })
+    readAttachment.mockResolvedValueOnce(null) // read failed
+    expect(await attachmentBytes(attId)).toBeNull()
+  })
+
+  it('returns null when the file exceeds the preview size cap', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 5 })
+    const attId = dao.attachments.create({ message_id: id, storage_path: '/store/big' })
+    readAttachment.mockResolvedValueOnce(Buffer.alloc(25 * 1024 * 1024 + 1)) // over 25 MB
+    expect(await attachmentBytes(attId)).toBeNull()
   })
 })

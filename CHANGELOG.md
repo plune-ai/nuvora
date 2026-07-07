@@ -31,7 +31,13 @@ All notable changes to this project are documented here. The format is based on
   an attachment search: type a name or type, and each hit shows the file (icon by MIME, name, size)
   with its message context (subject, sender, date). Clicking a hit jumps to that message in the
   reading pane; a download button saves the file (reusing the #29 path). Account/folder/date filters,
-  as in mail search. Inline preview of a hit (image thumbnail, PDF embed) is a follow-up.
+  as in mail search.
+- Attachment inline preview (#34, UI slice). A preview button on each hit opens the file in the side
+  pane: images render inline and text files as-is; other types (PDF, media, archives, or bytes that
+  couldn't be loaded) show a metadata card. The preview offers "Open message" and "Download". Bytes
+  are delivered by a new `mail:attachmentBytes` handler as a `data:` URL (the app CSP allows
+  `img-src data:` but not `blob:`), materialising the body on first open like download (#80). Inline
+  PDF preview is blocked by the CSP (`object-src`/`frame-src 'none'`) and remains a follow-up.
 
 ### Changed
 

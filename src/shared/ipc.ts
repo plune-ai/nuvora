@@ -32,6 +32,8 @@ export const IpcChannel = {
   MailMessageBody: 'mail:messageBody',
   /** Request/response: save an attachment to a user-chosen path (#29). */
   MailDownloadAttachment: 'mail:downloadAttachment',
+  /** Request/response: an attachment's bytes as a data: URL for inline preview (#34). */
+  MailAttachmentBytes: 'mail:attachmentBytes',
   /** Request/response: send a composed message via SMTP for an account (#157, Compose/send #30). */
   MailSend: 'mail:send',
   /** Request/response: open a native file picker, returning the chosen attachments (#157). */
@@ -419,6 +421,19 @@ export interface DownloadResult {
 }
 
 /**
+ * An attachment's bytes for inline preview (#34), delivered as a `data:` URL because the app CSP
+ * allows `img-src data:` but not `blob:` (see src/main/security/csp.ts). `null` when there is
+ * nothing to preview — no stored file even after a body fetch, or the file exceeds the preview
+ * size cap — in which case the UI falls back to a metadata card + download.
+ */
+export interface AttachmentBytes {
+  /** The attachment's MIME type (`application/octet-stream` when the row had none). */
+  mimeType: string
+  /** `data:<mimeType>;base64,<...>` — used verbatim as an `<img>` src, or decoded for text. */
+  dataUrl: string
+}
+
+/**
  * A message the user composed (#157), sent via {@link IpcChannel.MailSend}. Transport-agnostic
  * on purpose — it crosses IPC, so no nodemailer/Node types leak in (attachments are file *paths*,
  * not Buffers). `from` is intentionally absent: the sender is the chosen account's own identity,
@@ -541,6 +556,7 @@ export interface IpcRequestMap {
   'mail:thread': { request: { messageId: number }; response: ThreadView }
   'mail:messageBody': { request: { messageId: number }; response: MessageBody }
   'mail:downloadAttachment': { request: { attachmentId: number }; response: DownloadResult }
+  'mail:attachmentBytes': { request: { attachmentId: number }; response: AttachmentBytes | null }
   'mail:send': {
     request: { accountId: number; message: ComposedMessage }
     response: SendMessageResult

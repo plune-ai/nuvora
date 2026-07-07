@@ -273,9 +273,20 @@ The renderer drives it from a sidebar **"Attachments"** scope (`InboxSelection =
 mail search); `AttachmentList` renders each hit as an icon-by-MIME / name / size row with its
 message context, virtualized (react-window) like the message feed. Opening a hit jumps to its
 message — it sets the shared reading pane's `openMessageId` — and a download button reuses the #29
-`downloadAttachment` path. The pure bits (`inbox/attachments.ts`: `mimeCategory`, `formatSize`,
-`buildAttachmentFilters`) are unit-tested; the `.tsx` is glue. Inline preview of a hit (image
-thumbnail, PDF embed) is the remaining follow-up.
+`downloadAttachment` path. The pure bits (`inbox/attachments.ts`: `mimeCategory`,
+`buildAttachmentFilters`, `previewKind`, `decodeTextDataUrl`) are unit-tested; the `.tsx` is glue.
+
+**Inline preview.** A preview button on a hit opens `AttachmentPreview` in the same right-hand slot
+as the reading pane (the two are mutually exclusive — `previewAttachment` vs `openMessageId`). It
+renders images inline and text files in a `<pre>`; everything else — PDF, media, archives, oversized
+parts, or bytes that couldn't be fetched — shows a metadata card, and every case keeps "Open message"
+
+- "Download". Bytes come from a new `mail:attachmentBytes` handler that mirrors download's
+  materialise-first path (a body fetch on first open, #80) but returns the file as a **`data:` URL**
+  rather than copying it out — the app CSP allows `img-src data:` but not `blob:`, so `<img>` needs a
+  data URL (`src/main/security/csp.ts`). `previewKind` gates by MIME + size so only images and text are
+  requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
+  blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
 ### Secret storage (#24)
 

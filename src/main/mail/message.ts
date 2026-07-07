@@ -1,6 +1,7 @@
 import type { IpcMain } from 'electron'
 import {
   IpcChannel,
+  type AttachmentBytes,
   type AttachmentMeta,
   type DownloadResult,
   type MailMoveTarget,
@@ -26,6 +27,16 @@ import type { Attachment } from '@main/db/models'
 /** Persist one attachment to a user-chosen path. Injected so the handler tests without a dialog/fs. */
 export type SaveAttachment = (defaultName: string, sourcePath: string) => Promise<DownloadResult>
 
+/** Read a stored attachment's bytes off disk; null when the file is missing/unreadable. Injected for tests. */
+export type ReadAttachment = (sourcePath: string) => Promise<Buffer | null>
+
+/**
+ * Cap for inline preview (#34): above this the handler returns null and the UI shows a metadata
+ * card instead of embedding the bytes. ponytail: a flat 25 MB guard on the base64 data: URL we'd
+ * build — raise it (or stream via a custom protocol) if large-image/PDF preview ever matters.
+ */
+const PREVIEW_MAX_BYTES = 25 * 1024 * 1024
+
 export interface MessageHandlerDeps {
   dao: Dao
   /** Fetch + cache a message's body/attachments on demand (sync manager's `fetchBody`, #29). */
@@ -39,6 +50,8 @@ export interface MessageHandlerDeps {
   /** Move a message to any folder (same account or cross-account) — optimistic drop + queued move (#32). */
   moveToFolder: (messageId: number, folderId: number) => void
   saveAttachment: SaveAttachment
+  /** Read a stored attachment's bytes for inline preview (#34); injected so the handler stays fs-free. */
+  readAttachment: ReadAttachment
 }
 
 function toAttachmentMeta(a: Attachment): AttachmentMeta {
@@ -47,6 +60,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
   const { dao, fetchBody, fetchReplyContext, setFlags, move, moveToFolder, saveAttachment } = deps
+  const { readAttachment } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -115,4 +129,31 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
     if (!att?.storage_path) return { saved: false }
     return saveAttachment(att.filename ?? 'attachment', att.storage_path)
   })
+
+  // #34: an attachment's bytes for inline preview, as a data: URL (the app CSP allows `img-src
+  // data:` but not `blob:`). Same materialize-first path as download — the bytes only land on disk
+  // after a body fetch (#80) — but returns them inline instead of copying to a chosen path. Returns
+  // null when there's nothing to preview (no file even after the fetch, unreadable, or over the
+  // cap), and the renderer falls back to a metadata card + download.
+  handleIpc(
+    ipcMain,
+    IpcChannel.MailAttachmentBytes,
+    async (req): Promise<AttachmentBytes | null> => {
+      let att = dao.attachments.get(req.attachmentId)
+      if (!att) return null
+      if (!att.storage_path) {
+        try {
+          await fetchBody(att.message_id)
+        } catch (error) {
+          console.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
+        }
+        att = dao.attachments.get(req.attachmentId)
+      }
+      if (!att?.storage_path) return null
+      const bytes = await readAttachment(att.storage_path)
+      if (!bytes || bytes.length > PREVIEW_MAX_BYTES) return null
+      const mimeType = att.mime_type ?? 'application/octet-stream'
+      return { mimeType, dataUrl: `data:${mimeType};base64,${bytes.toString('base64')}` }
+    }
+  )
 }

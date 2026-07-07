@@ -42,18 +42,41 @@ export function attachmentName(filename: string | null): string {
   return filename?.trim() || '(unnamed attachment)'
 }
 
+/** What can be previewed inline (#34). Only images and text render in-app under the app CSP
+ *  (`img-src data:`, no `blob:`/`object-src`/`frame-src`) — everything else gets a metadata card. */
+export type PreviewKind = 'image' | 'text' | 'none'
+
 /**
- * Human-readable byte size: `B` under 1 KiB, else `KB`/`MB` with one decimal below 10 and rounded
- * above. `null`/negative → '' (size is optional on an attachment row). Binary (1024) units, matching
- * how mail clients report sizes.
+ * Preview cap mirroring the main handler's `PREVIEW_MAX_BYTES` — the renderer skips even asking
+ * for bytes above it (a data: URL that large is not worth embedding). `size` is the encoded
+ * BODYSTRUCTURE octet count (#79); null = unknown, so we try and let main decide.
  */
-export function formatSize(bytes: number | null): string {
-  if (bytes == null || bytes < 0) return ''
-  if (bytes < 1024) return `${bytes} B`
-  const kb = bytes / 1024
-  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`
-  const mb = kb / 1024
-  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
+export const PREVIEW_MAX_BYTES = 25 * 1024 * 1024
+
+/**
+ * Decide how an attachment previews from its MIME + size: images and text render inline (via the
+ * `attachmentBytes` data: URL), everything else — PDF, audio, video, archives — is `'none'` and
+ * shows a metadata card + download. Oversized parts are `'none'` too (skip the fetch entirely).
+ * ponytail: PDF is `'none'` because the CSP blocks embedding it; inline PDF needs a CSP change.
+ */
+export function previewKind(mimeType: string | null, size: number | null): PreviewKind {
+  if (size != null && size > PREVIEW_MAX_BYTES) return 'none'
+  const category = mimeCategory(mimeType)
+  if (category === 'image') return 'image'
+  if (category === 'text') return 'text'
+  return 'none'
+}
+
+/**
+ * Decode the base64 payload of a `data:` URL to UTF-8 text (text-attachment preview, #34). Done by
+ * hand (atob → bytes → TextDecoder) rather than `fetch(dataUrl)` because the app `connect-src 'self'`
+ * would block fetching a data: URL. The seam always emits `;base64,`, so we split on the first comma.
+ */
+export function decodeTextDataUrl(dataUrl: string): string {
+  const comma = dataUrl.indexOf(',')
+  const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+  return new TextDecoder().decode(bytes)
 }
 
 /** The attachments filter form — account/folder/date, mirroring the mail search form minus its

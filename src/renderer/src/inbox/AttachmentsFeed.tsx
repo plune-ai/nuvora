@@ -14,8 +14,12 @@ export interface AttachmentsFeedProps {
   now: number
   /** Jump to a hit's message (opens the shared reading pane in the parent). */
   onOpen: (messageId: number) => void
+  /** Preview a hit inline (opens the shared preview pane in the parent, #34). */
+  onPreview: (attachment: AttachmentSearchResult) => void
   /** The message open in the reading pane — its attachment rows are highlighted. */
   openMessageId: number | null
+  /** The attachment previewing in the side pane — its row is highlighted (#34). */
+  previewingId: number | null
 }
 
 /**
@@ -32,7 +36,9 @@ function AttachmentsFeed({
   accounts,
   now,
   onOpen,
-  openMessageId
+  onPreview,
+  openMessageId,
+  previewingId
 }: AttachmentsFeedProps): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [form, setForm] = useState<AttachmentSearchForm>(emptyAttachmentSearchForm)
@@ -158,8 +164,10 @@ function AttachmentsFeed({
           onRetry={() => setNonce((n) => n + 1)}
           emptyLabel={hasQuery ? 'No attachments found.' : 'Search attachments by name or type.'}
           onOpen={onOpen}
+          onPreview={onPreview}
           onDownload={download}
           selectedId={openMessageId}
+          previewingId={previewingId}
         />
       </div>
     </>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   IpcChannel,
   type AccountSummary,
+  type AttachmentSearchResult,
   type InboxMessage,
   type SearchResultMessage
 } from '@shared/ipc'
@@ -9,6 +10,7 @@ import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList from './MessageList'
 import AttachmentsFeed from './AttachmentsFeed'
+import AttachmentPreview from './AttachmentPreview'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
@@ -67,6 +69,9 @@ function InboxApp(): React.JSX.Element {
   const [selected, setSelected] = useState<InboxSelection>('all')
   // The message whose thread is open in the reading pane (#29), or null when it's closed.
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
+  // The attachment previewing in the side pane (#34), or null. Mutually exclusive with the reading
+  // pane — both use the one right-hand slot, so opening either closes the other.
+  const [previewAttachment, setPreviewAttachment] = useState<AttachmentSearchResult | null>(null)
   // The compose modal: null when closed, else a blank new message (#157) or a reply/forward (#158).
   const [composing, setComposing] = useState<ComposeState | null>(null)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
@@ -200,8 +205,26 @@ function InboxApp(): React.JSX.Element {
   const selectScope = useCallback((next: InboxSelection): void => {
     setSelected(next)
     setOpenMessageId(null)
+    setPreviewAttachment(null)
     setSelection(emptySelection)
     setContextMenu(null)
+  }, [])
+
+  // The right-hand pane holds either the reading pane or an attachment preview, never both — so
+  // jumping to a message closes any open preview, and opening a preview closes the reading pane.
+  const jumpToMessage = useCallback((messageId: number): void => {
+    setPreviewAttachment(null)
+    setOpenMessageId(messageId)
+  }, [])
+  const openPreview = useCallback((attachment: AttachmentSearchResult): void => {
+    setOpenMessageId(null)
+    setPreviewAttachment(attachment)
+  }, [])
+  // Preview's own download button — fire-and-forget like the row/thread download (#29).
+  const downloadAttachment = useCallback((attachmentId: number): void => {
+    window.mailAPI
+      .downloadAttachment(attachmentId)
+      .catch((e) => console.error('[inbox] attachment download failed:', e))
   }, [])
 
   // Checkbox toggle from a row (#32.4): a shift-click extends a range from the anchor over the feed's
@@ -381,13 +404,19 @@ function InboxApp(): React.JSX.Element {
   return (
     <div className="inbox-app">
       <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
-      <main className={`inbox-main${openMessageId != null ? ' inbox-main--split' : ''}`}>
+      <main
+        className={`inbox-main${
+          openMessageId != null || previewAttachment != null ? ' inbox-main--split' : ''
+        }`}
+      >
         {inAttachments ? (
           <AttachmentsFeed
             accounts={accounts}
             now={now}
-            onOpen={setOpenMessageId}
+            onOpen={jumpToMessage}
+            onPreview={openPreview}
             openMessageId={openMessageId}
+            previewingId={previewAttachment?.id ?? null}
           />
         ) : (
           <>
@@ -571,7 +600,17 @@ function InboxApp(): React.JSX.Element {
           </>
         )}
       </main>
-      {openMessageId != null ? (
+      {previewAttachment != null ? (
+        <aside className="reading-pane">
+          <AttachmentPreview
+            key={previewAttachment.id}
+            attachment={previewAttachment}
+            onJump={jumpToMessage}
+            onDownload={downloadAttachment}
+            onClose={() => setPreviewAttachment(null)}
+          />
+        </aside>
+      ) : openMessageId != null ? (
         <aside className="reading-pane">
           <ThreadView
             key={openMessageId}
