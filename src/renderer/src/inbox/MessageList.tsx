@@ -2,6 +2,7 @@ import { List, type RowComponentProps } from 'react-window'
 import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, senderLabel } from './util'
 import { splitHighlight } from './search'
+import { setMessageDrag } from './dnd'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
 const ROW_HEIGHT = 72
@@ -90,6 +91,10 @@ function Row({
       {...ariaAttributes}
       tabIndex={0}
       aria-selected={selected}
+      // Drag a row onto a Sidebar folder to move it (#35.1). Gated on the same `onMoveToFolder` the
+      // picker uses, so dragging is off in the search/drafts scopes where the move action is off too.
+      draggable={!!onMoveToFolder}
+      onDragStart={onMoveToFolder ? (e) => setMessageDrag(e.dataTransfer, m.id) : undefined}
       onClick={() => onOpen(m.id)}
       onContextMenu={
         onContextMenu

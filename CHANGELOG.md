@@ -38,6 +38,12 @@ All notable changes to this project are documented here. The format is based on
   are delivered by a new `mail:attachmentBytes` handler as a `data:` URL (the app CSP allows
   `img-src data:` but not `blob:`), materialising the body on first open like download (#80). Inline
   PDF preview is blocked by the CSP (`object-src`/`frame-src 'none'`) and remains a follow-up.
+- Drag-and-drop messages into folders (#35, slice 1). Drag a message row from the feed onto a folder
+  in the sidebar to move it there; dragging one of several selected rows moves the whole selection
+  (the same rule as the context menu). It reuses the move path end to end — the same `moveToFolder`
+  behind the #32.3 picker — so there are no backend, IPC or database changes. Drop targets are the
+  selected account's folders in the sidebar, and the accessible picker/context-menu move stays. A
+  dedicated drag MIME type means only a real row drag is accepted, never stray text or files.
 
 ### Changed
 

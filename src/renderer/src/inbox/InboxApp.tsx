@@ -285,6 +285,16 @@ function InboxApp(): React.JSX.Element {
       .catch((e) => console.error('[inbox] moveToFolder failed:', e))
   }, [])
 
+  // Drop a dragged row onto a Sidebar folder (#35.1): move the whole selection when the dragged row was
+  // part of it, else just that row — the same resolveTargets rule as the context menu. Routes through
+  // applyBulk (one moveToFolder IPC per id), so cross-account drops ride the existing #32.3 saga for free.
+  const dropToFolder = useCallback(
+    (messageId: number, folderId: number): void => {
+      applyBulk({ folderId }, resolveTargets(selection.ids, messageId))
+    },
+    [applyBulk, selection.ids]
+  )
+
   // Reply / Reply All / Forward (#158): the main process resolves the original's addressing (it
   // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
   // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
@@ -403,7 +413,12 @@ function InboxApp(): React.JSX.Element {
 
   return (
     <div className="inbox-app">
-      <Sidebar accounts={accounts} selected={selected} onSelect={selectScope} />
+      <Sidebar
+        accounts={accounts}
+        selected={selected}
+        onSelect={selectScope}
+        onDropToFolder={dropToFolder}
+      />
       <main
         className={`inbox-main${
           openMessageId != null || previewAttachment != null ? ' inbox-main--split' : ''

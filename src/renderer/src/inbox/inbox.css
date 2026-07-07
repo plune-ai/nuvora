@@ -128,6 +128,14 @@
   font-size: 13px;
 }
 
+/* Active drop target while a message row is dragged over it (#35.1). box-shadow (not border) so
+   the ring adds no layout shift; the tint + accent ring read as "drop here". */
+.sidebar__folder--drag-over {
+  background: var(--nv-selected);
+  box-shadow: inset 0 0 0 1.5px var(--nv-action);
+  color: var(--nv-text);
+}
+
 .sidebar__folder-name {
   flex: 1 1 auto;
   overflow: hidden;
