@@ -112,6 +112,14 @@ interface CrossMoveSourceClient {
   messageDelete(range: string, options: { uid: true }): Promise<unknown>
 }
 
+/** The IMAP mailbox-mutation surface for folder CRUD (#35); `ImapFlow` satisfies it structurally. */
+interface MailboxAdminClient {
+  /** All three are standalone commands — no SELECT/`mailboxOpen` needed. */
+  mailboxCreate(path: string): Promise<unknown>
+  mailboxRename(path: string, newPath: string): Promise<unknown>
+  mailboxDelete(path: string): Promise<unknown>
+}
+
 /** A backoff wait that resolves early if the signal aborts, so `unwatch` stops the loop at once. */
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -211,6 +219,24 @@ export interface SyncManager {
    * of the source/destination folders reconciles a move that never lands.
    */
   applyMove(accountId: number, change: MoveChange): Promise<void>
+  /**
+   * Create a mailbox on the server (#35): `CREATE` the folder over a pooled connection. A standalone
+   * command — no folder is opened. **Throws** on failure (invalid name, `ALREADYEXISTS`, no
+   * permission) so the folder service surfaces it to the user; the local row is the service's to add
+   * once this resolves. The next sweep's `syncFolder` reconciles the row's UIDVALIDITY etc.
+   */
+  createFolder(accountId: number, name: string): Promise<void>
+  /**
+   * Rename a mailbox on the server (#35): `RENAME` `path` → `newPath`. **Throws** on failure (target
+   * exists, source gone, no permission). The service updates the local row's name once this resolves.
+   */
+  renameFolder(accountId: number, path: string, newPath: string): Promise<void>
+  /**
+   * Delete a mailbox on the server (#35): `DELETE` the folder. **Throws** on failure (the server
+   * refuses INBOX / a non-empty parent, no permission). The service drops the local row — which
+   * cascades to its messages + attachments (and their FTS index) — once this resolves.
+   */
+  deleteFolder(accountId: number, name: string): Promise<void>
 }
 
 export function createSyncManager(deps: SyncManagerDeps): SyncManager {
@@ -643,6 +669,41 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
+  // #35: folder CRUD executors. Each is a standalone IMAP mailbox command (no SELECT), so this shared
+  // runner just opens a pooled connection, runs the one command, and cleans up. *Throws* on failure
+  // (bad name, ALREADYEXISTS, can't-delete-INBOX) so the folder service surfaces it to the user —
+  // unlike the fire-and-forget draft ops, a folder action is a direct user request that must report back.
+  const runFolderAdmin = async (
+    accountId: number,
+    run: (client: MailboxAdminClient) => Promise<unknown>
+  ): Promise<void> => {
+    const account = deps.dao.accounts.get(accountId)
+    if (!account) throw new Error(`Unknown account ${accountId}`)
+
+    const release = await connLimiter.acquire(accountId, NEVER_ABORT)
+    if (!release) throw new Error('Could not open a connection.')
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      await run(client as unknown as MailboxAdminClient)
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
+    }
+  }
+  const createFolder = (accountId: number, name: string): Promise<void> =>
+    runFolderAdmin(accountId, (c) => c.mailboxCreate(name))
+  const renameFolder = (accountId: number, path: string, newPath: string): Promise<void> =>
+    runFolderAdmin(accountId, (c) => c.mailboxRename(path, newPath))
+  const deleteFolder = (accountId: number, name: string): Promise<void> =>
+    runFolderAdmin(accountId, (c) => c.mailboxDelete(name))
+
   // #32.3: move a message to a folder on a *different* account. Folders on different servers can't be
   // MOVEd, so this is a three-step saga: fetch the source's full RFC822 → APPEND it to the target →
   // DELETE it from the source. The order is load-bearing for no-data-loss: APPEND before DELETE means
@@ -733,6 +794,9 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     saveDraft,
     deleteDraft,
     applyFlags,
-    applyMove
+    applyMove,
+    createFolder,
+    renameFolder,
+    deleteFolder
   }
 }

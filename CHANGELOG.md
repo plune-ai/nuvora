@@ -44,6 +44,13 @@ All notable changes to this project are documented here. The format is based on
   behind the #32.3 picker — so there are no backend, IPC or database changes. Drop targets are the
   selected account's folders in the sidebar, and the accessible picker/context-menu move stays. A
   dedicated drag MIME type means only a real row drag is accepted, never stray text or files.
+- Folder create / rename / delete (#35, slice 2, backend). New `folder:create`, `folder:rename` and
+  `folder:delete` IPC run the server mailbox command (`CREATE` / `RENAME` / `DELETE`) over the sync
+  manager's connection pool and then mirror it into the local store. Server-first ordering means a
+  rejected create leaves no phantom local folder and a delete the server refuses never drops the local
+  mail; a failure rejects the renderer call with the reason to show. Deleting a folder cascades to its
+  messages and attachments (and their search index). The folder-management UI (sidebar affordances) is
+  the next slice.
 
 ### Changed
 

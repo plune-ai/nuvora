@@ -56,6 +56,12 @@ export const IpcChannel = {
   MailMove: 'mail:move',
   /** Request/response: move a message to any folder, same account or another (cross-account) (#32). */
   MailMoveToFolder: 'mail:moveToFolder',
+  /** Request/response: create a mailbox on the server + record it locally (#35). */
+  FolderCreate: 'folder:create',
+  /** Request/response: rename a mailbox on the server + update the local row (#35). */
+  FolderRename: 'folder:rename',
+  /** Request/response: delete a mailbox on the server + drop the local row (cascades its mail) (#35). */
+  FolderDelete: 'folder:delete',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -580,6 +586,9 @@ export interface IpcRequestMap {
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }
+  'folder:create': { request: { accountId: number; name: string }; response: void }
+  'folder:rename': { request: { folderId: number; name: string }; response: void }
+  'folder:delete': { request: { folderId: number }; response: void }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

@@ -80,6 +80,12 @@ export interface MailbirdApi {
   move: (messageId: number, target: MailMoveTarget) => Promise<void>
   /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */
   moveToFolder: (messageId: number, folderId: number) => Promise<void>
+  /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
+  createFolder: (accountId: number, name: string) => Promise<void>
+  /** Rename a folder (by id) on its server + update the local row (#35); rejects with the reason on failure. */
+  renameFolder: (folderId: number, name: string) => Promise<void>
+  /** Delete a folder (by id) on its server + drop the local row and its mail (#35); rejects on failure. */
+  deleteFolder: (folderId: number) => Promise<void>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */
