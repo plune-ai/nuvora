@@ -46,6 +46,8 @@ export const IpcChannel = {
   MailListDrafts: 'mail:listDrafts',
   /** Request/response: full-text search across all stored mail (FTS5), with filters (#33). */
   MailSearch: 'mail:search',
+  /** Request/response: full-text search over attachment filename + MIME type (FTS5), with filters (#34). */
+  MailSearchAttachments: 'mail:searchAttachments',
   /** Request/response: set a message's read/star flags — optimistic local write + queued IMAP STORE (#32). */
   MailSetFlags: 'mail:setFlags',
   /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
@@ -319,6 +321,35 @@ export interface SearchResultMessage extends InboxMessage {
   highlight: string
 }
 
+/** Filters narrowing an attachment search (#34) via the containing message — every field optional. */
+export interface AttachmentSearchFilters {
+  accountId?: number
+  folderId?: number
+  /** Inclusive lower bound on the containing message's date (epoch ms). */
+  dateFrom?: number
+  /** Inclusive upper bound on the containing message's date (epoch ms). */
+  dateTo?: number
+}
+
+/**
+ * An attachment search hit (#34): the attachment (its `id` is the download/preview handle;
+ * `hasFile` is true once the bytes are on disk, #80) plus a lean projection of the message it
+ * belongs to — `messageId` opens that message (jump-to), the rest labels the result row.
+ */
+export interface AttachmentSearchResult {
+  id: number
+  messageId: number
+  filename: string | null
+  mimeType: string | null
+  size: number | null
+  hasFile: boolean
+  accountId: number
+  subject: string | null
+  fromName: string | null
+  fromAddress: string | null
+  date: number | null
+}
+
 /** A folder shown under its account in the sidebar (#28), with its own unread count. */
 export interface FolderSummary {
   id: number
@@ -525,6 +556,10 @@ export interface IpcRequestMap {
   'mail:search': {
     request: { query: string; filters?: SearchFilters }
     response: SearchResultMessage[]
+  }
+  'mail:searchAttachments': {
+    request: { query: string; filters?: AttachmentSearchFilters }
+    response: AttachmentSearchResult[]
   }
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }

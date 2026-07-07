@@ -20,6 +20,13 @@ All notable changes to this project are documented here. The format is based on
   escaped React text nodes (never `dangerouslySetInnerHTML`), so message content can't inject
   HTML. Results are a read-only snapshot — opening a hit opens the reading pane; per-row triage
   and multi-select are a follow-up.
+- Attachment search (#34, backend slice). A second FTS5 index (`attachments_fts`, migration v7)
+  over every attachment's filename and MIME type, kept in step by the same external-content
+  triggers — so it indexes the attachment rows the sync already writes from BODYSTRUCTURE, with
+  no sync-engine changes. A new `mail:searchAttachments` IPC reuses the #33 query sanitiser, ranks
+  hits by `bm25`, and joins each to its message (subject, sender, date) for "jump to message"
+  context; unnamed inline parts (cid logos) and attachments of deleted messages are excluded.
+  Optional account, folder and date-range filters. The results UI is a follow-up.
 
 ### Changed
 

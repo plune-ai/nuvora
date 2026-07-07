@@ -2,13 +2,14 @@ import type { IpcMain } from 'electron'
 import {
   IpcChannel,
   type AccountSummary,
+  type AttachmentSearchResult,
   type InboxMessage,
   type SearchResultMessage,
   type ThreadView
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
 import { buildMatchQuery } from '@main/mail/search'
-import type { Dao, InboxListRow } from '@main/db/dao'
+import type { AttachmentSearchRow, Dao, InboxListRow } from '@main/db/dao'
 
 /**
  * Register the unified-inbox read handlers (#28) on `ipcMain`.
@@ -37,6 +38,22 @@ function toInboxMessage(r: InboxListRow): InboxMessage {
   }
 }
 
+function toAttachmentResult(r: AttachmentSearchRow): AttachmentSearchResult {
+  return {
+    id: r.id,
+    messageId: r.message_id,
+    filename: r.filename,
+    mimeType: r.mime_type,
+    size: r.size,
+    hasFile: bool(r.has_file),
+    accountId: r.account_id,
+    subject: r.subject,
+    fromName: r.from_name,
+    fromAddress: r.from_address,
+    date: r.date
+  }
+}
+
 export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void {
   const { dao } = deps
 
@@ -60,6 +77,14 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     return dao.messages
       .search(match, req.filters)
       .map((r) => ({ ...toInboxMessage(r), highlight: r.highlight }))
+  })
+
+  // #34: full-text search over attachment filename + MIME type. Same buildMatchQuery sanitiser as
+  // #33; the DAO ranks by bm25 and joins each hit to its message for the "jump to message" context.
+  handleIpc(ipcMain, IpcChannel.MailSearchAttachments, (req): AttachmentSearchResult[] => {
+    const match = buildMatchQuery(req.query)
+    if (!match) return []
+    return dao.attachments.search(match, req.filters).map(toAttachmentResult)
   })
 
   // #29: a thread's messages for the reading pane. Pure DAO read (no network) — the heavy

@@ -114,6 +114,12 @@ const mailAPI = {
   search: (query: string, filters?: IpcRequestMap['mail:search']['request']['filters']) =>
     invokeIpc(IpcChannel.MailSearch, { query, filters }),
 
+  /** Full-text search over attachment filename + MIME type, with optional filters (FTS5, #34). */
+  searchAttachments: (
+    query: string,
+    filters?: IpcRequestMap['mail:searchAttachments']['request']['filters']
+  ) => invokeIpc(IpcChannel.MailSearchAttachments, { query, filters }),
+
   /** Set a message's read/star flags (#32); optimistic — resolves once main has queued the change. */
   setFlags: (messageId: number, changes: IpcRequestMap['mail:setFlags']['request']['changes']) =>
     invokeIpc(IpcChannel.MailSetFlags, { messageId, changes }),

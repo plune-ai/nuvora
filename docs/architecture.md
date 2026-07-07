@@ -250,6 +250,25 @@ as React text nodes and `<mark>`. That last part is a security boundary: the exc
 escapes each run, so a subject like `<img onerror=…>` renders as text. Results are a
 read-only snapshot (triage / multi-select are off; re-running the query refreshes them).
 
+### Attachment search (#34)
+
+A second FTS5 external-content index, `attachments_fts` (migration v7), mirrors each
+attachment's `filename` and `mime_type`, keyed `rowid = attachments.id`. The same
+trigger pattern as `messages_fts` (`AFTER INSERT / UPDATE / DELETE ON attachments`)
+keeps it in step — and since the sync sweep already writes an `attachments` row per
+part from BODYSTRUCTURE (metadata is eager; only the bytes are lazy, #80), the index
+covers every synced message with no sync-engine changes.
+
+`dao.attachments.search()` runs the query, reusing the same `buildMatchQuery`
+sanitiser as #33 (it is generic, not message-specific). It ranks by `bm25()` and joins
+each hit through `attachments → messages`, so a result carries its message's subject /
+sender / date for the "jump to message" context. Two kinds of row never surface:
+unnamed inline parts (a signature's cid logo has no filename) are excluded by
+`filename IS NOT NULL`, and attachments of locally-deleted messages by the join's
+`messages.deleted = 0`. Optional account / folder / date-range filters narrow on the
+containing message. The `mail:searchAttachments` IPC exposes it; the results UI is a
+follow-up.
+
 ### Secret storage (#24)
 
 Account credentials (IMAP/SMTP passwords, OAuth token bundles) are encrypted with

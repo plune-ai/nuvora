@@ -89,7 +89,12 @@ try {
   // v4/v5 DDL runs against the real (better-sqlite3 / Electron ABI) engine; Vitest exercises
   // it on node:sqlite.
   const migrationsDir = dirname(schema3Path)
-  for (const name of ['004_sync_checkpoint.sql', '005_message_flags.sql', '006_messages_fts.sql']) {
+  for (const name of [
+    '004_sync_checkpoint.sql',
+    '005_message_flags.sql',
+    '006_messages_fts.sql',
+    '007_attachments_fts.sql'
+  ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
   const messageCols = new Set(db.pragma('table_info(messages)').map((c) => c.name))
@@ -226,6 +231,62 @@ try {
   db.prepare('DELETE FROM messages WHERE id = ?').run(invId)
   assert.strictEqual(countMatch.get('"refund"*').n, 0, 'AD trigger should remove a deleted row')
   console.log('[db-smoke] #33 FTS5 OK — MATCH+bm25+snippet, AI/AU/AD triggers maintain the index')
+
+  // #34: attachment FTS5 — the attachments_fts virtual table + triggers from migration v7. Same
+  // proof as #33 for the attachment index: MATCH over filename/mime_type, joined to the message for
+  // "jump to message" context. Vitest exercises the DAO query on node:sqlite; this is the only place
+  // the attachment FTS DDL/triggers run under the actual better-sqlite3 / Electron ABI.
+  const attMsg = Number(
+    db
+      .prepare('INSERT INTO messages (account_id, folder_id, uid, subject) VALUES (?, ?, ?, ?)')
+      .run(ftsAcc, ftsFolder, 3, 'With attachments').lastInsertRowid
+  )
+  const insAtt = db.prepare(
+    'INSERT INTO attachments (message_id, filename, mime_type, storage_path) VALUES (?, ?, ?, ?)'
+  )
+  const attId = Number(
+    insAtt.run(attMsg, 'quarterly-report.pdf', 'application/pdf', null).lastInsertRowid
+  )
+  insAtt.run(attMsg, 'notes.txt', 'text/plain', null)
+  const attMatch = db.prepare(
+    'SELECT COUNT(*) AS n FROM attachments_fts WHERE attachments_fts MATCH ?'
+  )
+  // AI trigger indexed both; MATCH by a filename term finds only the report, joined to its message.
+  const attHits = db
+    .prepare(
+      `SELECT a.filename AS filename, m.subject AS subject
+       FROM attachments_fts JOIN attachments a ON a.id = attachments_fts.rowid
+       JOIN messages m ON m.id = a.message_id
+       WHERE attachments_fts MATCH '"report"*' ORDER BY bm25(attachments_fts) LIMIT 5`
+    )
+    .all()
+  assert.strictEqual(attHits.length, 1, 'attachment FTS MATCH should find exactly the report')
+  assert.strictEqual(
+    attHits[0].filename,
+    'quarterly-report.pdf',
+    'attachment FTS returned wrong row'
+  )
+  assert.strictEqual(
+    attHits[0].subject,
+    'With attachments',
+    'attachment FTS lost its message context'
+  )
+  // The MIME type tokenizes and is indexed too.
+  assert.strictEqual(
+    attMatch.get('"application"*').n,
+    1,
+    'attachment FTS should index the MIME type'
+  )
+  // AD trigger: deleting the attachment drops it from the index.
+  db.prepare('DELETE FROM attachments WHERE id = ?').run(attId)
+  assert.strictEqual(
+    attMatch.get('"report"*').n,
+    0,
+    'AD trigger should remove a deleted attachment'
+  )
+  console.log(
+    '[db-smoke] #34 attachment FTS5 OK — MATCH+bm25 over filename/MIME, AI/AD triggers maintain the index'
+  )
 
   console.log(
     `[db-smoke] OK — wrote+read row, journal_mode=${mode}, schema tables=${expectedTables.length}, abi=${process.versions.modules}`

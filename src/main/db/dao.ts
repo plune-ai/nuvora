@@ -82,6 +82,38 @@ export interface SearchResultRow extends InboxListRow {
   highlight: string
 }
 
+/**
+ * Optional narrowing for an attachment search (#34), applied via the containing message. No
+ * `hasAttachments` (every attachment row implies one) — otherwise it mirrors {@link SearchFilters}.
+ */
+export interface AttachmentSearchFilters {
+  accountId?: number
+  folderId?: number
+  /** Inclusive lower bound on the containing message's date (epoch ms). */
+  dateFrom?: number
+  /** Inclusive upper bound on the containing message's date (epoch ms). */
+  dateTo?: number
+}
+
+/**
+ * An attachment search hit (#34): the attachment's own fields (the download/preview handle is
+ * `id`; `has_file` is 1 once the bytes are on disk, #80) plus a lean projection of the containing
+ * message — `message_id` is the "jump to message" target, the rest labels the result row.
+ */
+export interface AttachmentSearchRow {
+  id: number
+  message_id: number
+  filename: string | null
+  mime_type: string | null
+  size: number | null
+  has_file: number
+  account_id: number
+  subject: string | null
+  from_name: string | null
+  from_address: string | null
+  date: number | null
+}
+
 /** Shared create/get/update/delete surface every entity exposes. */
 export interface Repo<Row, New> {
   create(data: New): number
@@ -147,6 +179,12 @@ export interface AttachmentRepo extends Repo<Attachment, NewAttachment> {
   listByMessage(messageId: number): Attachment[]
   /** Drop every attachment of a message; returns how many rows were removed. */
   removeByMessage(messageId: number): number
+  /**
+   * Full-text search over attachment filename + MIME type (#34), ranked by `bm25`, joined to
+   * the containing message for context. `filters` narrows by account/folder/date-range; `limit`
+   * caps the set. Excludes unnamed inline parts (signature logos) and locally-deleted messages.
+   */
+  search(match: string, filters?: AttachmentSearchFilters, limit?: number): AttachmentSearchRow[]
 }
 export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
   listByStatus(status: string): OutboxItem[]
@@ -360,7 +398,47 @@ export function createDao(db: Database): Dao {
         updateById(db, 'attachments', id, patch),
       remove: (id: number): boolean => deleteById(db, 'attachments', id),
       removeByMessage: (messageId: number): number =>
-        Number(db.prepare('DELETE FROM attachments WHERE message_id = ?').run(messageId).changes)
+        Number(db.prepare('DELETE FROM attachments WHERE message_id = ?').run(messageId).changes),
+      search: (
+        match: string,
+        filters: AttachmentSearchFilters = {},
+        limit = 200
+      ): AttachmentSearchRow[] => {
+        // MATCH is built by buildMatchQuery (injection-safe); filters are bound params. Only named
+        // parts are searchable "attachments": an unnamed inline cid image (a signature logo) is
+        // stored for the body renderer but excluded here. Skips attachments of deleted messages.
+        const clauses = ['attachments_fts MATCH ?', 'a.filename IS NOT NULL', 'm.deleted = 0']
+        const params: (string | number)[] = [match]
+        if (filters.accountId != null) {
+          clauses.push('m.account_id = ?')
+          params.push(filters.accountId)
+        }
+        if (filters.folderId != null) {
+          clauses.push('m.folder_id = ?')
+          params.push(filters.folderId)
+        }
+        if (filters.dateFrom != null) {
+          clauses.push('m.date >= ?')
+          params.push(filters.dateFrom)
+        }
+        if (filters.dateTo != null) {
+          clauses.push('m.date <= ?')
+          params.push(filters.dateTo)
+        }
+        params.push(limit)
+        return all<AttachmentSearchRow>(
+          `SELECT a.id, a.message_id, a.filename, a.mime_type, a.size,
+                  (a.storage_path IS NOT NULL) AS has_file,
+                  m.account_id, m.subject, m.from_name, m.from_address, m.date
+           FROM attachments_fts
+           JOIN attachments a ON a.id = attachments_fts.rowid
+           JOIN messages m ON m.id = a.message_id
+           WHERE ${clauses.join(' AND ')}
+           ORDER BY bm25(attachments_fts), m.date DESC
+           LIMIT ?`,
+          ...params
+        )
+      }
     },
 
     outbox: {

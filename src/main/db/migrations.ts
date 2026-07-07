@@ -5,6 +5,7 @@ import schema003 from './migrations/003_folder_sync_state.sql?raw'
 import schema004 from './migrations/004_sync_checkpoint.sql?raw'
 import schema005 from './migrations/005_message_flags.sql?raw'
 import schema006 from './migrations/006_messages_fts.sql?raw'
+import schema007 from './migrations/007_attachments_fts.sql?raw'
 
 /**
  * Versioned schema migrations (#17).
@@ -30,7 +31,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 3, name: 'folder_sync_state', sql: schema003 },
   { version: 4, name: 'sync_checkpoint', sql: schema004 },
   { version: 5, name: 'message_flags', sql: schema005 },
-  { version: 6, name: 'messages_fts', sql: schema006 }
+  { version: 6, name: 'messages_fts', sql: schema006 },
+  { version: 7, name: 'attachments_fts', sql: schema007 }
 ]
 
 /** Runner-owned bookkeeping table; created before any migration runs. */
