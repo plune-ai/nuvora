@@ -1,12 +1,16 @@
 import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import type { OpenDialogOptions } from 'electron'
 import { join, basename } from 'path'
-import { copyFile, stat } from 'node:fs/promises'
+import { copyFile, readFile, stat } from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc, emitToWindow } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
 import { registerMailHandlers } from '@main/mail/ipc'
-import { registerMessageHandlers, type SaveAttachment } from '@main/mail/message'
+import {
+  registerMessageHandlers,
+  type ReadAttachment,
+  type SaveAttachment
+} from '@main/mail/message'
 import { registerSendHandlers } from '@main/mail/send-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
@@ -146,6 +150,15 @@ app.whenReady().then(() => {
     await copyFile(sourcePath, result.filePath)
     return { saved: true, path: result.filePath }
   }
+  // Inline attachment preview (#34): read the stored bytes back off disk. Errors (missing file,
+  // permissions) collapse to null so the handler returns "no preview" rather than throwing.
+  const readAttachment: ReadAttachment = async (sourcePath) => {
+    try {
+      return await readFile(sourcePath)
+    } catch {
+      return null
+    }
+  }
   registerMessageHandlers(ipcMain, {
     dao,
     fetchBody: syncManager.fetchBody,
@@ -153,7 +166,8 @@ app.whenReady().then(() => {
     setFlags: mailFlags.setFlags,
     move: mailMoves.moveToRole,
     moveToFolder: mailMoves.moveToFolder,
-    saveAttachment
+    saveAttachment,
+    readAttachment
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.
   // The picker is the one bit that needs Electron's dialog + fs, injected so the handler stays

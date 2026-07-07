@@ -4,14 +4,17 @@ import {
   attachmentIcon,
   attachmentName,
   buildAttachmentFilters,
+  decodeTextDataUrl,
   emptyAttachmentSearchForm,
-  formatSize,
   mimeCategory,
+  previewKind,
+  PREVIEW_MAX_BYTES,
   type AttachmentSearchForm
 } from '../src/renderer/src/inbox/attachments'
 
-// Pure helpers for the attachments search mode (#34.2). The .tsx list is untested glue (no DOM
-// under Vitest); every decision — MIME bucketing, size formatting, form → IPC filters — is here.
+// Pure helpers for the attachments search mode (#34.2). The .tsx list/preview is untested glue (no
+// DOM under Vitest); every decision — MIME bucketing, preview kind, text decode, form → IPC filters
+// — is here. Size formatting reuses reading.ts `formatBytes` (covered by reading.test.ts).
 
 describe('mimeCategory', () => {
   it('buckets the common types', () => {
@@ -59,21 +62,37 @@ describe('attachmentName', () => {
   })
 })
 
-describe('formatSize', () => {
-  it('formats bytes / KB / MB with sane rounding', () => {
-    expect(formatSize(0)).toBe('0 B')
-    expect(formatSize(512)).toBe('512 B')
-    expect(formatSize(1024)).toBe('1.0 KB')
-    expect(formatSize(1536)).toBe('1.5 KB')
-    expect(formatSize(1024 * 20)).toBe('20 KB') // ≥10 KB rounds to whole
-    expect(formatSize(1024 * 1024)).toBe('1.0 MB')
-    expect(formatSize(1024 * 1024 * 3.5)).toBe('3.5 MB')
-    expect(formatSize(1024 * 1024 * 42)).toBe('42 MB')
+describe('previewKind', () => {
+  it('previews images and text inline, nothing else', () => {
+    expect(previewKind('image/png', 1000)).toBe('image')
+    expect(previewKind('image/gif', null)).toBe('image')
+    expect(previewKind('text/plain', 1000)).toBe('text')
+    expect(previewKind('text/csv', null)).toBe('text')
+    // PDF is 'none' — the app CSP blocks embedding it (object-src/frame-src 'none').
+    expect(previewKind('application/pdf', 1000)).toBe('none')
+    expect(previewKind('audio/mpeg', 1000)).toBe('none')
+    expect(previewKind('video/mp4', 1000)).toBe('none')
+    expect(previewKind('application/zip', 1000)).toBe('none')
+    expect(previewKind(null, 1000)).toBe('none')
   })
 
-  it('returns empty string for null or negative', () => {
-    expect(formatSize(null)).toBe('')
-    expect(formatSize(-1)).toBe('')
+  it('refuses to preview a part larger than the cap, even an image', () => {
+    expect(previewKind('image/png', PREVIEW_MAX_BYTES + 1)).toBe('none')
+    expect(previewKind('text/plain', PREVIEW_MAX_BYTES + 1)).toBe('none')
+    // Exactly at the cap still previews; unknown size (null) is attempted (main enforces the cap).
+    expect(previewKind('image/png', PREVIEW_MAX_BYTES)).toBe('image')
+  })
+})
+
+describe('decodeTextDataUrl', () => {
+  it('decodes a base64 data: URL payload back to UTF-8 text', () => {
+    const text = 'héllo, світ 🌍'
+    const base64 = Buffer.from(text, 'utf-8').toString('base64')
+    expect(decodeTextDataUrl(`data:text/plain;base64,${base64}`)).toBe(text)
+  })
+
+  it('handles an empty payload', () => {
+    expect(decodeTextDataUrl('data:text/plain;base64,')).toBe('')
   })
 })
 

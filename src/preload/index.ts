@@ -92,6 +92,9 @@ const mailAPI = {
   /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
   downloadAttachment: (attachmentId: number) =>
     invokeIpc(IpcChannel.MailDownloadAttachment, { attachmentId }),
+  /** An attachment's bytes as a data: URL for inline preview; null when not previewable (#34). */
+  attachmentBytes: (attachmentId: number) =>
+    invokeIpc(IpcChannel.MailAttachmentBytes, { attachmentId }),
 
   /** Send a composed message via SMTP for the given account; resolves with a typed outcome (#157). */
   sendMessage: (accountId: number, message: IpcRequestMap['mail:send']['request']['message']) =>

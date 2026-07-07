@@ -1252,7 +1252,7 @@
   color: var(--nv-text-faint);
 }
 
-.attach-row__download {
+.attach-row__action {
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -1267,12 +1267,132 @@
     filter 0.12s ease;
 }
 
-.attach-row:hover .attach-row__download,
-.attach-row__download:focus-visible {
+.attach-row:hover .attach-row__action,
+.attach-row__action:focus-visible {
   opacity: 0.9;
   filter: none;
 }
 
-.attach-row__download:hover {
+.attach-row__action:hover {
   opacity: 1;
+}
+
+/* Inline attachment preview (#34): fills the reading-pane slot with a header / body / actions stack. */
+.attach-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-preview__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.attach-preview__close {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--nv-text-muted);
+}
+
+.attach-preview__close:hover {
+  color: var(--nv-text);
+}
+
+.attach-preview__icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+}
+
+.attach-preview__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.attach-preview__size {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--nv-text-faint);
+}
+
+/* Scrollable preview area — centres media, contains large images/text to the pane width. */
+.attach-preview__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--nv-bg);
+}
+
+.attach-preview__image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.attach-preview__text {
+  align-self: stretch;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font:
+    13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--nv-text);
+}
+
+/* Loading / error / not-previewable takeover — a centred column like inbox-state. */
+.attach-preview__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--nv-text-muted);
+}
+
+.attach-preview__fallback-icon {
+  font-size: 40px;
+}
+
+.attach-preview__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.attach-preview__action {
+  padding: 6px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.attach-preview__action:hover {
+  background: var(--nv-hover);
 }

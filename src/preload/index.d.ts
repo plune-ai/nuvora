@@ -3,6 +3,7 @@ import type {
   AccountSummary,
   AddAccountResult,
   AppInfo,
+  AttachmentBytes,
   AutoconfigResult,
   ComposedMessage,
   ConnectionTestResult,
@@ -54,6 +55,8 @@ export interface MailbirdApi {
   getReplyContext: (messageId: number) => Promise<ReplyContext | null>
   /** Save an attachment to a user-chosen path; resolves with where it landed or a cancel (#29). */
   downloadAttachment: (attachmentId: number) => Promise<DownloadResult>
+  /** An attachment's bytes as a data: URL for inline preview; null when not previewable (#34). */
+  attachmentBytes: (attachmentId: number) => Promise<AttachmentBytes | null>
   /** Send a composed message via SMTP for the given account; resolves with a typed outcome (#157). */
   sendMessage: (accountId: number, message: ComposedMessage) => Promise<SendMessageResult>
   /** Open a native file picker for attachments; resolves with the chosen files (or empty) (#157). */
