@@ -170,6 +170,20 @@ export async function syncAccount(
     if (stored > 0) storedAny = true
   }
 
+  // #35: reconcile the local folder set against the authoritative server LIST. A folder deleted
+  // (or renamed away) server-side otherwise lingers forever — a ghost in the move picker and a
+  // UNIQUE(account_id, name) trap for a later re-create. Prune only folders we've fully swept
+  // (initial_synced): one created locally (#35 CRUD) after this sweep's LIST snapshot isn't in
+  // `folders` yet and must not be reaped. remove() FK-cascades its messages, attachments and their
+  // FTS rows; a pruned folder's mail is a deletion, so flag a thread rebuild.
+  const serverNames = new Set(folders.map((f) => f.name))
+  for (const local of dao.folders.listByAccount(account.id)) {
+    if (local.initial_synced && !serverNames.has(local.name)) {
+      dao.folders.remove(local.id)
+      storedAny = true
+    }
+  }
+
   // #81: (re)group the account's messages — but only when new mail actually landed. A sweep
   // that touched nothing but flags leaves thread membership unchanged, so a rebuild would
   // only churn thread ids (the stable-id reconcile is #85's follow-up, per the #81 note).
