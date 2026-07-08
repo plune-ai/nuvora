@@ -93,7 +93,8 @@ try {
     '004_sync_checkpoint.sql',
     '005_message_flags.sql',
     '006_messages_fts.sql',
-    '007_attachments_fts.sql'
+    '007_attachments_fts.sql',
+    '008_gmail_labels.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -110,7 +111,9 @@ try {
     'contacts',
     'attachments',
     'outbox_queue',
-    'account_secrets'
+    'account_secrets',
+    'labels',
+    'message_labels'
   ]
   const tables = new Set(
     db

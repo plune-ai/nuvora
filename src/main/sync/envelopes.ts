@@ -71,6 +71,9 @@ export const ENVELOPE_FIELDS: FetchQueryObject = {
   bodyStructure: true,
   internalDate: true,
   size: true,
+  // #35: X-GM-LABELS — imapflow returns them as `msg.labels` (a Set) only when the server
+  // advertises X-GM-EXT-1 (Gmail); undefined everywhere else, so this is a no-op off Gmail.
+  labels: true,
   headers: ['references']
 }
 

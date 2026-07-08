@@ -63,6 +63,13 @@ All notable changes to this project are documented here. The format is based on
   a later re-create. Pruning cascades to the folder's messages, attachments and their search index. A
   folder created locally that the sweep hasn't synced yet is exempt, so a just-made folder is never
   reaped mid-sweep. Folder hierarchy (a nested tree) is a follow-up.
+- Gmail labels — read path (#35, slice 4a, backend). Sync now captures each Gmail message's
+  `X-GM-LABELS` at the existing envelope-store seam: user labels are mirrored into a new many-to-many
+  store (`labels` + `message_labels`, migration v8), and `\`-prefixed system labels (`\Inbox`,
+  `\Starred`, …) are filtered out — those are folders or the flagged bit already. Capture is gated on
+  the server actually sending the label set (Gmail only), so no other account type touches the new
+  tables. The inbox, drafts, search and thread payloads now carry a `labels` array, folded in with a
+  single batched lookup rather than a per-row query. Label chips and filter-by-label are the next slices.
 
 ### Changed
 
