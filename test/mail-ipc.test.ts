@@ -55,6 +55,8 @@ const listAccounts = (): AccountSummary[] =>
   ipcMain.handlers[IpcChannel.MailAccounts]({}, undefined) as AccountSummary[]
 const getThread = (messageId: number): ThreadView =>
   ipcMain.handlers[IpcChannel.MailThread]({}, { messageId }) as ThreadView
+const listByLabel = (labelId: number): InboxMessage[] =>
+  ipcMain.handlers[IpcChannel.MailListByLabel]({}, { labelId }) as InboxMessage[]
 
 describe('registerMailHandlers — mail:listInbox', () => {
   it('maps INBOX rows to the wire shape (camelCase, boolean flags), newest-first', () => {
@@ -122,6 +124,33 @@ describe('registerMailHandlers — mail:listInbox', () => {
     const feed = listInbox()
     expect(feed.find((m) => m.subject === 'labelled')?.labels).toEqual(['Receipts', 'Work'])
     expect(feed.find((m) => m.subject === 'plain')?.labels).toEqual([]) // no labels → empty array
+  })
+})
+
+describe('registerMailHandlers — mail:listByLabel', () => {
+  it('returns only the labelled messages, newest-first, with labels folded (#35)', () => {
+    const acc = makeAccount('a@gmail.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const work = dao.labels.upsert(acc, 'Work')
+    const older = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 1,
+      subject: 'older'
+    })
+    const newer = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 2,
+      subject: 'newer'
+    })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 3, subject: 'unlabelled' })
+    dao.messageLabels.replaceForMessage(older, [work])
+    dao.messageLabels.replaceForMessage(newer, [work])
+
+    const feed = listByLabel(work)
+    expect(feed.map((m) => m.subject)).toEqual(['newer', 'older']) // date DESC, unlabelled excluded
+    expect(feed[0].labels).toEqual(['Work']) // the DTO carries its own chips
   })
 })
 
@@ -195,5 +224,19 @@ describe('registerMailHandlers — mail:accounts', () => {
     expect(ann.folders.find((f) => f.name === 'Sent')?.unread).toBe(1)
 
     expect(accounts[1]).toMatchObject({ email: 'b@x.com', displayName: null, unread: 0 })
+  })
+
+  it('folds each account’s Gmail label catalog for the sidebar, name-ordered (#35)', () => {
+    const a = makeAccount('a@gmail.com')
+    makeAccount('b@x.com') // a second account with no labels — its catalog must come back empty
+    dao.labels.upsert(a, 'Work')
+    dao.labels.upsert(a, 'Alpha')
+
+    const accounts = listAccounts()
+    expect(accounts.find((x) => x.email === 'a@gmail.com')?.labels.map((l) => l.name)).toEqual([
+      'Alpha',
+      'Work' // dao.labels.listByAccount is name-ordered
+    ])
+    expect(accounts.find((x) => x.email === 'b@x.com')?.labels).toEqual([]) // none captured → empty
   })
 })

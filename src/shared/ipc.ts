@@ -46,6 +46,8 @@ export const IpcChannel = {
   MailDeleteDraft: 'mail:deleteDraft',
   /** Request/response: the drafts feed — Drafts-folder messages across accounts (#159). */
   MailListDrafts: 'mail:listDrafts',
+  /** Request/response: the label feed — messages carrying a given Gmail label, across folders (#35). */
+  MailListByLabel: 'mail:listByLabel',
   /** Request/response: full-text search across all stored mail (FTS5), with filters (#33). */
   MailSearch: 'mail:search',
   /** Request/response: full-text search over attachment filename + MIME type (FTS5), with filters (#34). */
@@ -368,6 +370,12 @@ export interface FolderSummary {
   unread: number
 }
 
+/** A Gmail label shown under its account in the sidebar (#35); selecting it filters the feed. */
+export interface LabelSummary {
+  id: number
+  name: string
+}
+
 /**
  * An account row for the sidebar (#28): identity, unread INBOX count (the badge), and its
  * folders. The renderer derives the account's colour indicator from its `id` (no stored
@@ -380,6 +388,8 @@ export interface AccountSummary {
   /** Unread messages in this account's INBOX — the sum across accounts is the unified badge. */
   unread: number
   folders: FolderSummary[]
+  /** The account's Gmail labels (#35); empty for non-Gmail accounts. Each is a feed-mode filter. */
+  labels: LabelSummary[]
 }
 
 /**
@@ -577,6 +587,7 @@ export interface IpcRequestMap {
   }
   'mail:deleteDraft': { request: { messageId: number }; response: void }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
+  'mail:listByLabel': { request: { labelId: number }; response: InboxMessage[] }
   'mail:search': {
     request: { query: string; filters?: SearchFilters }
     response: SearchResultMessage[]

@@ -30,6 +30,20 @@ export function accountColor(accountId: number): string {
   return ACCOUNT_COLORS[i]
 }
 
+/**
+ * A stable chip colour for a Gmail label (#35), derived from its name so the same label is the
+ * same hue everywhere (list row, thread, sidebar) with no stored colour. Reuses the account
+ * palette — white text on these mid-tone hues is the contrast the avatars already rely on.
+ * ponytail: name → hue by a small string hash; collisions just share a hue (cosmetic).
+ */
+export function labelColour(name: string): string {
+  let h = 0
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0
+  return ACCOUNT_COLORS[
+    ((h % ACCOUNT_COLORS.length) + ACCOUNT_COLORS.length) % ACCOUNT_COLORS.length
+  ]
+}
+
 /** Human label for an account row: display name if set, else the email. */
 export function accountLabel(account: Pick<AccountSummary, 'displayName' | 'email'>): string {
   return account.displayName?.trim() || account.email

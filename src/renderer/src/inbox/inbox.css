@@ -181,6 +181,60 @@
   color: var(--nv-text-muted);
 }
 
+/* Gmail labels (#35): the account's label catalog under its folders; each row filters the feed. */
+.sidebar__labels {
+  margin: 2px 0 6px 30px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__labels-title {
+  padding: 4px 10px 2px;
+  color: var(--nv-text-faint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sidebar__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sidebar__label:hover {
+  background: var(--nv-hover);
+}
+
+.sidebar__label--active {
+  background: var(--nv-selected);
+  color: var(--nv-text);
+}
+
+.sidebar__label-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.sidebar__label-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Inline delete confirm (#35.2) — a destructive action gets an explicit yes, in place. */
 .sidebar__folder-confirm {
   display: flex;
@@ -343,6 +397,42 @@
 .msg-row--unread .msg-row__sender,
 .msg-row--unread .msg-row__subject {
   font-weight: 700;
+}
+
+/* Subject + label chips (#35) share one line; the subject shrinks (ellipsis) so a chip is visible. */
+.msg-row__subjectline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-row__subjectline .msg-row__subject {
+  min-width: 0;
+}
+
+.msg-row__labels,
+.thread-msg__labels {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+/* A Gmail label pill (#35): white text on a name-derived hue (util.labelColour). The list row
+   and the reading pane share this class — only the container flexing differs. */
+.label-chip {
+  flex: 0 0 auto;
+  max-width: 14ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #fff;
 }
 
 .msg-row__dot {

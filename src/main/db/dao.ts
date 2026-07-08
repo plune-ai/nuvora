@@ -158,6 +158,12 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    * {@link listInbox} — one global list behind the sidebar's "Drafts" entry.
    */
   listDrafts(): InboxListRow[]
+  /**
+   * Label feed (#35): messages carrying a given Gmail label, across every folder that label
+   * spans, newest first, projected to the lean {@link InboxListRow}. Drives the sidebar's
+   * per-label feed-mode; excludes locally-deleted rows.
+   */
+  listByLabel(labelId: number): InboxListRow[]
   /** Per-account unread INBOX count for the sidebar badges (#28). Accounts with none are absent. */
   inboxUnreadByAccount(): UnreadTally[]
   /** Per-folder unread count for the sidebar folder badges (#28). Folders with none are absent. */
@@ -331,6 +337,17 @@ export function createDao(db: Database): Dao {
            FROM messages m JOIN folders f ON f.id = m.folder_id
            WHERE f.role = 'drafts' AND m.deleted = 0
            ORDER BY m.date DESC, m.id DESC`
+        ),
+      listByLabel: (labelId: number): InboxListRow[] =>
+        // #35: the label's messages across whatever folders it spans — JOIN the membership
+        // table, not a folder filter. Same lean projection + newest-first ordering as listInbox.
+        all<InboxListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet
+           FROM messages m JOIN message_labels ml ON ml.message_id = m.id
+           WHERE ml.label_id = ? AND m.deleted = 0
+           ORDER BY m.date DESC, m.id DESC`,
+          labelId
         ),
       inboxUnreadByAccount: (): UnreadTally[] =>
         all<UnreadTally>(

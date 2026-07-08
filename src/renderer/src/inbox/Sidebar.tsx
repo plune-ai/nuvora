@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import type { AccountSummary } from '@shared/ipc'
-import { accountColor, accountLabel, totalUnread } from './util'
+import { accountColor, accountLabel, labelColour, totalUnread } from './util'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
- * (#159), or the attachments search across all mail (#34.2).
+ * (#159), the attachments search across all mail (#34.2), or one Gmail label's feed (#35 —
+ * `{ label }` carries the label id so it can't collide with an account id).
  */
-export type InboxSelection = number | 'all' | 'drafts' | 'attachments'
+export type InboxSelection = number | 'all' | 'drafts' | 'attachments' | { label: number }
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -155,7 +156,10 @@ function Sidebar({
             <Badge count={account.unread} />
           </button>
 
-          {selected === account.id ? (
+          {/* Expanded while the account is selected OR one of its labels is (a label feed is open),
+              so picking a label doesn't collapse the label list out from under the next click. */}
+          {selected === account.id ||
+          (typeof selected === 'object' && account.labels.some((l) => l.id === selected.label)) ? (
             <div className="sidebar__folders">
               {account.folders.map((folder) =>
                 edit?.kind === 'rename' && edit.folderId === folder.id ? (
@@ -279,6 +283,33 @@ function Sidebar({
               {error?.accountId === account.id ? (
                 <div className="sidebar__folder-error" role="alert">
                   {error.message}
+                </div>
+              ) : null}
+
+              {/* Gmail labels (#35): the account's label catalog (from mail:accounts). Selecting one
+                  enters its cross-folder feed; absent for non-Gmail accounts, so nothing renders. */}
+              {account.labels.length > 0 ? (
+                <div className="sidebar__labels">
+                  <div className="sidebar__labels-title">Labels</div>
+                  {account.labels.map((label) => {
+                    const active = typeof selected === 'object' && selected.label === label.id
+                    return (
+                      <button
+                        key={label.id}
+                        type="button"
+                        className={`sidebar__label${active ? ' sidebar__label--active' : ''}`}
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => onSelect({ label: label.id })}
+                      >
+                        <span
+                          className="sidebar__label-dot"
+                          style={{ background: labelColour(label.name) }}
+                          aria-hidden="true"
+                        />
+                        <span className="sidebar__label-name">{label.name}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               ) : null}
             </div>

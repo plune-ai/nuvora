@@ -135,3 +135,37 @@ describe('storeEnvelopes — Gmail label capture (#35)', () => {
     expect(dao.messageLabels.listForMessages([msg.id]).size).toBe(0)
   })
 })
+
+describe('dao.messages.listByLabel (#35)', () => {
+  it('lists the label’s messages newest-first, excluding deleted and unlabelled', () => {
+    const work = dao.labels.upsert(accountId, 'Work')
+    const older = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 1, date: 1, subject: 'older' }) // prettier-ignore
+    const newer = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 2, date: 2, subject: 'newer' }) // prettier-ignore
+    const gone = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 3, date: 3, subject: 'gone', deleted: 1 }) // prettier-ignore
+    dao.messages.create({
+      account_id: accountId,
+      folder_id: folderId,
+      uid: 4,
+      date: 4,
+      subject: 'unlabelled'
+    })
+    for (const id of [older, newer, gone]) dao.messageLabels.replaceForMessage(id, [work])
+
+    expect(dao.messages.listByLabel(work).map((r) => r.subject)).toEqual(['newer', 'older'])
+  })
+
+  it('spans folders — a label groups its messages regardless of the folder they live in', () => {
+    const work = dao.labels.upsert(accountId, 'Work')
+    const archive = dao.folders.create({ account_id: accountId, name: 'Archive' })
+    // Same uid in two folders is legal (UNIQUE is folder_id,uid) — the point is the label crosses both.
+    const inInbox = dao.messages.create({ account_id: accountId, folder_id: folderId, uid: 1, date: 1, subject: 'inbox-one' }) // prettier-ignore
+    const inArchive = dao.messages.create({ account_id: accountId, folder_id: archive, uid: 1, date: 2, subject: 'archive-one' }) // prettier-ignore
+    dao.messageLabels.replaceForMessage(inInbox, [work])
+    dao.messageLabels.replaceForMessage(inArchive, [work])
+
+    expect(dao.messages.listByLabel(work).map((r) => r.subject)).toEqual([
+      'archive-one',
+      'inbox-one'
+    ])
+  })
+})
