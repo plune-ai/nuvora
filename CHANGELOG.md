@@ -70,6 +70,11 @@ All notable changes to this project are documented here. The format is based on
   the server actually sending the label set (Gmail only), so no other account type touches the new
   tables. The inbox, drafts, search and thread payloads now carry a `labels` array, folded in with a
   single batched lookup rather than a per-row query. Label chips and filter-by-label are the next slices.
+- Gmail labels — read UI (#35, slice 4b). Each account's label catalogue now appears as a "Labels"
+  section in the sidebar (folded into the accounts payload, so it refreshes with every sweep); picking
+  a label switches the feed to just its messages across every folder, reusing the virtualized message
+  list. Messages carry their labels as coloured chips in both the list row and the reading pane, with a
+  stable per-name hue. Read-only — applying and removing labels is the final slice.
 
 ### Changed
 

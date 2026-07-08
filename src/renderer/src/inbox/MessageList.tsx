@@ -1,6 +1,6 @@
 import { List, type RowComponentProps } from 'react-window'
 import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
-import { accountColor, formatMessageTime, initial, senderLabel } from './util'
+import { accountColor, formatMessageTime, initial, labelColour, senderLabel } from './util'
 import { splitHighlight } from './search'
 import { setMessageDrag } from './dnd'
 
@@ -136,7 +136,20 @@ function Row({
           <span className="msg-row__sender">{sender}</span>
           <span className="msg-row__time">{formatMessageTime(m.date, now)}</span>
         </span>
-        <span className="msg-row__subject">{m.subject?.trim() || '(no subject)'}</span>
+        <span className="msg-row__subjectline">
+          <span className="msg-row__subject">{m.subject?.trim() || '(no subject)'}</span>
+          {/* Gmail label chips (#35), deterministic hue per name. They share the subject line and
+              flex-shrink the subject; a long label list clips (overflow) rather than growing the row. */}
+          {m.labels.length > 0 ? (
+            <span className="msg-row__labels">
+              {m.labels.map((name) => (
+                <span key={name} className="label-chip" style={{ background: labelColour(name) }}>
+                  {name}
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </span>
         {m.highlight ? (
           <span className="msg-row__snippet">
             <Highlight value={m.highlight} />

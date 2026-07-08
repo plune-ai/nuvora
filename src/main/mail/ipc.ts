@@ -75,6 +75,12 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     withLabels(dao.messages.listDrafts())
   )
 
+  // #35: the label feed behind a sidebar label entry — messages carrying that label across
+  // folders. Same lean projection + label fold as the inbox; opening a row opens its thread.
+  handleIpc(ipcMain, IpcChannel.MailListByLabel, (req): InboxMessage[] =>
+    withLabels(dao.messages.listByLabel(req.labelId))
+  )
+
   // #33: full-text search over all stored mail. buildMatchQuery sanitises the raw text into
   // a safe FTS5 MATCH expression (empty → no results, not an error); the DAO ranks by bm25 and
   // returns a <mark>-highlighted snippet per hit. Filters (account/folder/date/attachments) pass
@@ -124,7 +130,10 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
         id: f.id,
         name: f.name,
         unread: folderUnread.get(f.id) ?? 0
-      }))
+      })),
+      // #35: the account's Gmail label catalog — the sidebar's per-label feed filters. Empty for
+      // non-Gmail accounts (nothing captured), so the sidebar's Labels section just doesn't render.
+      labels: dao.labels.listByAccount(a.id).map((l) => ({ id: l.id, name: l.name }))
     }))
   })
 }

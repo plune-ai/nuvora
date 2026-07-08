@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { MessageBody, ThreadView as ThreadData } from '@shared/ipc'
-import { errorText, formatMessageTime, senderLabel } from './util'
+import { errorText, formatMessageTime, labelColour, senderLabel } from './util'
 import { formatBytes } from './reading'
 import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
@@ -128,6 +128,20 @@ function ThreadView({ messageId, now, onReply, onClose }: ThreadViewProps): Reac
                 <span className="thread-msg__time">{formatMessageTime(m.date, now)}</span>
                 {!open && m.snippet ? (
                   <span className="thread-msg__snippet">{m.snippet}</span>
+                ) : null}
+                {/* Gmail label chips (#35) — shown collapsed and expanded, same hue as the list row. */}
+                {m.labels.length > 0 ? (
+                  <span className="thread-msg__labels">
+                    {m.labels.map((name) => (
+                      <span
+                        key={name}
+                        className="label-chip"
+                        style={{ background: labelColour(name) }}
+                      >
+                        {name}
+                      </span>
+                    ))}
+                  </span>
                 ) : null}
               </button>
               {open ? (

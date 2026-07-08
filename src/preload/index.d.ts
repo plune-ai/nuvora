@@ -67,6 +67,8 @@ export interface MailbirdApi {
   deleteDraft: (messageId: number) => Promise<void>
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => Promise<InboxMessage[]>
+  /** The label feed (messages carrying a Gmail label, across folders) for a sidebar label entry (#35). */
+  listByLabel: (labelId: number) => Promise<InboxMessage[]>
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: SearchFilters) => Promise<SearchResultMessage[]>
   /** Full-text search over attachment filename + MIME type, with optional filters (FTS5, #34). */

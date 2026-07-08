@@ -112,7 +112,10 @@ function InboxApp(): React.JSX.Element {
         ? window.mailAPI.listDrafts()
         : selected === 'attachments'
           ? Promise.resolve<InboxMessage[]>([])
-          : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
+          : // #35: a label selection ({ label }) reads that label's cross-folder feed.
+            typeof selected === 'object'
+            ? window.mailAPI.listByLabel(selected.label)
+            : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
     ])
     return { accounts: accountList, messages: messageList }
   }, [selected])
@@ -350,13 +353,21 @@ function InboxApp(): React.JSX.Element {
 
   const inDrafts = selected === 'drafts'
   const inAttachments = selected === 'attachments'
+  const inLabel = typeof selected === 'object'
   const selectedAccount =
     typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
+  // The active label's display name (#35), looked up across every account's catalog for the header.
+  const labelName =
+    typeof selected === 'object'
+      ? (accounts.flatMap((a) => a.labels).find((l) => l.id === selected.label)?.name ?? 'Label')
+      : ''
   const scopeLabel = selectedAccount
     ? accountLabel(selectedAccount)
-    : inDrafts
-      ? ''
-      : 'All accounts'
+    : inLabel
+      ? labelName
+      : inDrafts
+        ? ''
+        : 'All accounts'
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
   // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
@@ -438,13 +449,13 @@ function InboxApp(): React.JSX.Element {
           <>
             <header className="inbox-header">
               <span className="inbox-header__title">
-                {searching ? 'Search' : inDrafts ? 'Drafts' : 'Inbox'}
+                {searching ? 'Search' : inDrafts ? 'Drafts' : inLabel ? labelName : 'Inbox'}
               </span>
               {searching ? (
                 searchState === 'ready' ? (
                   <span className="inbox-header__count">{results.length}</span>
                 ) : null
-              ) : !inDrafts && unread > 0 ? (
+              ) : !inDrafts && !inLabel && unread > 0 ? (
                 <span className="inbox-header__count">{unread}</span>
               ) : null}
               <input

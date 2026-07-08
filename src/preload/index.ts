@@ -113,6 +113,9 @@ const mailAPI = {
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => invokeIpc(IpcChannel.MailListDrafts, undefined),
 
+  /** The label feed (messages carrying a Gmail label, across folders) for a sidebar label entry (#35). */
+  listByLabel: (labelId: number) => invokeIpc(IpcChannel.MailListByLabel, { labelId }),
+
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: IpcRequestMap['mail:search']['request']['filters']) =>
     invokeIpc(IpcChannel.MailSearch, { query, filters }),

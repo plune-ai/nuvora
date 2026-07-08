@@ -6,6 +6,7 @@ import {
   errorText,
   formatMessageTime,
   initial,
+  labelColour,
   senderLabel,
   totalUnread
 } from '../src/renderer/src/inbox/util'
@@ -22,6 +23,19 @@ describe('accountColor', () => {
   })
   it('never indexes out of range for 0 or large ids', () => {
     for (const id of [0, 1, 7, 8, 100]) expect(ACCOUNT_COLORS).toContain(accountColor(id))
+  })
+})
+
+describe('labelColour', () => {
+  it('is deterministic per name and always in-palette', () => {
+    expect(labelColour('Work')).toBe(labelColour('Work')) // same name → same hue
+    for (const name of ['Work', 'Receipts', 'Receipts/2026', '', 'a', '日本語']) {
+      expect(ACCOUNT_COLORS).toContain(labelColour(name))
+    }
+  })
+  it('spreads distinct names across more than one hue', () => {
+    const hues = new Set(['Work', 'Receipts', 'Travel', 'Family', 'Bills'].map(labelColour))
+    expect(hues.size).toBeGreaterThan(1) // not every label collapses to one colour
   })
 })
 
