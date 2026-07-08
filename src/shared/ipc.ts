@@ -304,6 +304,8 @@ export interface InboxMessage {
   hasAttachments: boolean
   /** Short plaintext preview. */
   snippet: string | null
+  /** Gmail user labels on this message (#35); empty for non-Gmail accounts or unlabelled mail. */
+  labels: string[]
 }
 
 /** Filters narrowing a full-text search (#33) — every field optional; omitted = no constraint. */

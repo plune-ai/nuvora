@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
+import schema008 from '../src/main/db/migrations/008_gmail_labels.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import { registerMailHandlers } from '../src/main/mail/ipc'
 import {
@@ -39,6 +40,7 @@ beforeEach(() => {
   raw.exec('PRAGMA foreign_keys = ON')
   raw.exec(schema001)
   raw.exec(schema005) // messages.deleted — the inbox feed filters on it
+  raw.exec(schema008) // labels / message_labels — every DTO now folds in its Gmail labels (#35)
   dao = createDao(raw as unknown as Database)
   ipcMain = createFakeIpcMain()
   registerMailHandlers(ipcMain as never, { dao })
@@ -100,6 +102,26 @@ describe('registerMailHandlers — mail:listInbox', () => {
 
     expect(listInbox({ accountId: a }).map((m) => m.subject)).toEqual(['a'])
     expect(listInbox().map((m) => m.subject)).toEqual(['b', 'a'])
+  })
+
+  it("folds each message's Gmail labels into the DTO, name-ordered (#35)", () => {
+    const acc = makeAccount('a@gmail.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const labelled = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 2,
+      subject: 'labelled'
+    })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 1, subject: 'plain' })
+    dao.messageLabels.replaceForMessage(labelled, [
+      dao.labels.upsert(acc, 'Work'),
+      dao.labels.upsert(acc, 'Receipts')
+    ])
+
+    const feed = listInbox()
+    expect(feed.find((m) => m.subject === 'labelled')?.labels).toEqual(['Receipts', 'Work'])
+    expect(feed.find((m) => m.subject === 'plain')?.labels).toEqual([]) // no labels → empty array
   })
 })
 

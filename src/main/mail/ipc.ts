@@ -22,7 +22,7 @@ import type { AttachmentSearchRow, Dao, InboxListRow } from '@main/db/dao'
  */
 const bool = (n: number): boolean => n === 1
 
-function toInboxMessage(r: InboxListRow): InboxMessage {
+function toInboxMessage(r: InboxListRow, labels: string[]): InboxMessage {
   return {
     id: r.id,
     accountId: r.account_id,
@@ -34,7 +34,8 @@ function toInboxMessage(r: InboxListRow): InboxMessage {
     seen: bool(r.seen),
     flagged: bool(r.flagged),
     hasAttachments: bool(r.has_attachments),
-    snippet: r.snippet
+    snippet: r.snippet,
+    labels
   }
 }
 
@@ -57,14 +58,21 @@ function toAttachmentResult(r: AttachmentSearchRow): AttachmentSearchResult {
 export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void {
   const { dao } = deps
 
+  // #35: fold each row's Gmail labels onto the DTO in one batched lookup (avoids an N+1 over the
+  // feed). Rows are InboxListRow (or Message, a structural superset) — only `id` is read here.
+  const withLabels = (rows: InboxListRow[]): InboxMessage[] => {
+    const byMsg = dao.messageLabels.listForMessages(rows.map((r) => r.id))
+    return rows.map((r) => toInboxMessage(r, byMsg.get(r.id) ?? []))
+  }
+
   handleIpc(ipcMain, IpcChannel.MailListInbox, (req): InboxMessage[] =>
-    dao.messages.listInbox(req).map(toInboxMessage)
+    withLabels(dao.messages.listInbox(req))
   )
 
   // #159: the drafts feed behind the sidebar's "Drafts" entry — Drafts-folder messages across
   // accounts. Same lean projection as the inbox; the composer reopens one on click.
   handleIpc(ipcMain, IpcChannel.MailListDrafts, (): InboxMessage[] =>
-    dao.messages.listDrafts().map(toInboxMessage)
+    withLabels(dao.messages.listDrafts())
   )
 
   // #33: full-text search over all stored mail. buildMatchQuery sanitises the raw text into
@@ -74,9 +82,12 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.MailSearch, (req): SearchResultMessage[] => {
     const match = buildMatchQuery(req.query)
     if (!match) return []
-    return dao.messages
-      .search(match, req.filters)
-      .map((r) => ({ ...toInboxMessage(r), highlight: r.highlight }))
+    const rows = dao.messages.search(match, req.filters)
+    const byMsg = dao.messageLabels.listForMessages(rows.map((r) => r.id))
+    return rows.map((r) => ({
+      ...toInboxMessage(r, byMsg.get(r.id) ?? []),
+      highlight: r.highlight
+    }))
   })
 
   // #34: full-text search over attachment filename + MIME type. Same buildMatchQuery sanitiser as
@@ -95,7 +106,7 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     if (!base) return { subject: null, messages: [] }
     const rows = base.thread_id != null ? dao.messages.listByThread(base.thread_id) : [base]
     // listByThread is oldest-first (date ASC); the pane collapses newest-first ("останній лист першим").
-    const messages = rows.map(toInboxMessage).reverse()
+    const messages = withLabels(rows).reverse()
     return { subject: messages[0]?.subject ?? null, messages }
   })
 

@@ -162,6 +162,18 @@ export function storeEnvelopes(
       const messageId = dao.messages.upsert(
         envelopeToMessage(accountId, folderId, msg, hasRealAttachment)
       )
+      // #35: mirror the message's Gmail labels — user labels only (drop \-prefixed system labels
+      // like \Inbox/\Starred: those are folders or the flagged bit). X-GM-LABELS is message-global,
+      // so this row's set is the whole message's set. Gate on *presence* of `msg.labels` (the Set
+      // exists iff the server sent X-GM-LABELS, i.e. Gmail): off Gmail it's undefined and we don't
+      // touch message_labels at all — so non-Gmail sync paths never depend on the labels tables. An
+      // empty Set (a Gmail message stripped of user labels) still runs, clearing stale memberships.
+      if (msg.labels) {
+        const labelIds = [...msg.labels]
+          .filter((name) => !name.startsWith('\\'))
+          .map((name) => dao.labels.upsert(accountId, name))
+        dao.messageLabels.replaceForMessage(messageId, labelIds)
+      }
       // Re-parse is idempotent: drop prior attachment rows and re-insert from BODYSTRUCTURE,
       // but carry any downloaded storage_path (#80) forward by part_id so a re-synced envelope
       // never orphans a saved file. ponytail: full replace + carry-forward beats a

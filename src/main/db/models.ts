@@ -149,6 +149,23 @@ export interface MessageFlags {
   deleted: number
 }
 
+/**
+ * A Gmail user label (#35), scoped to one account. The catalog is populated from the
+ * `X-GM-LABELS` sets seen during sync; system `\`-prefixed labels are filtered out before
+ * they reach here. `message_labels` is the many-to-many join to {@link Message}.
+ */
+export interface Label {
+  id: number
+  account_id: number
+  name: string
+  created_at: string
+}
+
+export type NewLabel = {
+  account_id: number
+  name: string
+}
+
 export interface Contact {
   id: number
   account_id: number

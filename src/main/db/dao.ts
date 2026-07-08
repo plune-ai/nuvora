@@ -7,12 +7,14 @@ import type {
   Attachment,
   Contact,
   Folder,
+  Label,
   Message,
   MessageFlags,
   NewAccount,
   NewAttachment,
   NewContact,
   NewFolder,
+  NewLabel,
   NewMessage,
   NewOutboxItem,
   NewThread,
@@ -191,6 +193,27 @@ export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
 }
 
 /**
+ * Gmail label catalog (#35). Not a full `Repo`: labels are only ever inserted by name
+ * during sync (never patched by id) and read per account for the sidebar/picker.
+ */
+export interface LabelRepo {
+  /** Insert, or return the existing (account, name) label — the sync catalog upsert. */
+  upsert(accountId: number, name: string): number
+  listByAccount(accountId: number): Label[]
+}
+
+/**
+ * The message↔label join (#35). No `id` of its own — a (message_id, label_id) pair — so it
+ * exposes only the set-replace the sync writes and the batched read the DTO fold consumes.
+ */
+export interface MessageLabelRepo {
+  /** Set a message's label membership to exactly `labelIds` (delete-then-insert). */
+  replaceForMessage(messageId: number, labelIds: number[]): void
+  /** Label names per message id, for folding into the inbox/thread DTOs. Empty ids → empty map. */
+  listForMessages(messageIds: number[]): Map<number, string[]>
+}
+
+/**
  * Per-account encrypted secret store (#24). Not a `Repo` — the row has no `id`
  * PK (keyed 1:1 by `account_id`) and carries opaque ciphertext, not a typed
  * entity, so it exposes only upsert/read/delete of raw BLOBs.
@@ -210,6 +233,8 @@ export interface Dao {
   messages: MessageRepo
   contacts: ContactRepo
   attachments: AttachmentRepo
+  labels: LabelRepo
+  messageLabels: MessageLabelRepo
   outbox: OutboxRepo
   secrets: SecretsRepo
 }
@@ -438,6 +463,53 @@ export function createDao(db: Database): Dao {
            LIMIT ?`,
           ...params
         )
+      }
+    },
+
+    labels: {
+      // crud.upsert returns the conflicting row's id on the (account_id, name) collision, so a
+      // label seen on many messages resolves to one catalog row. No updatable column — the
+      // helper falls back to `name = excluded.name` (a no-op) just to trigger RETURNING id.
+      upsert: (accountId: number, name: string): number =>
+        upsert(db, 'labels', { account_id: accountId, name } satisfies NewLabel, [
+          'account_id',
+          'name'
+        ]),
+      listByAccount: (accountId: number): Label[] =>
+        all<Label>('SELECT * FROM labels WHERE account_id = ? ORDER BY name', accountId)
+    },
+
+    messageLabels: {
+      replaceForMessage: (messageId: number, labelIds: number[]): void => {
+        // Replace-set: drop the row's memberships, re-insert the current set. A label removed
+        // in Gmail simply isn't in `labelIds` next sync, so it disappears locally too.
+        db.prepare('DELETE FROM message_labels WHERE message_id = ?').run(messageId)
+        const ins = db.prepare('INSERT INTO message_labels (message_id, label_id) VALUES (?, ?)')
+        for (const labelId of labelIds) ins.run(messageId, labelId)
+      },
+      listForMessages: (messageIds: number[]): Map<number, string[]> => {
+        const out = new Map<number, string[]>()
+        // Chunk to stay under SQLite's bound-variable limit: the inbox feed (listInbox) has no
+        // LIMIT, so a large single-account inbox could exceed it in one IN (). Same 500 batch as
+        // removeByUids. Empty ids → the loop never runs → an empty map. A message id lands in one
+        // chunk (ids are unique per feed), so its labels stay contiguous and name-ordered.
+        for (let i = 0; i < messageIds.length; i += 500) {
+          const chunk = messageIds.slice(i, i + 500)
+          const placeholders = chunk.map(() => '?').join(', ')
+          const rows = all<{ message_id: number; name: string }>(
+            `SELECT ml.message_id, l.name
+             FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+             WHERE ml.message_id IN (${placeholders})
+             ORDER BY l.name`,
+            ...chunk
+          )
+          for (const r of rows) {
+            const list = out.get(r.message_id)
+            if (list) list.push(r.name)
+            else out.set(r.message_id, [r.name])
+          }
+        }
+        return out
       }
     },
 

@@ -18,7 +18,8 @@ function msg(id: number, seen: boolean, flagged: boolean): InboxMessage {
     seen,
     flagged,
     hasAttachments: false,
-    snippet: null
+    snippet: null,
+    labels: []
   }
 }
 
