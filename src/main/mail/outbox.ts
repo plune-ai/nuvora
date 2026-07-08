@@ -5,11 +5,12 @@
  *
  * `drain()` dispatches a row by its `type`: `'send'` delivers over SMTP (`send.ts`, standalone of
  * the IMAP pool — why the outbox is a plain module, not on the sync manager); `'flag'` runs an
- * injected IMAP STORE (`applyFlags`) and `'move'` an injected IMAP MOVE (`applyMove`) — both provided
- * by the manager which owns the connection pool. Flag and move ops are best-effort: on give-up the
- * row is dropped, not `failed` — a lost flag is reconciled by the #83 CONDSTORE sweep, and a lost
- * move simply leaves the server copy untouched (recovered on a full resync). Neither is lost mail, so
- * the `failed` count (the error indicator) stays about *mail that didn't send*.
+ * injected IMAP STORE (`applyFlags`), `'move'` an injected IMAP MOVE (`applyMove`), and `'label'` an
+ * injected X-GM-LABELS STORE (`applyLabels`, #35) — all provided by the manager which owns the
+ * connection pool. Flag, move and label ops are best-effort: on give-up the row is dropped, not
+ * `failed` — a lost flag/label is reconciled by the #83 CONDSTORE sweep (re-capturing X-GM-LABELS),
+ * and a lost move simply leaves the server copy untouched (recovered on a full resync). None is lost
+ * mail, so the `failed` count (the error indicator) stays about *mail that didn't send*.
  */
 import type { Dao } from '@main/db/dao'
 import type { OutboxItem } from '@main/db/models'
@@ -72,6 +73,23 @@ export interface MoveChange {
   targetAccountId?: number
 }
 
+/**
+ * A queued Gmail label change (#35): STORE `add`/`remove` X-GM-LABELS on `folder`'s message `uid`.
+ * Same self-contained shape as {@link FlagChange} (folder path + UID, not the local row id — so it
+ * still applies after the caller's optimistic local write, and the sweep reconciles regardless), but
+ * the executor runs it through imapflow's `useLabels` so the strings are Gmail label *names*, not
+ * IMAP flags.
+ */
+export interface LabelChange {
+  /** IMAP folder path the message lives in, e.g. `INBOX`. */
+  folder: string
+  uid: number
+  /** Gmail label names to add, e.g. `['Work']`. */
+  add: string[]
+  /** Gmail label names to remove. */
+  remove: string[]
+}
+
 export interface OutboxDeps {
   dao: Dao
   store: SecretStore
@@ -94,6 +112,12 @@ export interface OutboxDeps {
    * on failure so the row is retried. Absent (a send-only outbox) → `'move'` rows drop after the cap.
    */
   applyMove?: (accountId: number, change: MoveChange) => Promise<void>
+  /**
+   * Apply a queued Gmail label change on a pooled connection (#35). Injected by the sync manager.
+   * Must throw on failure so the row is retried. Absent (a send-only outbox) → `'label'` rows drop
+   * after the cap. Best-effort like flag/move — the sweep re-captures X-GM-LABELS as server-of-truth.
+   */
+  applyLabels?: (accountId: number, change: LabelChange) => Promise<void>
   /** Injected for tests (a fake clock). Defaults to a self-unref'ing `setTimeout` (never blocks exit). */
   schedule?: (fn: () => void, ms: number) => void
 }
@@ -117,6 +141,12 @@ export interface Outbox {
    * MOVE — it runs now when online, else queues and replays with the shared backoff.
    */
   enqueueMove(accountId: number, change: MoveChange): void
+  /**
+   * Queue a Gmail label add/remove and kick a drain (#35). Fire-and-forget, same contract as
+   * {@link enqueueFlag}: the caller already updated the local `message_labels` optimistically, so
+   * this only persists + delivers the X-GM-LABELS STORE — now when online, else queued with backoff.
+   */
+  enqueueLabel(accountId: number, change: LabelChange): void
   /**
    * Replay the queue: attempt every pending row once, reschedule a backoff retry if any remain.
    * `resetBackoff` restarts the exponential wait from scratch — call it when connectivity was just
@@ -207,6 +237,21 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     }
   }
 
+  /** Apply one queued label change (#35), same best-effort contract as {@link flagOnce}: any failure
+   *  is retriable, and after the cap the row is dropped (the sweep re-captures X-GM-LABELS). */
+  const labelOnce = async (
+    accountId: number,
+    change: LabelChange
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!deps.applyLabels) return { ok: false, message: 'no label executor' } // prod always injects it
+    try {
+      await deps.applyLabels(accountId, change)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) }
+    }
+  }
+
   /** Terminal disposition for a row that can't even be attempted (account gone / corrupt payload):
    *  only a send is preserved as `failed` (never lose mail); best-effort ops (flag/move) are dropped,
    *  the #83 sweep reconciles what we couldn't apply. */
@@ -228,14 +273,16 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     emitCounts()
     const attempts = item.attempts + 1
 
-    // Best-effort ops (#32): a flag STORE or a move. Same policy — retry a bounded number of times,
-    // then DROP (never `failed`); the #83 sweep is server-of-truth and reconciles a change that never
-    // landed, so a give-up is not lost mail.
-    if (item.type === 'flag' || item.type === 'move') {
+    // Best-effort ops (#32, #35): a flag STORE, a move, or a Gmail label STORE. Same policy — retry a
+    // bounded number of times, then DROP (never `failed`); the #83 sweep is server-of-truth and
+    // reconciles a change that never landed, so a give-up is not lost mail.
+    if (item.type === 'flag' || item.type === 'move' || item.type === 'label') {
       const outcome =
         item.type === 'flag'
           ? await flagOnce(item.account_id, payload as FlagChange)
-          : await moveOnce(item.account_id, payload as MoveChange)
+          : item.type === 'label'
+            ? await labelOnce(item.account_id, payload as LabelChange)
+            : await moveOnce(item.account_id, payload as MoveChange)
       if (outcome.ok) dao.outbox.remove(item.id)
       else if (attempts < MAX_SEND_ATTEMPTS)
         dao.outbox.update(item.id, { status: 'pending', attempts, last_error: outcome.message })
@@ -368,6 +415,19 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     void drain()
   }
 
+  const enqueueLabel = (accountId: number, change: LabelChange): void => {
+    // Same shape as enqueueFlag: the caller already updated message_labels optimistically, so persist
+    // as `pending` and kick a drain — delivers the X-GM-LABELS STORE now if online, else queues.
+    dao.outbox.create({
+      account_id: accountId,
+      type: 'label',
+      payload: JSON.stringify(change),
+      status: 'pending'
+    })
+    emitCounts()
+    void drain()
+  }
+
   // Startup recovery: a crash mid-send leaves a row stuck in `sending` that would never retry.
   // Reset those to `pending` so they replay. ponytail: at-least-once — a crash after the server
   // accepted but before we removed the row re-sends on retry; losing mail is worse than a rare dup.
@@ -376,5 +436,5 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     dao.outbox.update(stuck.id, { status: 'pending' })
   }
 
-  return { enqueueAndSend, enqueueFlag, enqueueMove, drain }
+  return { enqueueAndSend, enqueueFlag, enqueueMove, enqueueLabel, drain }
 }

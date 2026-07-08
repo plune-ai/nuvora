@@ -15,6 +15,7 @@ import { registerSendHandlers } from '@main/mail/send-ipc'
 import { registerFolderHandlers } from '@main/mail/folder-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
+import { createMailLabels } from '@main/mail/labels'
 import { createMailMoves } from '@main/mail/moves'
 import { createMailFolders } from '@main/mail/folders'
 import { createSecretStore } from '@main/accounts/secrets'
@@ -102,6 +103,7 @@ app.whenReady().then(() => {
     dao,
     store: secretStore,
     applyFlags: syncManager.applyFlags,
+    applyLabels: syncManager.applyLabels,
     applyMove: syncManager.applyMove,
     emit: (counts) => {
       const win = BrowserWindow.getAllWindows()[0]
@@ -116,6 +118,16 @@ app.whenReady().then(() => {
     emit: (event) => {
       const win = BrowserWindow.getAllWindows()[0]
       if (win) emitToWindow(win, IpcChannel.MailFlags, event)
+    }
+  })
+  // Gmail label actions (#35): optimistic `message_labels` write + `mail:labels` push + a queued
+  // X-GM-LABELS STORE through the outbox. Drives `mail:setLabel` (add/remove a label chip).
+  const mailLabels = createMailLabels({
+    dao,
+    outbox,
+    emit: (event) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.MailLabels, event)
     }
   })
   // Move actions (#32): optimistic local drop + `mail:removed` push + a queued IMAP move through the
@@ -171,6 +183,7 @@ app.whenReady().then(() => {
     fetchBody: syncManager.fetchBody,
     fetchReplyContext: syncManager.fetchReplyContext,
     setFlags: mailFlags.setFlags,
+    setLabel: mailLabels.setLabel,
     move: mailMoves.moveToRole,
     moveToFolder: mailMoves.moveToFolder,
     saveAttachment,

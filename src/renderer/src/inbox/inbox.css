@@ -435,6 +435,50 @@
   color: #fff;
 }
 
+/* Label editor in the expanded reading pane (#35): removable chips + a native add-picker. */
+.label-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px 0;
+}
+
+/* An editable chip carries an inline × after its name, so it lays out as a flex row and drops the
+   read-only chip's ellipsis clip (editable chips wrap onto the next line instead of truncating). */
+.label-chip--editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  overflow: visible;
+}
+
+.label-chip__x {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.label-chip__x:hover {
+  opacity: 1;
+}
+
+.label-editor__add {
+  border: 1px solid var(--nv-border);
+  border-radius: 9px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
 .msg-row__dot {
   flex: 0 0 auto;
   width: 9px;

@@ -54,6 +54,8 @@ export const IpcChannel = {
   MailSearchAttachments: 'mail:searchAttachments',
   /** Request/response: set a message's read/star flags — optimistic local write + queued IMAP STORE (#32). */
   MailSetFlags: 'mail:setFlags',
+  /** Request/response: add/remove a Gmail label on a message — optimistic local write + queued IMAP STORE (#35). */
+  MailSetLabel: 'mail:setLabel',
   /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
   MailMove: 'mail:move',
   /** Request/response: move a message to any folder, same account or another (cross-account) (#32). */
@@ -68,6 +70,8 @@ export const IpcChannel = {
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
   MailFlags: 'mail:flags',
+  /** Push (main → renderer): a message's Gmail label set changed (#35) — patch its chips in place. */
+  MailLabels: 'mail:labels',
   /** Push (main → renderer): a message left the feed (deleted/archived/moved) — drop its row (#32). */
   MailRemoved: 'mail:removed',
   /** Push (main → renderer): sync progress for an account/folder (#89). */
@@ -119,6 +123,17 @@ export interface MailFlagsEvent {
   messageId: number
   seen: boolean
   flagged: boolean
+}
+
+/**
+ * Payload for {@link IpcChannel.MailLabels}: a message's Gmail label set changed (#35). Emitted after
+ * an add/remove action carrying the message's *whole* new label set, so open views (feed + reading
+ * pane) replace that one row's chips in place instead of refetching. `labels` is the same
+ * name-ordered array the read DTOs carry. `messageId` is the local row id (globally unique).
+ */
+export interface MailLabelsEvent {
+  messageId: number
+  labels: string[]
 }
 
 /**
@@ -597,6 +612,10 @@ export interface IpcRequestMap {
     response: AttachmentSearchResult[]
   }
   'mail:setFlags': { request: { messageId: number; changes: MessageFlagChanges }; response: void }
+  'mail:setLabel': {
+    request: { messageId: number; name: string; op: 'add' | 'remove' }
+    response: void
+  }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }
   'folder:create': { request: { accountId: number; name: string }; response: void }
@@ -614,6 +633,7 @@ export interface IpcRequestMap {
 export interface IpcEventMap {
   'mail:new': MailNewEvent
   'mail:flags': MailFlagsEvent
+  'mail:labels': MailLabelsEvent
   'mail:removed': MailRemovedEvent
   'sync:progress': SyncProgressEvent
   'sync:connection': ConnectionStateEvent
@@ -724,6 +744,7 @@ export function parseIpcError(reason: unknown): IpcError {
 export const IpcEventChannels = [
   IpcChannel.MailNew,
   IpcChannel.MailFlags,
+  IpcChannel.MailLabels,
   IpcChannel.MailRemoved,
   IpcChannel.SyncProgress,
   IpcChannel.SyncConnection,

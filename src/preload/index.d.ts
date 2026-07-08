@@ -78,6 +78,8 @@ export interface MailbirdApi {
   ) => Promise<AttachmentSearchResult[]>
   /** Set a message's read/star flags (#32); optimistic — resolves once main has queued the change. */
   setFlags: (messageId: number, changes: MessageFlagChanges) => Promise<void>
+  /** Add/remove a Gmail label on a message (#35); optimistic — resolves once main has queued the STORE. */
+  setLabel: (messageId: number, name: string, op: 'add' | 'remove') => Promise<void>
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
   move: (messageId: number, target: MailMoveTarget) => Promise<void>
   /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */

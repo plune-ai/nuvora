@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { MessageBody, ThreadView as ThreadData } from '@shared/ipc'
+import {
+  IpcChannel,
+  type AccountSummary,
+  type MessageBody,
+  type ThreadView as ThreadData
+} from '@shared/ipc'
+import { useIpcEvent } from '../hooks/useIpcEvent'
 import { errorText, formatMessageTime, labelColour, senderLabel } from './util'
+import { addableLabels, applyLabelsEvent } from './labels'
 import { formatBytes } from './reading'
 import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
@@ -18,6 +25,10 @@ export interface ThreadViewProps {
   /** Open the composer prefilled to reply to / forward the given message (#158). */
   onReply: (messageId: number, mode: ReplyMode) => void
   onClose: () => void
+  /** Accounts — the source of each message's Gmail label catalog for the add-picker (#35). */
+  accounts: AccountSummary[]
+  /** Add/remove a Gmail label on a message (#35); optimistic via `mail:setLabel`. */
+  onSetLabel: (messageId: number, name: string, op: 'add' | 'remove') => void
 }
 
 /**
@@ -25,7 +36,14 @@ export interface ThreadViewProps {
  * (the newest by default); expanding one lazily loads its body via `mail:messageBody`, which
  * live-fetches the source on first open (#80 trigger). Bodies render in a sandboxed {@link BodyFrame}.
  */
-function ThreadView({ messageId, now, onReply, onClose }: ThreadViewProps): React.JSX.Element {
+function ThreadView({
+  messageId,
+  now,
+  onReply,
+  onClose,
+  accounts,
+  onSetLabel
+}: ThreadViewProps): React.JSX.Element {
   const [thread, setThread] = useState<ThreadData | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -76,6 +94,12 @@ function ThreadView({ messageId, now, onReply, onClose }: ThreadViewProps): Reac
       active = false
     }
   }, [openId])
+
+  // #35: keep this pane's own thread copy in step with a label add/remove. The same `mail:labels`
+  // push that patches the inbox feed patches the open thread's chips here — no refetch, single source.
+  useIpcEvent(IpcChannel.MailLabels, (evt) =>
+    setThread((t) => (t ? { ...t, messages: applyLabelsEvent(t.messages, evt) } : t))
+  )
 
   if (error) {
     return (
@@ -145,7 +169,18 @@ function ThreadView({ messageId, now, onReply, onClose }: ThreadViewProps): Reac
                 ) : null}
               </button>
               {open ? (
-                <MessageContent state={bodies[m.id]} messageId={m.id} onReply={onReply} />
+                <>
+                  {/* #35: manage this message's Gmail labels — removable chips + a catalog picker. */}
+                  <LabelEditor
+                    messageId={m.id}
+                    labels={m.labels}
+                    catalog={
+                      accounts.find((a) => a.id === m.accountId)?.labels.map((l) => l.name) ?? []
+                    }
+                    onSetLabel={onSetLabel}
+                  />
+                  <MessageContent state={bodies[m.id]} messageId={m.id} onReply={onReply} />
+                </>
               ) : null}
             </article>
           )
@@ -250,6 +285,66 @@ function MessageContent({
         <p className="thread-msg__notice">
           This message hasn’t been downloaded yet — reconnect to load it.
         </p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Gmail label editor for the expanded message (#35): the message's labels as removable chips plus a
+ * native add-picker of the account's catalog labels it doesn't already carry. Renders nothing for a
+ * non-Gmail account (no catalog, no labels) so the pane stays clean. Each action is optimistic — the
+ * `mail:labels` push updates the chips here and in the feed; a native `<select>` keeps the picker
+ * dependency-free (ponytail: swap for a searchable popover if a catalog ever grows large).
+ */
+function LabelEditor({
+  messageId,
+  labels,
+  catalog,
+  onSetLabel
+}: {
+  messageId: number
+  labels: string[]
+  catalog: string[]
+  onSetLabel: (messageId: number, name: string, op: 'add' | 'remove') => void
+}): React.JSX.Element | null {
+  const addable = addableLabels(catalog, labels)
+  if (labels.length === 0 && addable.length === 0) return null
+  return (
+    <div className="label-editor">
+      {labels.map((name) => (
+        <span
+          key={name}
+          className="label-chip label-chip--editable"
+          style={{ background: labelColour(name) }}
+        >
+          {name}
+          <button
+            type="button"
+            className="label-chip__x"
+            aria-label={`Remove label ${name}`}
+            onClick={() => onSetLabel(messageId, name, 'remove')}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {addable.length > 0 ? (
+        <select
+          className="label-editor__add"
+          aria-label="Add label"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) onSetLabel(messageId, e.target.value, 'add')
+          }}
+        >
+          <option value="">+ Label</option>
+          {addable.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
       ) : null}
     </div>
   )

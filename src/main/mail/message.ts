@@ -45,6 +45,8 @@ export interface MessageHandlerDeps {
   fetchReplyContext: (messageId: number) => Promise<ReplyContext | null>
   /** Apply a read/star flag change — optimistic local write + queued IMAP STORE (`createMailFlags`, #32). */
   setFlags: (messageId: number, changes: MessageFlagChanges) => void
+  /** Add/remove a Gmail label — optimistic local write + queued X-GM-LABELS STORE (`createMailLabels`, #35). */
+  setLabel: (messageId: number, name: string, op: 'add' | 'remove') => void
   /** Delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (`createMailMoves`, #32). */
   move: (messageId: number, target: MailMoveTarget) => void
   /** Move a message to any folder (same account or cross-account) — optimistic drop + queued move (#32). */
@@ -60,7 +62,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
   const { dao, fetchBody, fetchReplyContext, setFlags, move, moveToFolder, saveAttachment } = deps
-  const { readAttachment } = deps
+  const { setLabel, readAttachment } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -99,6 +101,12 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // local write, pushes `mail:flags`, and queues the IMAP STORE; there's nothing to await back.
   handleIpc(ipcMain, IpcChannel.MailSetFlags, (req): void => {
     setFlags(req.messageId, req.changes)
+  })
+
+  // #35: add/remove a Gmail label. Optimistic + fire-and-forget, like setFlags — the service applies
+  // the local write, pushes `mail:labels`, and queues the X-GM-LABELS STORE; nothing to await back.
+  handleIpc(ipcMain, IpcChannel.MailSetLabel, (req): void => {
+    setLabel(req.messageId, req.name, req.op)
   })
 
   // #32: delete (→ Trash) or archive a message. Optimistic + fire-and-forget, like setFlags — the
