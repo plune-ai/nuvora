@@ -17,6 +17,7 @@ import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import type { ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { applyFlagsEvent } from './flags'
+import { applyLabelsEvent } from './labels'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
 import { buildFilters, emptySearchForm, type SearchForm } from './search'
 import { accountLabel, errorText, totalUnread } from './util'
@@ -274,6 +275,12 @@ function InboxApp(): React.JSX.Element {
     window.mailAPI.setFlags(id, changes).catch((e) => console.error('[inbox] setFlags failed:', e))
   }, [])
 
+  // Add/remove a Gmail label from the reading pane (#35). Fire-and-forget like toggleFlag: main
+  // applies the optimistic write and pushes `mail:labels`, which patches the chips in feed + pane.
+  const handleSetLabel = useCallback((id: number, name: string, op: 'add' | 'remove'): void => {
+    window.mailAPI.setLabel(id, name, op).catch((e) => console.error('[inbox] setLabel failed:', e))
+  }, [])
+
   // Delete / archive from a list row (#32). Fire-and-forget: main drops the row and pushes
   // `mail:removed`, which prunes it below — so no optimistic local state to reconcile here.
   const moveMessage = useCallback((id: number, target: MailMoveTarget): void => {
@@ -341,6 +348,8 @@ function InboxApp(): React.JSX.Element {
   // Read/star changes (#32) patch just the affected row in place — instant, no refetch. Covers both
   // a user toggle here and mark-read-on-open from the reading pane (both route through `mail:flags`).
   useIpcEvent(IpcChannel.MailFlags, (evt) => setMessages((ms) => applyFlagsEvent(ms, evt)))
+  // #35: a label add/remove patches the acted-on row's chips in the feed, same as a flag change.
+  useIpcEvent(IpcChannel.MailLabels, (evt) => setMessages((ms) => applyLabelsEvent(ms, evt)))
 
   // Delete / archive / move (#32) prunes the removed row here, closes the reading pane if the message
   // that left was the open one, and drops it from the selection (#32.4). The destination folder's next
@@ -645,6 +654,8 @@ function InboxApp(): React.JSX.Element {
             now={now}
             onReply={openReply}
             onClose={() => setOpenMessageId(null)}
+            accounts={accounts}
+            onSetLabel={handleSetLabel}
           />
         </aside>
       ) : null}

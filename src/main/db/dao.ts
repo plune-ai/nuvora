@@ -215,6 +215,10 @@ export interface LabelRepo {
 export interface MessageLabelRepo {
   /** Set a message's label membership to exactly `labelIds` (delete-then-insert). */
   replaceForMessage(messageId: number, labelIds: number[]): void
+  /** Add one label membership (optimistic user action, #35); idempotent when already present. */
+  add(messageId: number, labelId: number): void
+  /** Remove one label membership (optimistic user action, #35). */
+  remove(messageId: number, labelId: number): void
   /** Label names per message id, for folding into the inbox/thread DTOs. Empty ids → empty map. */
   listForMessages(messageIds: number[]): Map<number, string[]>
 }
@@ -503,6 +507,20 @@ export function createDao(db: Database): Dao {
         db.prepare('DELETE FROM message_labels WHERE message_id = ?').run(messageId)
         const ins = db.prepare('INSERT INTO message_labels (message_id, label_id) VALUES (?, ?)')
         for (const labelId of labelIds) ins.run(messageId, labelId)
+      },
+      add: (messageId: number, labelId: number): void => {
+        // Single-membership add for an optimistic user action (#35). INSERT OR IGNORE so re-adding an
+        // already-present label is a no-op — the PK (message_id, label_id) makes it idempotent.
+        db.prepare('INSERT OR IGNORE INTO message_labels (message_id, label_id) VALUES (?, ?)').run(
+          messageId,
+          labelId
+        )
+      },
+      remove: (messageId: number, labelId: number): void => {
+        db.prepare('DELETE FROM message_labels WHERE message_id = ? AND label_id = ?').run(
+          messageId,
+          labelId
+        )
       },
       listForMessages: (messageIds: number[]): Map<number, string[]> => {
         const out = new Map<number, string[]>()

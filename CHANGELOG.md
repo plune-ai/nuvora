@@ -75,6 +75,14 @@ All notable changes to this project are documented here. The format is based on
   a label switches the feed to just its messages across every folder, reusing the virtualized message
   list. Messages carry their labels as coloured chips in both the list row and the reading pane, with a
   stable per-name hue. Read-only — applying and removing labels is the final slice.
+- Gmail labels — apply / remove (#35, slice 4c). The reading pane's expanded message gains a label
+  editor: remove a label from its chip, or add one from a picker of the account's catalogue labels it
+  doesn't already carry. Each action is optimistic — the `message_labels` write and a `mail:labels`
+  push update the chips in the feed and pane at once — and the server-side `X-GM-LABELS` STORE is
+  queued through the offline outbox (a new `'label'` op mirroring `'flag'`), so it survives being
+  offline and replays with backoff; a give-up is dropped, not surfaced as an error, since the sync
+  sweep re-captures labels as the source of truth. Delivered through imapflow's `useLabels`, so it
+  targets Gmail's labels, not IMAP flags. Completes custom folders & labels (#35).
 
 ### Changed
 

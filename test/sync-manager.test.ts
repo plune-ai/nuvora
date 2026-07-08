@@ -80,6 +80,7 @@ function harness(
   appends: () => Array<{ path: string; flags: string[]; size: number }>
   messageDeletes: () => Array<{ range: string; uid: boolean }>
   flagStores: () => Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }>
+  labelStores: () => Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }>
   moves: () => Array<{ range: string; destination: string; uid: boolean }>
   sourceFetches: () => Array<{ uid: number }>
   removed: () => number[]
@@ -145,6 +146,10 @@ function harness(
   // Flag STOREs (#32): applyFlags opens the folder rw and adds/removes flags by UID.
   const flagStores: Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =
     []
+  // Label STOREs (#35): applyLabels drives the SAME messageFlags* methods but with `useLabels`, so
+  // imapflow STOREs X-GM-LABELS. Branch on that option so a label store lands here, not in flagStores.
+  const labelStores: Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =
+    []
   // Moves (#32): applyMove opens the source folder rw and MOVEs a UID to the destination.
   const moves: Array<{ range: string; destination: string; uid: boolean }> = []
   // Cross-account moves (#32.3): the source's full-RFC822 fetchOne (query.source), before the APPEND.
@@ -186,19 +191,19 @@ function harness(
     messageFlagsAdd: async (
       range: string,
       flags: string[],
-      o: { uid: boolean }
+      o: { uid: boolean; useLabels?: boolean }
     ): Promise<unknown> => {
       if (opts.failFlagStore) throw new Error('store failure')
-      flagStores.push({ op: 'add', range, flags, uid: o.uid })
+      ;(o.useLabels ? labelStores : flagStores).push({ op: 'add', range, flags, uid: o.uid })
       return {}
     },
     messageFlagsRemove: async (
       range: string,
       flags: string[],
-      o: { uid: boolean }
+      o: { uid: boolean; useLabels?: boolean }
     ): Promise<unknown> => {
       if (opts.failFlagStore) throw new Error('store failure')
-      flagStores.push({ op: 'remove', range, flags, uid: o.uid })
+      ;(o.useLabels ? labelStores : flagStores).push({ op: 'remove', range, flags, uid: o.uid })
       return {}
     },
     messageMove: async (
@@ -293,6 +298,12 @@ function harness(
     messageDeletes: (): Array<{ range: string; uid: boolean }> => messageDeletes,
     flagStores: (): Array<{ op: 'add' | 'remove'; range: string; flags: string[]; uid: boolean }> =>
       flagStores,
+    labelStores: (): Array<{
+      op: 'add' | 'remove'
+      range: string
+      flags: string[]
+      uid: boolean
+    }> => labelStores,
     moves: (): Array<{ range: string; destination: string; uid: boolean }> => moves,
     sourceFetches: (): Array<{ uid: number }> => sourceFetches,
     removed: (): number[] => removedMessages
@@ -881,6 +892,29 @@ describe('createSyncManager — apply flags (#32)', () => {
     ).rejects.toThrow()
     expect(h.mailboxCloses()).toBe(1) // inner finally ran — no leaked mailbox
     expect(h.logouts()).toBe(1) // outer finally ran — no leaked connection/permit
+  })
+})
+
+describe('createSyncManager — apply labels (#35)', () => {
+  it('STOREs X-GM-LABELS (useLabels) for the add/remove deltas by UID, then releases', async () => {
+    // Same runStore path as applyFlags, but with `useLabels: true` — so the fake routes the STOREs
+    // into labelStores. Their presence there IS the proof imapflow was told to target X-GM-LABELS.
+    const h = harness()
+    await h.manager.applyLabels(1, {
+      folder: 'INBOX',
+      uid: 7,
+      add: ['Work'],
+      remove: ['Receipts']
+    })
+
+    expect(h.mailboxOpens()).toEqual([{ path: 'INBOX', readOnly: undefined }]) // rw, not EXAMINE
+    expect(h.labelStores()).toEqual([
+      { op: 'add', range: '7', flags: ['Work'], uid: true },
+      { op: 'remove', range: '7', flags: ['Receipts'], uid: true }
+    ])
+    expect(h.flagStores()).toHaveLength(0) // routed as labels, never as plain flags
+    expect(h.mailboxCloses()).toBe(1)
+    expect(h.logouts()).toBe(1) // connection + permit released
   })
 })
 

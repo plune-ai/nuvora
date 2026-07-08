@@ -23,6 +23,7 @@ let dao: Dao
 let accountId: number
 let sendMessage: ReturnType<typeof vi.fn>
 let applyFlags: ReturnType<typeof vi.fn>
+let applyLabels: ReturnType<typeof vi.fn>
 let applyMove: ReturnType<typeof vi.fn>
 let emit: ReturnType<typeof vi.fn>
 let counts: OutboxCounts[]
@@ -35,6 +36,7 @@ function makeOutbox(): Outbox {
     store,
     sendMessage: sendMessage as never,
     applyFlags: applyFlags as never,
+    applyLabels: applyLabels as never,
     applyMove: applyMove as never,
     emit: emit as never,
     schedule: (fn, ms) => {
@@ -54,6 +56,7 @@ beforeEach(() => {
   timers = []
   sendMessage = vi.fn(async () => sent)
   applyFlags = vi.fn(async () => {})
+  applyLabels = vi.fn(async () => {})
   applyMove = vi.fn(async () => {})
   outbox = makeOutbox()
 })
@@ -252,6 +255,56 @@ describe('flag ops (#32) — a second queue type over the same engine', () => {
     // The kicked drain reaches applyFlags synchronously (its call precedes the first await).
     expect(applyFlags).toHaveBeenCalledWith(accountId, change)
     // Let the in-flight drain (from enqueueFlag's own kick) settle past its awaits, then it's gone.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+})
+
+describe('label ops (#35) — Gmail X-GM-LABELS over the same engine', () => {
+  const change = { folder: 'INBOX', uid: 7, add: ['Work'], remove: [] }
+  const seedLabel = (payload: unknown = change): number =>
+    dao.outbox.create({
+      account_id: accountId,
+      type: 'label',
+      payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
+      status: 'pending'
+    })
+
+  it('drains a queued label row: runs the injected X-GM-LABELS STORE and removes it', async () => {
+    seedLabel()
+    await outbox.drain()
+
+    expect(applyLabels).toHaveBeenCalledWith(accountId, change)
+    expect(sendMessage).not.toHaveBeenCalled() // a label row never touches the SMTP path
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('retries a failing label change with backoff, then DROPS it (never `failed`) at the cap', async () => {
+    applyLabels.mockRejectedValue(new Error('offline'))
+    seedLabel()
+
+    await outbox.drain() // attempt 1 → pending, timer @5s
+    await timers[0].fn() // 2 → @10s
+    await timers[1].fn() // 3 → @20s
+    await timers[2].fn() // 4 → @40s
+    await timers[3].fn() // 5 → hits the cap → dropped (the #83 sweep reconciles labels)
+
+    expect(timers.map((t) => t.ms)).toEqual([5_000, 10_000, 20_000, 40_000])
+    // Best-effort like a flag: a given-up label leaves NO row — it never inflates the `failed` count.
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('drops (does not fail) a label row with a corrupt payload', async () => {
+    seedLabel('not json')
+    await outbox.drain()
+
+    expect(applyLabels).not.toHaveBeenCalled()
+    expect(pending() + sending() + failed()).toBe(0)
+  })
+
+  it('enqueueLabel persists the change and kicks an immediate delivery', async () => {
+    outbox.enqueueLabel(accountId, change)
+    expect(applyLabels).toHaveBeenCalledWith(accountId, change)
     await new Promise((r) => setTimeout(r, 0))
     expect(pending() + sending() + failed()).toBe(0)
   })

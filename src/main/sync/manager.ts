@@ -40,7 +40,7 @@ import type { Dao } from '@main/db/dao'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { buildMimeMessage } from '@main/mail/send'
-import type { FlagChange, MoveChange } from '@main/mail/outbox'
+import type { FlagChange, LabelChange, MoveChange } from '@main/mail/outbox'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
@@ -79,12 +79,24 @@ interface DeleteClient {
   mailboxClose(): Promise<void>
 }
 
-/** The IMAP STORE surface for a read/star flag change (#32); `ImapFlow` satisfies it structurally. */
+/**
+ * The IMAP STORE surface for a read/star flag change (#32) or a Gmail label change (#35); `ImapFlow`
+ * satisfies it structurally. `useLabels` (#35) targets X-GM-LABELS instead of message flags — omitted
+ * (falsy) for a flag STORE, `true` for a label STORE.
+ */
 interface FlagStoreClient {
   /** Read-write SELECT (not EXAMINE) — a STORE needs write access. */
   mailboxOpen(path: string): Promise<unknown>
-  messageFlagsAdd(range: string, flags: string[], options: { uid: true }): Promise<unknown>
-  messageFlagsRemove(range: string, flags: string[], options: { uid: true }): Promise<unknown>
+  messageFlagsAdd(
+    range: string,
+    flags: string[],
+    options: { uid: true; useLabels?: boolean }
+  ): Promise<unknown>
+  messageFlagsRemove(
+    range: string,
+    flags: string[],
+    options: { uid: true; useLabels?: boolean }
+  ): Promise<unknown>
   mailboxClose(): Promise<void>
 }
 
@@ -212,6 +224,13 @@ export interface SyncManager {
    * sweep reconciles anything that never lands. Idempotent (STORE of an already-set flag is a no-op).
    */
   applyFlags(accountId: number, change: FlagChange): Promise<void>
+  /**
+   * Apply a queued Gmail label change to the server (#35): the outbox's `'label'` executor. Same
+   * folder-open + STORE dance as {@link applyFlags} but through imapflow's `useLabels`, so it targets
+   * X-GM-LABELS instead of message flags. **Throws** on failure so the outbox retries; the #83 sweep
+   * re-captures X-GM-LABELS as server-of-truth for anything that never lands.
+   */
+  applyLabels(accountId: number, change: LabelChange): Promise<void>
   /**
    * Apply a queued move to the server (#32): open the source folder read-write and MOVE the message
    * UID to the target folder (delete → Trash, archive → Archive; same account). The outbox's `'move'`
@@ -600,10 +619,16 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     }
   }
 
-  // #32: the outbox's IMAP-STORE executor for a queued read/star change. Open the folder read-write
-  // and add/remove the flag deltas on the UID. Unlike the draft ops this *throws* on any failure so
-  // the outbox retries; a give-up there is harmless — the #83 sweep is server-of-truth for flags.
-  const applyFlags = async (accountId: number, change: FlagChange): Promise<void> => {
+  // #32/#35: the outbox's IMAP-STORE executor for a queued read/star change (`applyFlags`) or a Gmail
+  // label change (`applyLabels`). Both open the folder read-write and STORE add/remove deltas on the
+  // UID; the only difference is imapflow's `useLabels`, which targets X-GM-LABELS instead of flags.
+  // Unlike the draft ops this *throws* on any failure so the outbox retries; a give-up is harmless —
+  // the #83 sweep is server-of-truth (it re-captures both flags and labels).
+  const runStore = async (
+    accountId: number,
+    change: FlagChange,
+    useLabels: boolean
+  ): Promise<void> => {
     const account = deps.dao.accounts.get(accountId)
     if (!account) throw new Error(`Unknown account ${accountId}`)
 
@@ -615,9 +640,10 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       const rw = client as unknown as FlagStoreClient
       await rw.mailboxOpen(change.folder) // read-write (not EXAMINE) — a STORE needs write access
       const uid = String(change.uid)
+      const opts = { uid: true, useLabels } as const
       try {
-        if (change.add.length > 0) await rw.messageFlagsAdd(uid, change.add, { uid: true })
-        if (change.remove.length > 0) await rw.messageFlagsRemove(uid, change.remove, { uid: true })
+        if (change.add.length > 0) await rw.messageFlagsAdd(uid, change.add, opts)
+        if (change.remove.length > 0) await rw.messageFlagsRemove(uid, change.remove, opts)
       } finally {
         await rw.mailboxClose()
       }
@@ -632,6 +658,12 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       release()
     }
   }
+  const applyFlags = (accountId: number, change: FlagChange): Promise<void> =>
+    runStore(accountId, change, false)
+  // #35: a LabelChange is structurally a FlagChange (folder/uid/add/remove) — the add/remove strings
+  // are Gmail label names, delivered with `useLabels` so imapflow STOREs X-GM-LABELS.
+  const applyLabels = (accountId: number, change: LabelChange): Promise<void> =>
+    runStore(accountId, change, true)
 
   // #32: the outbox's IMAP-MOVE executor for a queued delete/archive/move. An in-account move is a
   // single atomic MOVE (below); a cross-account one has no MOVE (different servers) and delegates to
@@ -794,6 +826,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     saveDraft,
     deleteDraft,
     applyFlags,
+    applyLabels,
     applyMove,
     createFolder,
     renameFolder,

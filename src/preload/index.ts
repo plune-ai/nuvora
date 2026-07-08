@@ -130,6 +130,10 @@ const mailAPI = {
   setFlags: (messageId: number, changes: IpcRequestMap['mail:setFlags']['request']['changes']) =>
     invokeIpc(IpcChannel.MailSetFlags, { messageId, changes }),
 
+  /** Add/remove a Gmail label on a message (#35); optimistic — resolves once main has queued the STORE. */
+  setLabel: (messageId: number, name: string, op: 'add' | 'remove') =>
+    invokeIpc(IpcChannel.MailSetLabel, { messageId, name, op }),
+
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
   move: (messageId: number, target: IpcRequestMap['mail:move']['request']['target']) =>
     invokeIpc(IpcChannel.MailMove, { messageId, target }),
