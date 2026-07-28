@@ -5,6 +5,9 @@ import type {
   AppInfo,
   AttachmentBytes,
   AutoconfigResult,
+  CatalogIntegration,
+  CatalogIntegrationInput,
+  CatalogSaveResult,
   ComposedMessage,
   ConnectionTestResult,
   DownloadResult,
@@ -131,6 +134,14 @@ export interface NuvoraApi {
   setIntegrationBounds: (bounds: PanelBounds) => Promise<void>
   /** Unload an integration completely, freeing its process (#43). */
   unloadIntegration: (id: string) => Promise<void>
+  /** The whole integration catalog, enabled or not (#44). */
+  listIntegrationCatalog: () => Promise<CatalogIntegration[]>
+  /** Add or edit a custom integration (#44); resolves with a typed refusal rather than throwing. */
+  saveIntegration: (integration: CatalogIntegrationInput) => Promise<CatalogSaveResult>
+  /** Enable or disable an integration (#44); disabling also unloads it. */
+  setIntegrationEnabled: (id: string, enabled: boolean) => Promise<void>
+  /** Remove a custom integration (#44); a built-in is refused. */
+  removeIntegration: (id: string) => Promise<CatalogSaveResult>
   /** Every contact with its correspondence stats and group membership (#40). */
   listContacts: () => Promise<MailContact[]>
   /** Create or update a contact by hand (#40); resolves null when the address is blank. */

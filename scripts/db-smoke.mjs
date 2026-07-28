@@ -99,7 +99,8 @@ try {
     '010_outbox_schedule.sql',
     '011_rules.sql',
     '012_signatures.sql',
-    '013_contact_groups.sql'
+    '013_contact_groups.sql',
+    '014_integrations.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -140,7 +141,8 @@ try {
     'rules',
     'signatures',
     'contact_groups',
-    'contact_group_members'
+    'contact_group_members',
+    'integrations'
   ]
   const tables = new Set(
     db

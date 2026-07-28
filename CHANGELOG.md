@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Integration catalog (#44). The apps that can be embedded are now rows in a table (migration v14)
+  rather than a list in code: the built-ins are seeded into it on first run, so enabling one and
+  adding a web app of your own are the same operation on the same rows. A sidebar "Manage apps…"
+  modal lists everything with a search box, a per-app enable toggle, and a form for adding a custom
+  URL. The seed is idempotent and refreshes shipped metadata on an existing install, but never
+  touches `enabled` — a launch must not quietly bring back an app the user turned off. Disabling
+  unloads the running view rather than just hiding it from the sidebar. A built-in can be disabled
+  but not removed (the seed would restore it), and its URL is fixed: editing it would point a
+  trusted-looking entry somewhere else while keeping its established session. The same https-only
+  rule the framework enforces at embed time is applied at save time too, so a bad address is
+  reported while it can still be fixed.
+
 - Integration framework (#43). Third-party web apps can now be embedded beside the mail UI, each
   in its own **persistent session partition** — a Slack login survives a restart and is invisible
   to Telegram, and neither can see the session the mail accounts use. Embedded pages run with

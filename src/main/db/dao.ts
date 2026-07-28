@@ -19,10 +19,12 @@ import type {
   NewLabel,
   NewMessage,
   NewOutboxItem,
+  NewIntegrationRow,
   NewRule,
   NewSignature,
   NewThread,
   OutboxItem,
+  IntegrationRow,
   Rule,
   Signature,
   Thread
@@ -308,6 +310,22 @@ export interface SignatureRepo extends Repo<Signature, NewSignature> {
   setDefault(id: number): boolean
 }
 
+/**
+ * The integration catalog (#44). Not a `Repo`: its key is the caller-chosen TEXT `id` (which names
+ * a session partition), so the generic id-based create/get/update don't apply.
+ */
+export interface IntegrationRepo {
+  list(): IntegrationRow[]
+  get(id: string): IntegrationRow | undefined
+  /** Insert, or update an existing id in place — used both for seeding and for user edits. */
+  upsert(data: NewIntegrationRow): void
+  /** Patch some columns of an existing row; returns true if it matched. */
+  update(id: string, patch: Partial<IntegrationRow>): boolean
+  remove(id: string): boolean
+  /** The next free position — appends a new integration to the end of the sidebar order. */
+  nextPosition(): number
+}
+
 export interface RuleRepo extends Repo<Rule, NewRule> {
   /** Every rule, in evaluation order (the builder lists these; the engine filters to enabled). */
   list(): Rule[]
@@ -364,6 +382,7 @@ export interface Dao {
   labels: LabelRepo
   messageLabels: MessageLabelRepo
   outbox: OutboxRepo
+  integrations: IntegrationRepo
   rules: RuleRepo
   signatures: SignatureRepo
   secrets: SecretsRepo
@@ -753,6 +772,47 @@ export function createDao(db: Database): Dao {
       update: (id: number, patch: Patch<OutboxItem>): boolean =>
         updateById(db, 'outbox_queue', id, patch, { touchUpdatedAt: true }),
       remove: (id: number): boolean => deleteById(db, 'outbox_queue', id)
+    },
+
+    integrations: {
+      list: (): IntegrationRow[] =>
+        all<IntegrationRow>('SELECT * FROM integrations ORDER BY position, id'),
+      get: (id: string): IntegrationRow | undefined =>
+        one<IntegrationRow>('SELECT * FROM integrations WHERE id = ?', id),
+      upsert: (data: NewIntegrationRow): void => {
+        // Seeding runs on every launch, so this must be idempotent — and must NOT clobber the
+        // user's own state: `enabled` and `position` are left alone on an existing row.
+        db.prepare(
+          `INSERT INTO integrations (id, name, url, icon, permissions, enabled, built_in, position)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name = excluded.name,
+             url = excluded.url,
+             icon = excluded.icon,
+             permissions = excluded.permissions,
+             built_in = excluded.built_in,
+             updated_at = CURRENT_TIMESTAMP`
+        ).run(
+          data.id,
+          data.name,
+          data.url,
+          data.icon ?? '🌐',
+          data.permissions ?? '[]',
+          data.enabled ?? 1,
+          data.built_in ?? 0,
+          data.position ?? 0
+        )
+      },
+      // Reuses the shared primitive rather than hand-rolling the UPDATE: that's where `id` and
+      // `created_at` are guarded out of a patch — and here `id` names a session partition, so
+      // letting one through would hand an app someone else's cookies.
+      update: (id: string, patch: Partial<IntegrationRow>): boolean =>
+        updateById(db, 'integrations', id, patch, { touchUpdatedAt: true }),
+      remove: (id: string): boolean =>
+        db.prepare('DELETE FROM integrations WHERE id = ?').run(id).changes > 0,
+      nextPosition: (): number =>
+        one<{ next: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM integrations')
+          ?.next ?? 0
     },
 
     rules: {

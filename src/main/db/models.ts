@@ -291,6 +291,35 @@ export type NewSignature = {
   is_default?: number
 }
 
+/**
+ * A catalog integration (#44). `id` is the primary key AND the session-partition name, so it is a
+ * TEXT key rather than a rowid alias — it must survive restarts and reseeds intact.
+ */
+export interface IntegrationRow {
+  id: string
+  name: string
+  url: string
+  icon: string
+  /** JSON array of permission names. */
+  permissions: string
+  enabled: number
+  built_in: number
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export type NewIntegrationRow = {
+  id: string
+  name: string
+  url: string
+  icon?: string
+  permissions?: string
+  enabled?: number
+  built_in?: number
+  position?: number
+}
+
 export interface AccountSecret {
   account_id: number
   ciphertext: Uint8Array
