@@ -327,6 +327,53 @@ live. `webContents.close()` is what frees the process — dropping the reference
 running. Views are children of the window but not owned by it, so `window-all-closed` tears them
 down explicitly, on macOS too.
 
+### Google services (#45)
+
+Calendar (and later Drive) are **not** embedded web apps: they read Google's API with the account's
+own tokens, which is what the acceptance item asks for and what makes them feel like part of the
+client rather than a browser tab in a sidebar.
+
+That runs into a scope problem. Sign-in (#21) requests `https://mail.google.com/`, `openid` and
+`email` — what XOAUTH2 needs. Calendar and Drive need their own scopes, and adding them to that
+first request would make **everyone** who connects a Gmail account approve calendar and file
+access whether or not they ever open either. So the grant is asked for **when the feature is first
+used** — Google's incremental authorization — reusing the same loopback flow #21 already runs, with
+different scopes. `buildGoogleAuthUrl` already forces `access_type=offline` and `prompt=consent`,
+which matters doubly here: without the forced prompt Google may skip consent for an app it
+considers already authorized and return **no refresh token**, leaving a grant that dies at first
+expiry.
+
+The extra tokens live **inside the existing credential bundle** (`grants` on the stored JSON)
+rather than a new table: the bundle is already an encrypted blob per account and already loaded on
+every refresh. `writeGrant` **merges** rather than replaces — overwriting it would sign the account
+out of its own mailbox — and `clearGrant` removes one service's grant while leaving mail
+authenticated, which is what "disconnect calendar" should mean.
+
+`consent-required` crosses IPC as **data, not an exception**: it's the ordinary first-use state,
+answered with a Connect button, and making it a thrown error would force the renderer to parse a
+message to tell it apart from "the network is down". A refresh that fails drops the grant and
+returns the same state, so a revoked authorization offers to reconnect instead of retrying forever.
+
+Parsing lives apart from fetching because Calendar models all-day events differently from timed
+ones (`start.date` vs `start.dateTime`). An all-day date is built in **local** time — parsing
+`2026-08-03` with `new Date()` yields UTC midnight and shows the event a day early west of
+Greenwich. Cancelled events are skipped (`singleEvents` expansion still returns them), and an event
+with no usable start is dropped rather than defaulted: a wrong time on a calendar is a missed
+meeting.
+
+**Drive attachments** needed no change to sending at all: a message attachment is already a path
+on disk (`PickedAttachment`, #157), so a Drive file is downloaded to a temp directory and handed
+over in exactly that shape. The one Drive-specific trap is that **Google-native documents have no
+bytes** — `alt=media` fails on a Doc — so those are exported instead (a Doc to PDF, since that is
+what a recipient can definitely open; a Sheet to xlsx), with the export's extension appended,
+because Drive names a native doc without one. A native type with no export mapping (a Form) is
+listed but not attachable, decided in main since that is a Drive fact rather than a display one.
+The search term is escaped: a stray apostrophe would terminate the query string Drive parses.
+
+The Drive button appears only for Google accounts, identified by `AccountSummary.provider` rather
+than an `@gmail.com` address — a Workspace account has its own domain, and offering the button
+elsewhere would lead to a consent prompt that cannot succeed.
+
 ### The integration catalog (#44)
 
 #43 declared its integrations in code. The catalog moves that into a table (migration v14) and

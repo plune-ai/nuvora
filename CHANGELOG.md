@@ -7,6 +7,24 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Google Calendar (#45, calendar slice). A sidebar "Calendar" panel shows the next week of a Google
+  account's events, read from the Calendar API with the account's own tokens rather than by
+  embedding the web app. Signing in for mail asks only for the mailbox scope, so calendar access is
+  requested **the first time the panel is opened** — Google's incremental authorization — and a
+  user who never opens it never approves it. The extra grant is stored beside the mail credential
+  and refreshes itself; a revoked grant is dropped so the panel offers to reconnect instead of
+  retrying forever, and disconnecting it leaves the mailbox signed in. "Not approved yet" is
+  treated as an ordinary state with a Connect button, not an error. All-day events are parsed as
+  local midnight, so they land on the day the user's wall calendar says.
+- Google Drive attachments (#45, drive slice). The composer can attach a file straight from Drive:
+  a search picker lists recent files, and choosing one downloads it and adds it as an ordinary
+  attachment — nothing in the send path changed, because a message attachment was already "a file
+  on disk". Google-native documents have no bytes to download, so a Doc is exported (to PDF, a
+  Sheet to xlsx) and the picker says so before you attach it; a file with no exportable form is
+  offered but disabled rather than failing on click. Drive access uses the same on-demand grant as
+  the calendar, and the button only appears for Google accounts — identified by provider, not by
+  an `@gmail.com` address, since a Workspace account has its own domain.
+
 - Integration catalog (#44). The apps that can be embedded are now rows in a table (migration v14)
   rather than a list in code: the built-ins are seeded into it on first run, so enabling one and
   adding a web app of your own are the same operation on the same rows. A sidebar "Manage apps…"

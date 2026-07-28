@@ -20,6 +20,7 @@ import SignatureManager from './SignatureManager'
 import ContactManager from './ContactManager'
 import IntegrationPanel from './IntegrationPanel'
 import IntegrationManager from './IntegrationManager'
+import CalendarPanel from './CalendarPanel'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
@@ -110,6 +111,8 @@ function InboxApp(): React.JSX.Element {
   const [openIntegration, setOpenIntegration] = useState<string | null>(null)
   // #44: the app catalog modal — enable/disable and add custom apps.
   const [managingIntegrations, setManagingIntegrations] = useState(false)
+  // #45: the calendar panel. First-party, so it isn't an integration id — just open or not.
+  const [calendarOpen, setCalendarOpen] = useState(false)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -696,15 +699,25 @@ function InboxApp(): React.JSX.Element {
         onManageContacts={() => setManagingContacts(true)}
         integrations={integrations}
         openIntegration={openIntegration}
-        onOpenIntegration={setOpenIntegration}
+        onOpenIntegration={(id) => {
+          setOpenIntegration(id)
+          setCalendarOpen(false)
+        }}
         onManageIntegrations={() => setManagingIntegrations(true)}
+        onOpenCalendar={() => {
+          setCalendarOpen(true)
+          setOpenIntegration(null) // one panel at a time — both want the main pane
+        }}
+        calendarOpen={calendarOpen}
       />
       <main
         className={`inbox-main${
           openMessageId != null || previewAttachment != null ? ' inbox-main--split' : ''
         }`}
       >
-        {activeIntegration ? (
+        {calendarOpen ? (
+          <CalendarPanel accounts={accounts} onClose={() => setCalendarOpen(false)} />
+        ) : activeIntegration ? (
           <IntegrationPanel
             key={activeIntegration.id}
             integration={activeIntegration}

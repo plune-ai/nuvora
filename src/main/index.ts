@@ -1,7 +1,7 @@
 import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor, Notification } from 'electron'
 import type { OpenDialogOptions } from 'electron'
 import { join, basename } from 'path'
-import { copyFile, readFile, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, handleIpc, emitToWindow } from '@main/ipc'
 import { registerAccountHandlers } from '@main/accounts/ipc'
@@ -20,6 +20,8 @@ import { registerContactHandlers } from '@main/mail/contact-ipc'
 import { createIntegrationHost } from '@main/integrations/manager'
 import { registerIntegrationHandlers } from '@main/integrations/ipc'
 import { createCatalog } from '@main/integrations/catalog'
+import { createGoogleService } from '@main/google/service'
+import { registerGoogleHandlers } from '@main/google/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
@@ -291,6 +293,25 @@ app.whenReady().then(() => {
   // #44: the catalog seeds the built-ins into the database on first run and owns which apps are
   // enabled from then on. Both the host and the handlers read it per call, so adding or disabling
   // an app takes effect without a restart.
+  // Google services (#45): Calendar and Drive need scopes beyond the mail sign-in, asked for on
+  // first use rather than at sign-in, and stored beside the mail credential.
+  registerGoogleHandlers(ipcMain, {
+    google: createGoogleService({ dao, store: secretStore }),
+    // A Drive file becomes an ordinary attachment by landing on disk first (#157 takes a path).
+    // Under the app's temp dir so the OS reclaims it — the copy is a staging step, not a download
+    // the user asked to keep.
+    saveTemp: async (filename, bytes) => {
+      const dir = join(app.getPath('temp'), 'nuvora-drive')
+      await mkdir(dir, { recursive: true })
+      // Prefix with a timestamp so two files of the same name in one session don't collide, and
+      // strip any path separators a Drive name might carry.
+      const safe = basename(filename).replace(/[\\/]/g, '_')
+      const path = join(dir, `${Date.now()}-${safe}`)
+      await writeFile(path, bytes)
+      return path
+    }
+  })
+
   const catalog = createCatalog(dao)
   integrationHost = createIntegrationHost({
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,

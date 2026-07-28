@@ -90,6 +90,18 @@ export const IpcChannel = {
   IntegrationsSetBounds: 'integration:setBounds',
   /** Request/response: unload an integration completely, freeing its process (#43). */
   IntegrationsUnload: 'integration:unload',
+  /** Request/response: which Google services an account has granted (#45). */
+  GoogleGrants: 'google:grants',
+  /** Request/response: run consent for a Google service on an account (#45). */
+  GoogleConnect: 'google:connect',
+  /** Request/response: forget a Google service grant, keeping the mailbox signed in (#45). */
+  GoogleDisconnect: 'google:disconnect',
+  /** Request/response: the account's upcoming calendar events (#45). */
+  GoogleCalendarEvents: 'google:calendarEvents',
+  /** Request/response: search the account's Drive files (#45). */
+  GoogleDriveFiles: 'google:driveFiles',
+  /** Request/response: download a Drive file so it can be attached to a message (#45). */
+  GoogleDriveAttach: 'google:driveAttach',
   /** Request/response: the whole catalog, enabled or not, for the manager (#44). */
   IntegrationsCatalog: 'integration:catalog',
   /** Request/response: add or edit a custom integration (#44). */
@@ -483,6 +495,12 @@ export interface LabelSummary {
 export interface AccountSummary {
   id: number
   email: string
+  /**
+   * `'imap' | 'gmail' | 'outlook' | ...` — what kind of account this is. The renderer needs it to
+   * know which provider-specific affordances apply (#45: Drive is Google-only), and the address
+   * can't answer that: a Google Workspace account has its own domain, not `@gmail.com`.
+   */
+  provider: string
   displayName: string | null
   /** Unread messages in this account's INBOX — the sum across accounts is the unified badge. */
   unread: number
@@ -665,6 +683,61 @@ export interface IntegrationSummary {
   /** What it may be granted, for a "this app can…" line in the UI. */
   permissions: string[]
 }
+
+/**
+ * An event as the calendar panel shows it (#45). Times are epoch ms; an all-day event's `start` is
+ * local midnight, because the day it falls on is the day on the user's wall calendar.
+ */
+export interface GoogleCalendarEvent {
+  id: string
+  summary: string
+  start: number
+  end: number
+  allDay: boolean
+  location: string | null
+  calendar: string | null
+  htmlLink: string | null
+}
+
+/**
+ * The result of asking for a Google service (#45). `consent-required` is not an error — it's the
+ * ordinary first-use state, and the UI answers it with a "connect" button.
+ */
+export type GoogleAccessResult =
+  | { ok: true }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** Calendar events, or the same access outcome that prevented reading them (#45). */
+export type GoogleCalendarResult =
+  | { ok: true; events: GoogleCalendarEvent[] }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** A Drive file as the picker shows it (#45). */
+export interface GoogleDriveFile {
+  id: string
+  name: string
+  mimeType: string
+  size: number | null
+  modifiedAt: number | null
+  /** A Google-native doc has no bytes of its own; it is exported (usually to PDF) when attached. */
+  isGoogleDoc: boolean
+  /** False when there is no way to turn it into a file at all (a Form, say). */
+  attachable: boolean
+}
+
+/** Drive listing, or the access outcome that prevented it (#45). */
+export type GoogleDriveResult =
+  | { ok: true; files: GoogleDriveFile[] }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** A downloaded Drive file, in the shape the composer already attaches (#45). */
+export type GoogleAttachResult =
+  | { ok: true; attachment: PickedAttachment }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
 
 /**
  * A catalog entry (#44): an integration plus whether it's enabled and whether it shipped built in.
@@ -886,6 +959,24 @@ export interface IpcRequestMap {
   'integration:hide': { request: void; response: void }
   'integration:setBounds': { request: { bounds: PanelBounds }; response: void }
   'integration:unload': { request: { id: string }; response: void }
+  'google:grants': { request: { accountId: number }; response: string[] }
+  'google:connect': {
+    request: { accountId: number; service: string }
+    response: GoogleAccessResult
+  }
+  'google:disconnect': { request: { accountId: number; service: string }; response: void }
+  'google:calendarEvents': {
+    request: { accountId: number; timeMin: number; timeMax: number }
+    response: GoogleCalendarResult
+  }
+  'google:driveFiles': {
+    request: { accountId: number; query?: string }
+    response: GoogleDriveResult
+  }
+  'google:driveAttach': {
+    request: { accountId: number; fileId: string }
+    response: GoogleAttachResult
+  }
   'integration:catalog': { request: void; response: CatalogIntegration[] }
   'integration:save': {
     request: { integration: CatalogIntegrationInput }

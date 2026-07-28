@@ -10,6 +10,7 @@ import {
 } from './util'
 import { formatBytes } from './reading'
 import RecipientField from './RecipientField'
+import DrivePicker from './DrivePicker'
 
 export interface ComposerProps {
   /** Accounts available as the sender ("From"); reused from InboxApp so there's no second fetch. */
@@ -77,6 +78,9 @@ function Composer({
   const [sendAt, setSendAt] = useState(() => toDateTimeLocal(openedAt + 3_600_000))
   // Signatures across every account (#39); the picker filters to the chosen sender's.
   const [signatures, setSignatures] = useState<MailSignature[]>([])
+  // #45: the Drive picker, open while true. It resolves to the same PickedAttachment the native
+  // file dialog produces, so attaching from Drive reuses the whole existing path.
+  const [pickingDrive, setPickingDrive] = useState(false)
   const sending = status.kind === 'sending'
   const saving = status.kind === 'saving'
   // Any in-flight IPC (send or save-draft) freezes the form and its buttons.
@@ -247,6 +251,19 @@ function Composer({
 
   return (
     <div className="compose-overlay" role="presentation">
+      {pickingDrive && draft.accountId != null ? (
+        <DrivePicker
+          accountId={draft.accountId}
+          onPicked={(attachment) =>
+            setDraft((d) =>
+              d.attachments.some((a) => a.path === attachment.path)
+                ? d
+                : { ...d, attachments: [...d.attachments, attachment] }
+            )
+          }
+          onClose={() => setPickingDrive(false)}
+        />
+      ) : null}
       <section
         className="compose"
         role="dialog"
@@ -452,6 +469,18 @@ function Composer({
               <button type="button" className="compose__attach" onClick={attach} disabled={busy}>
                 Attach…
               </button>
+              {/* #45: only a Google account can have a Drive grant, so the button only appears for
+                  one — offering it elsewhere would lead to a consent prompt that can't succeed. */}
+              {accounts.find((a) => a.id === draft.accountId)?.provider === 'gmail' ? (
+                <button
+                  type="button"
+                  className="compose__attach"
+                  onClick={() => setPickingDrive(true)}
+                  disabled={busy}
+                >
+                  Drive…
+                </button>
+              ) : null}
               {/* Send later (#37): the same native datetime picker the snooze bar uses, revealed
                   on demand so the common "send now" path keeps a two-button footer. */}
               {scheduling ? (

@@ -196,6 +196,29 @@ const mailAPI = {
   /** Unload an integration completely, freeing its process (#43). */
   unloadIntegration: (id: string) => invokeIpc(IpcChannel.IntegrationsUnload, { id }),
 
+  /** Which Google services this account has granted (#45). */
+  googleGrants: (accountId: number) => invokeIpc(IpcChannel.GoogleGrants, { accountId }),
+
+  /** Run consent for a Google service on an account (#45). */
+  connectGoogle: (accountId: number, service: string) =>
+    invokeIpc(IpcChannel.GoogleConnect, { accountId, service }),
+
+  /** Forget a Google service grant, keeping the mailbox signed in (#45). */
+  disconnectGoogle: (accountId: number, service: string) =>
+    invokeIpc(IpcChannel.GoogleDisconnect, { accountId, service }),
+
+  /** The account's calendar events in a window (#45). */
+  googleCalendarEvents: (accountId: number, timeMin: number, timeMax: number) =>
+    invokeIpc(IpcChannel.GoogleCalendarEvents, { accountId, timeMin, timeMax }),
+
+  /** Search the account's Drive files (#45). */
+  googleDriveFiles: (accountId: number, query?: string) =>
+    invokeIpc(IpcChannel.GoogleDriveFiles, { accountId, query }),
+
+  /** Download a Drive file so the composer can attach it (#45). */
+  googleDriveAttach: (accountId: number, fileId: string) =>
+    invokeIpc(IpcChannel.GoogleDriveAttach, { accountId, fileId }),
+
   /** The whole integration catalog, enabled or not (#44). */
   listIntegrationCatalog: () => invokeIpc(IpcChannel.IntegrationsCatalog, undefined),
 

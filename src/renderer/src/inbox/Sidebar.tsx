@@ -34,6 +34,9 @@ export interface SidebarProps {
   onOpenIntegration?: (id: string) => void
   /** Open the app catalog (#44) — enable, disable, or add your own. */
   onManageIntegrations?: () => void
+  /** Open the Google Calendar panel (#45), which reads the API with the account's own tokens. */
+  onOpenCalendar?: () => void
+  calendarOpen?: boolean
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -95,7 +98,9 @@ function Sidebar({
   integrations,
   openIntegration,
   onOpenIntegration,
-  onManageIntegrations
+  onManageIntegrations,
+  onOpenCalendar,
+  calendarOpen
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -383,9 +388,24 @@ function Sidebar({
 
       {/* Integrations (#43): each embeds a third-party web app beside the mail UI, in its own
           isolated session. Their own group, above the configuration entries. */}
-      {onManageIntegrations || (integrations && integrations.length > 0) ? (
+      {onOpenCalendar || onManageIntegrations || (integrations && integrations.length > 0) ? (
         <>
           <div className="sidebar__title sidebar__title--section">Apps</div>
+          {/* #45: Calendar is first-party — it reads the API with the account's own tokens rather
+              than embedding the web app, so it isn't a catalog entry. */}
+          {onOpenCalendar ? (
+            <button
+              type="button"
+              className={`sidebar__item${calendarOpen ? ' sidebar__item--active' : ''}`}
+              aria-current={calendarOpen ? 'true' : undefined}
+              onClick={onOpenCalendar}
+            >
+              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
+                📅
+              </span>
+              <span className="sidebar__label">Calendar</span>
+            </button>
+          ) : null}
           {(integrations ?? []).map((integration) => (
             <button
               key={integration.id}
