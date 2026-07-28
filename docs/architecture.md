@@ -327,6 +327,37 @@ live. `webContents.close()` is what frees the process — dropping the reference
 running. Views are children of the window but not owned by it, so `window-all-closed` tears them
 down explicitly, on macOS too.
 
+### The integration catalog (#44)
+
+#43 declared its integrations in code. The catalog moves that into a table (migration v14) and
+seeds the built-ins into it on every launch — idempotently — so enabling a built-in and adding a
+custom web app are the same operation on the same rows, rather than a code list plus an override
+list that have to be reconciled.
+
+It has to be the database rather than a renderer store (unlike the keymap, #42) because the _main_
+process builds the embedded view and needs the URL and permission list to do it.
+
+`id` is the table's primary key as TEXT, not a rowid alias, because **it names the session
+partition**. That single fact drives several rules:
+
+- A custom app's id is **slugged from its name and suffixed on collision** — two apps sharing an id
+  would share cookies.
+- `dao.integrations.update` goes through the shared `updateById` primitive precisely because that's
+  where `id` and `created_at` are guarded out of a patch; a patched id would hand an app someone
+  else's session.
+- A **built-in's URL is fixed**. Editing it would point a trusted-looking entry somewhere else
+  while keeping the session it has already established.
+
+The seed refreshes shipped metadata (name, URL, icon, permissions) so a fix reaches an existing
+install, but deliberately leaves `enabled` and `position` alone: those belong to the user, and a
+launch must not silently re-enable something they turned off. A built-in can be disabled but not
+removed — the seed would restore it on the next launch, so the refusal is honest rather than a
+button that appears to work.
+
+Disabling **unloads** the running view rather than only dropping it from the sidebar; otherwise its
+process would linger, still logged in, with no way to reach it. Both the host and the IPC handlers
+read the catalog per call, so a change takes effect without a restart.
+
 ### Configurable shortcuts (#42)
 
 #41 mapped keystrokes to actions in code; `inbox/shortcuts.ts` turns that mapping into **data** — a

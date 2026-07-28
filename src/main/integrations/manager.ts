@@ -46,21 +46,24 @@ interface Loaded {
 export interface IntegrationHostDeps {
   /** The window to embed into; null when none is open. */
   getWindow: () => BrowserWindow | null
-  /** The integrations this host will serve. */
-  integrations: Integration[]
+  /**
+   * The integrations this host will serve, read on each lookup — the catalog (#44) changes at
+   * runtime, so a snapshot taken at construction would go stale the moment one is added.
+   */
+  getIntegrations: () => Integration[]
   /** Injected for tests. Defaults to a monotonic counter, not a clock. */
   now?: () => number
 }
 
 export function createIntegrationHost(deps: IntegrationHostDeps): IntegrationHost {
-  const { getWindow, integrations } = deps
+  const { getWindow, getIntegrations } = deps
   let tick = 0
   const now = deps.now ?? ((): number => ++tick)
 
   const loaded = new Map<string, Loaded>()
   let showing: string | null = null
 
-  const find = (id: string): Integration | undefined => integrations.find((i) => i.id === id)
+  const find = (id: string): Integration | undefined => getIntegrations().find((i) => i.id === id)
 
   /** Build the view for an integration, wired shut. */
   const create = (integration: Integration): WebContentsView => {

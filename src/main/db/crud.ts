@@ -78,7 +78,9 @@ export function getById<T>(db: Database, table: string, id: number): T | undefin
 export function updateById(
   db: Database,
   table: string,
-  id: number,
+  // TEXT keys exist too (#44: an integration's id names its session partition), so the primitive
+  // takes either rather than being copied per key type.
+  id: number | string,
   patch: WriteData,
   options: { touchUpdatedAt?: boolean } = {}
 ): boolean {

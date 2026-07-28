@@ -32,6 +32,8 @@ export interface SidebarProps {
   /** Which integration's panel is open, if any. */
   openIntegration?: string | null
   onOpenIntegration?: (id: string) => void
+  /** Open the app catalog (#44) — enable, disable, or add your own. */
+  onManageIntegrations?: () => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -92,7 +94,8 @@ function Sidebar({
   onManageContacts,
   integrations,
   openIntegration,
-  onOpenIntegration
+  onOpenIntegration,
+  onManageIntegrations
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -380,10 +383,10 @@ function Sidebar({
 
       {/* Integrations (#43): each embeds a third-party web app beside the mail UI, in its own
           isolated session. Their own group, above the configuration entries. */}
-      {integrations && integrations.length > 0 ? (
+      {onManageIntegrations || (integrations && integrations.length > 0) ? (
         <>
           <div className="sidebar__title sidebar__title--section">Apps</div>
-          {integrations.map((integration) => (
+          {(integrations ?? []).map((integration) => (
             <button
               key={integration.id}
               type="button"
@@ -397,6 +400,14 @@ function Sidebar({
               <span className="sidebar__label">{integration.name}</span>
             </button>
           ))}
+          {onManageIntegrations ? (
+            <button type="button" className="sidebar__item" onClick={onManageIntegrations}>
+              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
+                ＋
+              </span>
+              <span className="sidebar__label">Manage apps…</span>
+            </button>
+          ) : null}
         </>
       ) : null}
 

@@ -90,6 +90,14 @@ export const IpcChannel = {
   IntegrationsSetBounds: 'integration:setBounds',
   /** Request/response: unload an integration completely, freeing its process (#43). */
   IntegrationsUnload: 'integration:unload',
+  /** Request/response: the whole catalog, enabled or not, for the manager (#44). */
+  IntegrationsCatalog: 'integration:catalog',
+  /** Request/response: add or edit a custom integration (#44). */
+  IntegrationsSave: 'integration:save',
+  /** Request/response: enable or disable an integration (#44). */
+  IntegrationsSetEnabled: 'integration:setEnabled',
+  /** Request/response: remove a custom integration; a built-in is refused (#44). */
+  IntegrationsRemove: 'integration:remove',
   /** Request/response: every contact with its correspondence stats and groups (#40). */
   ContactsList: 'contact:list',
   /** Request/response: create or update a contact by hand (#40). */
@@ -658,6 +666,33 @@ export interface IntegrationSummary {
   permissions: string[]
 }
 
+/**
+ * A catalog entry (#44): an integration plus whether it's enabled and whether it shipped built in.
+ * The URL *is* included here, unlike {@link IntegrationSummary} — the manager shows and edits it.
+ */
+export interface CatalogIntegration {
+  id: string
+  name: string
+  url: string
+  icon: string
+  permissions: string[]
+  enabled: boolean
+  /** A built-in can be disabled but not removed, and its URL is fixed. */
+  builtIn: boolean
+}
+
+/** What the manager sends when adding or editing (#44). Absent `id` means "add". */
+export interface CatalogIntegrationInput {
+  id?: string
+  name: string
+  url: string
+  icon?: string
+  permissions?: string[]
+}
+
+/** Outcome of a catalog write (#44) — a refusal is data, not a thrown error. */
+export type CatalogSaveResult = { ok: true } | { ok: false; message: string }
+
 /** Where the integration panel sits, in renderer CSS pixels (#43). */
 export interface PanelBounds {
   x: number
@@ -851,6 +886,13 @@ export interface IpcRequestMap {
   'integration:hide': { request: void; response: void }
   'integration:setBounds': { request: { bounds: PanelBounds }; response: void }
   'integration:unload': { request: { id: string }; response: void }
+  'integration:catalog': { request: void; response: CatalogIntegration[] }
+  'integration:save': {
+    request: { integration: CatalogIntegrationInput }
+    response: CatalogSaveResult
+  }
+  'integration:setEnabled': { request: { id: string; enabled: boolean }; response: void }
+  'integration:remove': { request: { id: string }; response: CatalogSaveResult }
   'contact:list': { request: void; response: MailContact[] }
   'contact:save': { request: { contact: MailContactInput }; response: MailContact | null }
   'contact:delete': { request: { id: number }; response: void }

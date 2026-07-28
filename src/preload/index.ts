@@ -196,6 +196,20 @@ const mailAPI = {
   /** Unload an integration completely, freeing its process (#43). */
   unloadIntegration: (id: string) => invokeIpc(IpcChannel.IntegrationsUnload, { id }),
 
+  /** The whole integration catalog, enabled or not (#44). */
+  listIntegrationCatalog: () => invokeIpc(IpcChannel.IntegrationsCatalog, undefined),
+
+  /** Add or edit a custom integration (#44); resolves with a typed refusal rather than throwing. */
+  saveIntegration: (integration: IpcRequestMap['integration:save']['request']['integration']) =>
+    invokeIpc(IpcChannel.IntegrationsSave, { integration }),
+
+  /** Enable or disable an integration (#44); disabling also unloads it. */
+  setIntegrationEnabled: (id: string, enabled: boolean) =>
+    invokeIpc(IpcChannel.IntegrationsSetEnabled, { id, enabled }),
+
+  /** Remove a custom integration (#44); a built-in is refused. */
+  removeIntegration: (id: string) => invokeIpc(IpcChannel.IntegrationsRemove, { id }),
+
   /** Every contact with its correspondence stats and group membership (#40). */
   listContacts: () => invokeIpc(IpcChannel.ContactsList, undefined),
 

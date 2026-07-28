@@ -19,7 +19,7 @@ import { registerSignatureHandlers } from '@main/mail/signature-ipc'
 import { registerContactHandlers } from '@main/mail/contact-ipc'
 import { createIntegrationHost } from '@main/integrations/manager'
 import { registerIntegrationHandlers } from '@main/integrations/ipc'
-import { BUILT_IN_INTEGRATIONS, validateIntegration } from '@main/integrations/contract'
+import { createCatalog } from '@main/integrations/catalog'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
@@ -288,16 +288,19 @@ app.whenReady().then(() => {
   // Integrations (#43): third-party web apps embedded beside the mail UI, each in its own session
   // partition with permissions default-denied. A built-in that fails its own contract is dropped
   // rather than shipped broken — a user-editable catalog is #44.
-  const integrations = BUILT_IN_INTEGRATIONS.filter((integration) => {
-    const problem = validateIntegration(integration)
-    if (problem) console.error(`[integrations] skipping ${integration.id}: ${problem}`)
-    return problem == null
-  })
+  // #44: the catalog seeds the built-ins into the database on first run and owns which apps are
+  // enabled from then on. Both the host and the handlers read it per call, so adding or disabling
+  // an app takes effect without a restart.
+  const catalog = createCatalog(dao)
   integrationHost = createIntegrationHost({
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,
-    integrations
+    getIntegrations: () => catalog.enabled()
   })
-  registerIntegrationHandlers(ipcMain, { host: integrationHost, integrations })
+  registerIntegrationHandlers(ipcMain, {
+    host: integrationHost,
+    catalog,
+    getIntegrations: () => catalog.enabled()
+  })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

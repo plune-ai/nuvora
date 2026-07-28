@@ -19,6 +19,7 @@ import RulesManager from './RulesManager'
 import SignatureManager from './SignatureManager'
 import ContactManager from './ContactManager'
 import IntegrationPanel from './IntegrationPanel'
+import IntegrationManager from './IntegrationManager'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
@@ -107,6 +108,8 @@ function InboxApp(): React.JSX.Element {
   // replaces the mail feed rather than sitting beside it — an embedded app wants the room.
   const [integrations, setIntegrations] = useState<IntegrationSummary[]>([])
   const [openIntegration, setOpenIntegration] = useState<string | null>(null)
+  // #44: the app catalog modal — enable/disable and add custom apps.
+  const [managingIntegrations, setManagingIntegrations] = useState(false)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -192,20 +195,18 @@ function InboxApp(): React.JSX.Element {
     setState('error')
   }, [])
 
-  // #43: the integration list is fixed for the session (built-ins today, a catalog in #44), so it
-  // loads once rather than with each feed refresh.
-  useEffect(() => {
-    let active = true
+  // #43/#44: the sidebar shows the ENABLED integrations. Refetched imperatively after a catalog
+  // edit rather than polling — the catalog only changes when the user changes it.
+  const reloadIntegrations = useCallback((): void => {
     window.mailAPI
       .listIntegrations()
-      .then((list) => {
-        if (active) setIntegrations(list)
-      })
+      .then(setIntegrations)
       .catch((e) => console.error('[inbox] integrations failed to load:', e))
-    return () => {
-      active = false
-    }
   }, [])
+
+  useEffect(() => {
+    reloadIntegrations()
+  }, [reloadIntegrations])
 
   // Load on mount and whenever the selection changes; `active` guards a stale response from
   // clobbering a newer selection. A background refresh keeps the current rows (MessageList
@@ -696,6 +697,7 @@ function InboxApp(): React.JSX.Element {
         integrations={integrations}
         openIntegration={openIntegration}
         onOpenIntegration={setOpenIntegration}
+        onManageIntegrations={() => setManagingIntegrations(true)}
       />
       <main
         className={`inbox-main${
@@ -1011,6 +1013,16 @@ function InboxApp(): React.JSX.Element {
             setManagingRules(false)
             reload()
           }}
+        />
+      ) : null}
+      {managingIntegrations ? (
+        <IntegrationManager
+          onChanged={() => {
+            reloadIntegrations()
+            // An app that just got disabled or removed must not stay on screen.
+            setOpenIntegration(null)
+          }}
+          onClose={() => setManagingIntegrations(false)}
         />
       ) : null}
       {showShortcuts ? (
