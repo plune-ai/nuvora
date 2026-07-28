@@ -14,6 +14,7 @@ import ScheduledList from './ScheduledList'
 import AttachmentPreview from './AttachmentPreview'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
+import RulesManager from './RulesManager'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
@@ -81,6 +82,8 @@ function InboxApp(): React.JSX.Element {
   // The scheduled-send feed (#37). Its own state, not `messages`: a queued message has no stored
   // message row behind it (no id, sender, flags or labels), so it isn't an InboxMessage.
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([])
+  // The rule builder (#38) — a modal over the inbox, open while true.
+  const [managingRules, setManagingRules] = useState(false)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -553,6 +556,7 @@ function InboxApp(): React.JSX.Element {
         onSelect={selectScope}
         onDropToFolder={dropToFolder}
         onFoldersChanged={reload}
+        onManageRules={() => setManagingRules(true)}
       />
       <main
         className={`inbox-main${
@@ -851,6 +855,16 @@ function InboxApp(): React.JSX.Element {
           }
           originDraftId={composing.kind === 'draft' ? composing.originDraftId : undefined}
           onClose={closeComposer}
+        />
+      ) : null}
+      {/* #38: closing refreshes the feed — a manual run may have moved or marked mail underneath it. */}
+      {managingRules ? (
+        <RulesManager
+          accounts={accounts}
+          onClose={() => {
+            setManagingRules(false)
+            reload()
+          }}
         />
       ) : null}
       {menu}

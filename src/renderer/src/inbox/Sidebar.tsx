@@ -21,6 +21,8 @@ export interface SidebarProps {
   onDropToFolder?: (messageId: number, folderId: number) => void
   /** Re-fetch accounts/folders after a folder create/rename/delete lands (#35.2), so the list updates. */
   onFoldersChanged?: () => void
+  /** Open the inbox-rule builder (#38). A modal, not a feed scope — rules aren't mail. */
+  onManageRules?: () => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -75,7 +77,8 @@ function Sidebar({
   selected,
   onSelect,
   onDropToFolder,
-  onFoldersChanged
+  onFoldersChanged,
+  onManageRules
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -343,6 +346,15 @@ function Sidebar({
           ) : null}
         </div>
       ))}
+
+      {/* Rules (#38): a modal, not a feed scope — every scope above answers "which messages am I
+          looking at", and rules aren't mail. Sits at the end, below the mailboxes it configures. */}
+      {onManageRules ? (
+        <button type="button" className="sidebar__item sidebar__rules" onClick={onManageRules}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Rules…</span>
+        </button>
+      ) : null}
 
       {menu ? (
         <ContextMenu

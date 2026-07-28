@@ -330,6 +330,17 @@ Wiring note: the rule runner needs the action services, which need the sync mana
 the rule runner's arrival hook. `src/main/index.ts` breaks that cycle with a closure that resolves
 the runner at call time — a finished sweep, long after wiring completes.
 
+The builder (`RulesManager.tsx`) is a **modal**, not a sidebar feed scope: every scope answers
+"which messages am I looking at", and rules aren't mail. Its decisions live in `inbox/rules.ts` and
+are unit-tested — the blank-rule shape, which operators each field accepts, the save validation,
+the one-line summary, and the reorder arithmetic. Two of those exist to close specific traps:
+switching a condition's field rebuilds the whole condition (a text operator left on the boolean
+`hasAttachment` would store happily and then never match), and reordering rewrites every position
+from the array index rather than swapping two values (dense positions, no tie-breaking to reason
+about). Saving is refused for a rule with nothing to match on or nothing to do — mirroring the
+main-side guards rather than trusting them, since the user is better told than left with a rule
+that looks saved and isn't working.
+
 ### Scheduled send (#37)
 
 Send-later is snooze's outbound twin, and it needed no new queue: `outbox_queue` (#31) is already
