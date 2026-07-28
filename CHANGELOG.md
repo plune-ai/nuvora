@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Inline reply and keyboard navigation (#41). "Reply" on a message in the reading pane now opens a
+  compact box under it instead of the full composer — one field, a row of canned replies, and
+  Ctrl+Enter to send. It reuses the whole existing reply path (addressing, subject, quoting,
+  threading headers), so only the shell is new; "Open composer" hands over whatever has been typed
+  rather than discarding it. Quick reply is also reachable from the feed's context menu, which
+  opens the thread with the box already up. The feed now navigates by keyboard: arrows or `j`/`k`
+  move between messages, Enter opens, `r` replies — closing the arrow-key navigation left over
+  from #32.4. Shortcuts are suppressed whenever focus is in a text field or a dialog, so single-key
+  bindings never eat what is being typed.
+
 - Contact manager (#40). Contacts are collected automatically from the mail itself — every stored
   envelope's sender and recipients — and the `contacts` table needed no new columns for it: how
   often someone has written and when they last did are derived from stored mail at read time, so

@@ -290,6 +290,30 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Inline reply and keyboard navigation (#41)
+
+The inline reply box (`InlineReply.tsx`) reuses the entire #158 reply path — `mail:replyContext`
+for addressing and quoting, `buildReplyDraft` to assemble the draft, `mail:send` to deliver. Only
+the shell differs from the modal composer, which is why the component is short: recipients,
+subject, threading headers and quoting are all decided by code that already existed. The one new
+decision is `withReplyText`, which top-posts the typed text above the quote.
+
+The reply context is fetched **on send, not on open**: opening the box is a cheap, frequent gesture
+that often gets abandoned, so the round trip belongs on the action that needs it. "Open composer"
+carries the typed text across rather than dropping it. Canned replies are a fixed list — a stored,
+user-editable set would mean a table, a manager and a migration to answer "ok, thanks".
+
+Feed keyboard navigation lives in the pure `inbox/keyboard.ts`: `moveFocus` (clamping at the ends
+rather than wrapping, since a wrapped list makes "how far down am I" unknowable by feel) and
+`feedAction` (arrows or `j`/`k` move, Enter opens, `r` replies; modified keystrokes are left to the
+OS). This is also the arrow-key navigation #32.4 deferred.
+
+`isTypingTarget` is what makes single-key shortcuts survivable: it suppresses them whenever the
+event came from an input, textarea, select, contenteditable, or anything inside a `[role="dialog"]`.
+Without it, `r` would be unusable in every text field in the app. It's checked structurally rather
+than by tracking focus, so it can't fall out of step with the DOM. The listener is on `document`
+because the feed is virtualized — rows come and go, so there's no stable element to hang it off.
+
 ### Contacts (#40)
 
 Contacts are collected from the mail itself: `storeEnvelopes` upserts each envelope's sender and

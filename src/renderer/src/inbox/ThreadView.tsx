@@ -11,6 +11,7 @@ import { addableLabels, applyLabelsEvent } from './labels'
 import { formatBytes } from './reading'
 import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
+import InlineReply from './InlineReply'
 
 type BodyState =
   | { status: 'loading' }
@@ -22,8 +23,13 @@ export interface ThreadViewProps {
   messageId: number
   /** Render clock for header timestamps (kept out of render, like MessageList). */
   now: number
-  /** Open the composer prefilled to reply to / forward the given message (#158). */
-  onReply: (messageId: number, mode: ReplyMode) => void
+  /**
+   * Open the composer prefilled to reply to / forward the given message (#158). `text` carries
+   * whatever was typed in the inline box when the user chose to expand it (#41).
+   */
+  onReply: (messageId: number, mode: ReplyMode, text?: string) => void
+  /** Open with the inline reply box already up — quick reply from the feed (#41). */
+  replyOnOpen?: boolean
   onClose: () => void
   /** Accounts — the source of each message's Gmail label catalog for the add-picker (#35). */
   accounts: AccountSummary[]
@@ -40,6 +46,7 @@ function ThreadView({
   messageId,
   now,
   onReply,
+  replyOnOpen,
   onClose,
   accounts,
   onSetLabel
@@ -48,6 +55,9 @@ function ThreadView({
   const [openId, setOpenId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [bodies, setBodies] = useState<Record<number, BodyState>>({})
+  // #41: which message has its inline reply box open, or null. One at a time — two open boxes
+  // would be two half-written replies to the same thread.
+  const [replyingTo, setReplyingTo] = useState<number | null>(replyOnOpen ? messageId : null)
 
   // Load the thread on mount. `messageId` is stable per instance — InboxApp keys ThreadView by
   // it, so switching messages remounts with fresh state (no synchronous reset needed here, which
@@ -68,6 +78,18 @@ function ThreadView({
       active = false
     }
   }, [messageId])
+
+  /**
+   * Refetch the thread after an inline reply lands (#41) — the sent message belongs in it. It
+   * arrives via the Sent folder's next sync, so this may show it a moment later; the refetch is
+   * what makes it appear at all without closing and reopening the pane.
+   */
+  const reloadThread = (): void => {
+    window.mailAPI
+      .getThread(messageId)
+      .then(setThread)
+      .catch((e) => console.error('[thread] reload after reply failed:', e))
+  }
 
   // Load the expanded message's body on demand. A not-yet-loaded id is simply absent from
   // `bodies` and renders as loading, so no synchronous placeholder is set here; re-opening a
@@ -179,7 +201,15 @@ function ThreadView({
                     }
                     onSetLabel={onSetLabel}
                   />
-                  <MessageContent state={bodies[m.id]} messageId={m.id} onReply={onReply} />
+                  <MessageContent
+                    state={bodies[m.id]}
+                    messageId={m.id}
+                    onReply={onReply}
+                    onQuickReply={setReplyingTo}
+                    replying={replyingTo === m.id}
+                    onCloseReply={() => setReplyingTo(null)}
+                    onSent={reloadThread}
+                  />
                 </>
               ) : null}
             </article>
@@ -194,11 +224,21 @@ function ThreadView({
 function MessageContent({
   state,
   messageId,
-  onReply
+  onReply,
+  onQuickReply,
+  replying,
+  onCloseReply,
+  onSent
 }: {
   state: BodyState | undefined
   messageId: number
-  onReply: (messageId: number, mode: ReplyMode) => void
+  onReply: (messageId: number, mode: ReplyMode, text?: string) => void
+  /** Open the inline reply box under this message (#41). */
+  onQuickReply: (messageId: number) => void
+  /** True while this message's inline box is open. */
+  replying: boolean
+  onCloseReply: () => void
+  onSent: () => void
 }): React.JSX.Element {
   const [busy, setBusy] = useState<number | null>(null)
 
@@ -235,10 +275,12 @@ function MessageContent({
   return (
     <div className="thread-msg__content">
       <div className="thread-msg__actions">
+        {/* #41: Reply opens the inline box; the full composer is one click further in, from
+            "Open composer" there. A short reply is the common case, so it gets the short path. */}
         <button
           type="button"
           className="thread-msg__action"
-          onClick={() => onReply(messageId, 'reply')}
+          onClick={() => onQuickReply(messageId)}
         >
           Reply
         </button>
@@ -257,6 +299,19 @@ function MessageContent({
           Forward
         </button>
       </div>
+      {replying ? (
+        <InlineReply
+          messageId={messageId}
+          onExpand={(text) => {
+            onCloseReply()
+            // Hand what's typed to the full composer rather than dropping it: the user chose to
+            // keep writing, not to start over.
+            onReply(messageId, 'reply', text)
+          }}
+          onClose={onCloseReply}
+          onSent={onSent}
+        />
+      ) : null}
       <BodyFrame html={body.bodyHtml} text={body.bodyText} />
       {body.attachments.length > 0 ? (
         <ul className="attach-list">

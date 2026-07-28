@@ -20,6 +20,8 @@ import ContactManager from './ContactManager'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
+import { withReplyText } from './quick-reply'
+import { feedAction, isTypingTarget, moveFocus } from './keyboard'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
@@ -90,6 +92,9 @@ function InboxApp(): React.JSX.Element {
   const [managingSignatures, setManagingSignatures] = useState(false)
   // The contact manager (#40) — likewise.
   const [managingContacts, setManagingContacts] = useState(false)
+  // #41: the message whose thread should open with its inline reply box already up. Cleared once
+  // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
+  const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -254,6 +259,13 @@ function InboxApp(): React.JSX.Element {
     setCustomSnooze(null) // its ids belong to the feed we're leaving (#36)
   }, [])
 
+  // #41: open a message's thread with the inline reply box up (quick reply from the feed).
+  const openThreadReplying = useCallback((messageId: number): void => {
+    setPreviewAttachment(null)
+    setOpenMessageId(messageId)
+    setReplyOnOpen(messageId)
+  }, [])
+
   // The right-hand pane holds either the reading pane or an attachment preview, never both — so
   // jumping to a message closes any open preview, and opening a preview closes the reading pane.
   const jumpToMessage = useCallback((messageId: number): void => {
@@ -393,14 +405,17 @@ function InboxApp(): React.JSX.Element {
   // dofetches the cc/reply-to the row doesn't store, degrading to the row when offline), then the
   // pure `buildReplyDraft` turns it into a prefilled draft the composer opens with. A null context
   // means the message is gone; a fetch fault is logged, not surfaced — the reply just doesn't open.
-  const openReply = useCallback((messageId: number, mode: ReplyMode): void => {
+  const openReply = useCallback((messageId: number, mode: ReplyMode, text?: string): void => {
     window.mailAPI
       .getReplyContext(messageId)
       .then((ctx) => {
         if (!ctx) return
+        const draft = buildReplyDraft(ctx, mode)
         setComposing({
           kind: 'prefilled',
-          draft: buildReplyDraft(ctx, mode),
+          // #41: text typed in the inline box carries into the composer rather than being lost —
+          // the user chose to keep writing, not to start over.
+          draft: text ? withReplyText(draft, text) : draft,
           title: replyTitle(mode)
         })
       })
@@ -494,6 +509,36 @@ function InboxApp(): React.JSX.Element {
   const feedMessages = searching ? results : messages
   const feedState = searching ? searchState : state
   const feedError = searching ? searchError : error
+
+  // #41: feed keyboard navigation — arrows / j / k move, Enter opens, r replies. This is also the
+  // arrow-key navigation #32.4 left as a follow-up. The listener sits on the document because the
+  // feed is virtualized: rows come and go, so there is no stable element to hang it off. It's
+  // declared here, after `feedMessages`, since search results are the feed while a query is live.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (isTypingTarget(e.target)) return
+      const action = feedAction(e.key, e)
+      if (!action) return
+      if (action.kind === 'move') {
+        const next = moveFocus(
+          feedMessages.map((m) => m.id),
+          openMessageId,
+          action.delta
+        )
+        if (next == null) return
+        e.preventDefault()
+        setPreviewAttachment(null)
+        setOpenMessageId(next)
+        return
+      }
+      // Enter and r act on whatever is open; with nothing open they mean nothing here.
+      if (openMessageId == null) return
+      e.preventDefault()
+      if (action.kind === 'reply') setReplyOnOpen(openMessageId)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [feedMessages, openMessageId])
   // Folders offered in the filter narrow to the chosen account (an all-accounts folder id would just
   // AND to nothing); with no account chosen, every account's folders show, grouped by email.
   const filterAccounts = accounts.filter(
@@ -537,6 +582,11 @@ function InboxApp(): React.JSX.Element {
         label: withCount('Snooze — pick a time…'),
         onClick: () => setCustomSnooze({ ids: targets, openedAt: contextMenu.openedAt })
       })
+    }
+    // #41: quick reply from the list — opens the thread with its inline box already up, so a short
+    // reply is two clicks from the feed. Single-row only: a reply is to one message, not a batch.
+    if (msg && !inDrafts) {
+      items.push({ label: 'Reply', onClick: () => openThreadReplying(contextMenu.id) })
     }
     items.push({ label: withCount('Archive'), onClick: () => applyBulk('archive', targets) })
     items.push({
@@ -843,6 +893,7 @@ function InboxApp(): React.JSX.Element {
             messageId={openMessageId}
             now={now}
             onReply={openReply}
+            replyOnOpen={replyOnOpen === openMessageId}
             onClose={() => setOpenMessageId(null)}
             accounts={accounts}
             onSetLabel={handleSetLabel}
