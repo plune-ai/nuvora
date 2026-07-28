@@ -290,6 +290,27 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Scheduled send (#37)
+
+Send-later is snooze's outbound twin, and it needed no new queue: `outbox_queue` (#31) is already
+persistent, already retries with backoff, and already recovers rows stranded by a crash. A
+scheduled message is just a `'send'` row carrying `send_at` (migration v10) and parked in a
+`'scheduled'` status.
+
+The status — rather than a time filter over `'pending'` — is what keeps it out of `drain()`
+**including** drain's closing "anything still pending → arm a backoff retry" check, which would
+otherwise hold a retry timer armed for a message due next week. `sweepScheduled()` flips every due
+row to `'pending'` and drains; from there the ordinary delivery path applies, so a scheduled send
+that meets a dead network is simply a retry, not a lost message. It rides the same 30-second tick
+as the snooze sweep, with the same startup catch-up (a send due while the app was closed goes out
+on the next launch) and the same wake trigger.
+
+A scheduled row never counts toward the outbox indicator: `countSends` only tallies
+pending/sending/failed, and mail deliberately parked for tomorrow is not "unsent mail" needing
+attention. `cancelScheduled(id)` removes the row and hands its `ComposedMessage` back — editing a
+scheduled send is cancel + reopen in the composer — and it refuses once the sweep has released the
+row for delivery, since by then "cancelled" would be a lie.
+
 ### Message snooze (#36)
 
 Snooze is the one mail action with **no IMAP counterpart** — the protocol cannot express "hide

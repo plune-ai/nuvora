@@ -120,6 +120,8 @@ export interface OutboxDeps {
   applyLabels?: (accountId: number, change: LabelChange) => Promise<void>
   /** Injected for tests (a fake clock). Defaults to a self-unref'ing `setTimeout` (never blocks exit). */
   schedule?: (fn: () => void, ms: number) => void
+  /** The clock, injected so scheduled-send tests run against a frozen time (#37). Defaults to `Date.now`. */
+  now?: () => number
 }
 
 export interface Outbox {
@@ -153,10 +155,40 @@ export interface Outbox {
    * restored (OS wake / network online) so a long-backed-off queue retries at once, like #86 re-arm.
    */
   drain(opts?: { resetBackoff?: boolean }): Promise<void>
+  /**
+   * Queue a message for delivery at `sendAt` (epoch ms) instead of now (#37). The row is persisted
+   * as `'scheduled'`, which keeps it out of {@link drain} — and out of the retry-arming check at the
+   * end of one — until {@link sweepScheduled} releases it. Returns the queue row id (the handle for
+   * cancelling / editing) or null when the time is in the past or the account is unknown.
+   */
+  scheduleSend(accountId: number, message: ComposedMessage, sendAt: number): number | null
+  /** Every message waiting to go out, soonest first (#37) — the "Scheduled" view. */
+  listScheduled(): ScheduledSend[]
+  /**
+   * Drop a scheduled message and hand its content back, so the caller can reopen it in the composer
+   * (editing = cancel + reopen). Returns null when the id isn't a scheduled row — including when it
+   * has already been released for delivery, which is exactly when cancelling must not appear to work.
+   */
+  cancelScheduled(id: number): ScheduledSend | null
+  /**
+   * Release every scheduled message whose time has come: flip it to `'pending'` and drain. Returns
+   * how many were released, so an idle tick can stay silent.
+   */
+  sweepScheduled(): Promise<number>
+}
+
+/** A queued message waiting for its send time (#37) — the row id is the cancel/edit handle. */
+export interface ScheduledSend {
+  id: number
+  accountId: number
+  /** Epoch ms it goes out. */
+  sendAt: number
+  message: ComposedMessage
 }
 
 export function createOutbox(deps: OutboxDeps): Outbox {
   const { dao, store } = deps
+  const now = deps.now ?? Date.now
   const runSend = deps.sendMessage ?? ((a, s, m) => realSendMessage(a, s, m))
   const schedule =
     deps.schedule ??
@@ -428,6 +460,68 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     void drain()
   }
 
+  // #37: scheduled send. The row carries its own delivery time and sits in `'scheduled'`, invisible
+  // to drain() — including drain's "still pending → arm a retry" check, which would otherwise keep a
+  // backoff timer armed for a message due next week. sweepScheduled is the only thing that releases it.
+  const toScheduled = (item: OutboxItem): ScheduledSend | null => {
+    const message = parsePayload(item.payload)
+    if (message == null || item.send_at == null) return null
+    return {
+      id: item.id,
+      accountId: item.account_id,
+      sendAt: item.send_at,
+      message: message as ComposedMessage
+    }
+  }
+
+  const scheduleSend = (
+    accountId: number,
+    message: ComposedMessage,
+    sendAt: number
+  ): number | null => {
+    if (!dao.accounts.get(accountId)) return null
+    // Trust boundary, mirroring the snooze service (#36): a past or non-finite time would sit
+    // scheduled until the next sweep and then fire "late but immediately", which reads as a bug.
+    if (!Number.isFinite(sendAt) || sendAt <= now()) return null
+    return dao.outbox.create({
+      account_id: accountId,
+      type: 'send',
+      payload: JSON.stringify(message),
+      status: 'scheduled',
+      send_at: sendAt
+    })
+  }
+
+  const listScheduled = (): ScheduledSend[] =>
+    dao.outbox
+      .listByStatus('scheduled')
+      .map(toScheduled)
+      .filter((s): s is ScheduledSend => s !== null)
+      .sort((a, b) => a.sendAt - b.sendAt)
+
+  const cancelScheduled = (id: number): ScheduledSend | null => {
+    const item = dao.outbox.get(id)
+    // Only a still-scheduled row can be cancelled: once the sweep flips it to `pending` it may
+    // already be in flight, and "cancelled" would be a lie.
+    if (!item || item.status !== 'scheduled') return null
+    const scheduled = toScheduled(item)
+    dao.outbox.remove(id)
+    return scheduled
+  }
+
+  const sweepScheduled = async (): Promise<number> => {
+    // `send_at ?? 0` releases a scheduled row that somehow lost its time (it can't be listed, so it
+    // could never be cancelled either): sending it late beats leaving mail stuck forever.
+    const due = dao.outbox.listByStatus('scheduled').filter((i) => (i.send_at ?? 0) <= now())
+    if (due.length === 0) return 0
+    // Hand them to the normal delivery path: `pending` + a drain is exactly what an offline send
+    // does when it comes back, so retries, backoff and the failed-count indicator all apply.
+    for (const item of due) dao.outbox.update(item.id, { status: 'pending' })
+    emitCounts()
+    await drain()
+    return due.length
+  }
+
   // Startup recovery: a crash mid-send leaves a row stuck in `sending` that would never retry.
   // Reset those to `pending` so they replay. ponytail: at-least-once — a crash after the server
   // accepted but before we removed the row re-sends on retry; losing mail is worse than a rare dup.
@@ -436,5 +530,15 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     dao.outbox.update(stuck.id, { status: 'pending' })
   }
 
-  return { enqueueAndSend, enqueueFlag, enqueueMove, enqueueLabel, drain }
+  return {
+    enqueueAndSend,
+    enqueueFlag,
+    enqueueMove,
+    enqueueLabel,
+    drain,
+    scheduleSend,
+    listScheduled,
+    cancelScheduled,
+    sweepScheduled
+  }
 }

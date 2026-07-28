@@ -4,6 +4,8 @@ import {
   type ComposedMessage,
   type PickedAttachment,
   type SaveDraftResult,
+  type ScheduledMessage,
+  type ScheduleSendResult,
   type SendMessageResult
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
@@ -32,10 +34,17 @@ export interface SendHandlerDeps {
   saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
   /** Delete a stored draft (#159); the sync manager's `deleteDraft`. */
   deleteDraft: (messageId: number) => Promise<void>
+  /** Queue a message for delivery at a chosen time (#37); the outbox's `scheduleSend`. */
+  scheduleSend: (accountId: number, message: ComposedMessage, sendAt: number) => number | null
+  /** Messages waiting to go out, soonest first (#37); the outbox's `listScheduled`. */
+  listScheduled: () => ScheduledMessage[]
+  /** Cancel a scheduled message, returning its content for editing (#37); the outbox's `cancelScheduled`. */
+  cancelScheduled: (id: number) => ScheduledMessage | null
 }
 
 export function registerSendHandlers(ipcMain: IpcMain, deps: SendHandlerDeps): void {
   const { send, pickAttachments, saveDraft, deleteDraft } = deps
+  const { scheduleSend, listScheduled, cancelScheduled } = deps
 
   // #31: enqueue to the outbox and attempt delivery. Account resolution, transport and error
   // classification all live in the outbox; the handler is a thin pass-through of its typed result.
@@ -54,4 +63,22 @@ export function registerSendHandlers(ipcMain: IpcMain, deps: SendHandlerDeps): v
   // #159: delete a stored draft (server expunge + local remove). Fire-and-forget from the composer
   // after a send or a re-save — best-effort, so it resolves void even on a server failure.
   handleIpc(ipcMain, IpcChannel.MailDeleteDraft, (req): Promise<void> => deleteDraft(req.messageId))
+
+  // #37: queue for later instead of sending now. The row lands in the outbox as `scheduled` — the
+  // same persistence a queued offline send gets, so it survives a restart — and the scheduler
+  // releases it at its time. A rejected request (unknown account, past time) is typed data.
+  handleIpc(ipcMain, IpcChannel.MailScheduleSend, (req): ScheduleSendResult => {
+    const id = scheduleSend(req.accountId, req.message, req.sendAt)
+    return id == null
+      ? { ok: false, message: 'Could not schedule: the send time must be in the future.' }
+      : { ok: true, id }
+  })
+
+  handleIpc(ipcMain, IpcChannel.MailListScheduled, (): ScheduledMessage[] => listScheduled())
+
+  // #37: cancel a scheduled message and hand its content back — editing one is cancel + reopen in
+  // the composer. Returns null once the message has been released for delivery (too late to cancel).
+  handleIpc(ipcMain, IpcChannel.MailCancelScheduled, (req): ScheduledMessage | null =>
+    cancelScheduled(req.id)
+  )
 }

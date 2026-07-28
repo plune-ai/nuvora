@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Scheduled send (#37, backend slice). A composed message can be queued for a chosen moment
+  instead of going out now. It needed no new queue: the offline outbox (#31) is already
+  persistent and already retries, so a scheduled message is just a send row carrying `send_at`
+  (migration v10) parked in a new `scheduled` status. That status — rather than a time filter
+  over `pending` — keeps it out of `drain()`, including drain's "still pending → arm a retry"
+  check, which would otherwise hold a backoff timer armed for a message due next week. The
+  sweep releases due rows into the normal delivery path, so a scheduled send that meets a dead
+  network retries like any other queued mail, and it survives a restart (a send due while the
+  app was closed goes out on the next launch). Scheduled mail never lights the outbox
+  indicator. New `mail:scheduleSend` / `mail:listScheduled` / `mail:cancelScheduled` IPC;
+  cancelling hands the message back so the composer can reopen it.
+
 - Message snooze (#36, backend slice). A message can be hidden from the inbox until a chosen
   time and comes back on its own. Snooze is the one mail action with no IMAP counterpart, so
   it never goes through the offline outbox: a single `messages.snooze_until` column (migration

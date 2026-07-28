@@ -95,7 +95,8 @@ try {
     '006_messages_fts.sql',
     '007_attachments_fts.sql',
     '008_gmail_labels.sql',
-    '009_message_snooze.sql'
+    '009_message_snooze.sql',
+    '010_outbox_schedule.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -108,6 +109,11 @@ try {
   assert.ok(messageCols.has('snooze_until'), 'missing messages.snooze_until after schema v9')
   const indexes = new Set(db.pragma('index_list(messages)').map((i) => i.name))
   assert.ok(indexes.has('idx_messages_snooze_until'), 'missing the v9 snooze partial index')
+  // #37: the scheduled-send column + its partial index, same reasoning as v9.
+  const outboxCols = new Set(db.pragma('table_info(outbox_queue)').map((c) => c.name))
+  assert.ok(outboxCols.has('send_at'), 'missing outbox_queue.send_at after schema v10')
+  const outboxIndexes = new Set(db.pragma('index_list(outbox_queue)').map((i) => i.name))
+  assert.ok(outboxIndexes.has('idx_outbox_send_at'), 'missing the v10 scheduled-send partial index')
 
   const expectedTables = [
     'accounts',
