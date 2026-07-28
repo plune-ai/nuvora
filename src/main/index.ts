@@ -17,6 +17,10 @@ import { registerRuleHandlers } from '@main/mail/rules-ipc'
 import { createRuleRunner } from '@main/mail/rules-runner'
 import { registerSignatureHandlers } from '@main/mail/signature-ipc'
 import { registerContactHandlers } from '@main/mail/contact-ipc'
+import { createIntegrationHost } from '@main/integrations/manager'
+import { registerIntegrationHandlers } from '@main/integrations/ipc'
+import { BUILT_IN_INTEGRATIONS, validateIntegration } from '@main/integrations/contract'
+import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
@@ -33,6 +37,12 @@ import { installContentSecurityPolicy } from '@main/security/csp'
 import { initDatabase, closeDatabase } from '@main/db'
 import { createDao } from '@main/db/dao'
 import icon from '../../resources/icon.png?asset'
+
+/**
+ * The integration host (#43), held at module scope so the shutdown handler below can reach it —
+ * its views are children of the window but not owned by it, so nothing tears them down implicitly.
+ */
+let integrationHost: IntegrationHost | undefined
 
 function createWindow(): void {
   // Create the browser window.
@@ -275,6 +285,19 @@ app.whenReady().then(() => {
   // Contacts + groups (#40): auto-collected during sync, edited here, and the composer's address
   // completion. Frequency and last-seen are derived from stored mail, never counted.
   registerContactHandlers(ipcMain, { dao })
+  // Integrations (#43): third-party web apps embedded beside the mail UI, each in its own session
+  // partition with permissions default-denied. A built-in that fails its own contract is dropped
+  // rather than shipped broken — a user-editable catalog is #44.
+  const integrations = BUILT_IN_INTEGRATIONS.filter((integration) => {
+    const problem = validateIntegration(integration)
+    if (problem) console.error(`[integrations] skipping ${integration.id}: ${problem}`)
+    return problem == null
+  })
+  integrationHost = createIntegrationHost({
+    getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,
+    integrations
+  })
+  registerIntegrationHandlers(ipcMain, { host: integrationHost, integrations })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
@@ -343,6 +366,10 @@ app.whenReady().then(() => {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
+  // #43: embedded integration views are children of the window but not owned by it, so their
+  // renderer processes would outlive it. Tear them down explicitly — including on macOS, where
+  // the app itself stays running.
+  integrationHost?.destroyAll()
   if (process.platform !== 'darwin') {
     app.quit()
   }

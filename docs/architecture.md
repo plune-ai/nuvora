@@ -290,6 +290,43 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Integrations (#43)
+
+Third-party web apps embedded beside the mail UI. `src/main/integrations/` splits into a pure
+`contract.ts` (what an integration declares and what the host will grant) and a `manager.ts` that
+acts on it — so the security policy is unit-tested without a window, while the runtime stays a thin
+layer over Electron.
+
+Built on **`WebContentsView`**, not the `BrowserView` the issue names: that has been deprecated
+since Electron 30 and this app runs 43. A `<webview>` tag would let the renderer own the layout,
+but Electron advises against it, so the cost is that bounds cross IPC from the renderer — the side
+that knows where the panel is. `IntegrationPanel.tsx` reserves an empty box and reports its
+rectangle (via `ResizeObserver`, plus a window-resize listener for moves that don't change size);
+the native view is layered over it and is deliberately _not_ part of the React tree.
+
+The isolation is the point of the module:
+
+- **One persistent session partition per integration** (`persist:integration-<slug>`). A login
+  survives a restart, cookies never cross between integrations, and none of them can see the
+  session the mail accounts use. The id is slugged, because a partition name is a namespace and an
+  id carrying a separator would land in someone else's.
+- **No preload at all**, plus `sandbox`, `contextIsolation` and no `nodeIntegration` — the embedded
+  page gets none of the app's API surface, not even a narrowed one.
+- **Default-deny permissions.** A request is granted only if the integration declared it _and_ it
+  is on the host's allow-list (`notifications`, `clipboard-read`, `fullscreen`). Camera and
+  microphone are absent from that list entirely: a mail client has no business granting them
+  silently. Both the request and the synchronous check handlers are wired, so
+  `navigator.permissions` can't answer differently from an actual prompt.
+- **`https:` only**, enforced at embed _and_ at navigation — a redirect to http would otherwise
+  downgrade a live session. `window.open` opens in the OS browser rather than an Electron window
+  the app would own and have to secure separately, the same rule the main window follows (#10).
+
+Lifecycle is lazy-load, keep-on-hide, LRU-unload: hiding detaches the view (switching apps
+shouldn't reload a chat client), and the least recently shown is closed once more than three are
+live. `webContents.close()` is what frees the process — dropping the reference alone leaves it
+running. Views are children of the window but not owned by it, so `window-all-closed` tears them
+down explicitly, on macOS too.
+
 ### Configurable shortcuts (#42)
 
 #41 mapped keystrokes to actions in code; `inbox/shortcuts.ts` turns that mapping into **data** — a

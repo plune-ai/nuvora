@@ -1,0 +1,126 @@
+/**
+ * The integration contract (#43): what an embedded web app declares about itself, and what the
+ * host is willing to grant it.
+ *
+ * Pure — no `electron` import — so the policy decisions (which permissions are grantable, what a
+ * session partition is called, whether a URL may be embedded at all) are unit-testable without a
+ * window. The runtime that acts on them lives in `manager.ts`.
+ */
+
+/**
+ * Permissions an integration may ask for. Deliberately a short allow-list rather than a pass-
+ * through of Electron's permission names: anything not named here is refused outright, so a new
+ * capability has to be added on purpose rather than inherited by default.
+ *
+ * `media` (camera/microphone) is absent on purpose — a mail client embedding a chat app has no
+ * business granting it silently, and a call belongs in the real app.
+ */
+export const GRANTABLE_PERMISSIONS = ['notifications', 'clipboard-read', 'fullscreen'] as const
+
+export type IntegrationPermission = (typeof GRANTABLE_PERMISSIONS)[number]
+
+/** What an integration declares. Nothing here is trusted beyond what the checks below allow. */
+export interface Integration {
+  /** Stable identity: the session partition and every IPC reference key off it. */
+  id: string
+  name: string
+  /** The page to embed. Must be `https:` — see {@link isEmbeddableUrl}. */
+  url: string
+  /** Emoji shown in the sidebar. Emoji rather than a remote image: no third-party fetch to render a button. */
+  icon: string
+  /** Which permissions the integration is allowed to be granted; everything else is refused. */
+  permissions: IntegrationPermission[]
+}
+
+/**
+ * The built-in set. A user-editable catalog is #44 — this is the shape that one will produce, and
+ * enough to prove the framework end to end.
+ */
+export const BUILT_IN_INTEGRATIONS: Integration[] = [
+  {
+    id: 'slack',
+    name: 'Slack',
+    url: 'https://app.slack.com/client',
+    icon: '💬',
+    permissions: ['notifications']
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram',
+    url: 'https://web.telegram.org/',
+    icon: '✈️',
+    permissions: ['notifications']
+  },
+  {
+    id: 'whatsapp',
+    name: 'WhatsApp',
+    url: 'https://web.whatsapp.com/',
+    icon: '🟢',
+    permissions: ['notifications']
+  },
+  {
+    id: 'google-calendar',
+    name: 'Google Calendar',
+    url: 'https://calendar.google.com/',
+    icon: '📅',
+    permissions: ['notifications']
+  }
+]
+
+/**
+ * May this URL be embedded?
+ *
+ * **`https:` only.** An integration is third-party content running inside the mail client; over
+ * plain http its traffic — and any session it holds — is readable and rewritable on the wire.
+ * `file:` and custom schemes are refused for the more obvious reason: they would reach the user's
+ * own disk and the app's own protocol handlers.
+ */
+export function isEmbeddableUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The session partition for an integration — `persist:` so a login survives a restart, and one per
+ * integration so cookies never cross between them. Signing into Slack must not be visible to
+ * Telegram, and neither may see the mail account's own session.
+ *
+ * The id is slugged rather than interpolated raw: a partition name is a namespace, and an id
+ * carrying a slash or a colon would silently land in someone else's.
+ */
+export function partitionFor(integrationId: string): string {
+  const slug = integrationId.toLowerCase().replace(/[^a-z0-9-]/g, '-')
+  return `persist:integration-${slug}`
+}
+
+/**
+ * Should a permission request from this integration be granted?
+ *
+ * Default-deny: a permission must be both in the global allow-list *and* declared by the
+ * integration. An unknown permission name is refused, so Electron gaining a new one can't widen
+ * what an existing integration gets.
+ */
+export function isPermissionGranted(integration: Integration, permission: string): boolean {
+  return (
+    (GRANTABLE_PERMISSIONS as readonly string[]).includes(permission) &&
+    (integration.permissions as readonly string[]).includes(permission)
+  )
+}
+
+/**
+ * Validate a declared integration. Returns the reason it's unusable, or null when it's fine.
+ * Used for the built-ins at startup and (later, #44) for anything a user adds.
+ */
+export function validateIntegration(integration: Integration): string | null {
+  if (!integration.id.trim()) return 'An integration needs an id'
+  if (!integration.name.trim()) return 'An integration needs a name'
+  if (!isEmbeddableUrl(integration.url)) return 'An integration URL must be https:'
+  const unknown = integration.permissions.find(
+    (p) => !(GRANTABLE_PERMISSIONS as readonly string[]).includes(p)
+  )
+  if (unknown) return `Unknown permission: ${unknown}`
+  return null
+}

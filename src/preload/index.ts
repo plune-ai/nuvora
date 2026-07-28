@@ -179,6 +179,23 @@ const mailAPI = {
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => invokeIpc(IpcChannel.RulesRun, { accountId }),
 
+  /** The integrations available to embed beside the mail UI (#43). */
+  listIntegrations: () => invokeIpc(IpcChannel.IntegrationsList, undefined),
+
+  /** Show an integration in the given panel bounds, loading it on first use (#43). */
+  showIntegration: (id: string, bounds: IpcRequestMap['integration:show']['request']['bounds']) =>
+    invokeIpc(IpcChannel.IntegrationsShow, { id, bounds }),
+
+  /** Hide the visible integration without unloading it (#43). */
+  hideIntegration: () => invokeIpc(IpcChannel.IntegrationsHide, undefined),
+
+  /** Move/resize the visible integration as its panel changes (#43). */
+  setIntegrationBounds: (bounds: IpcRequestMap['integration:setBounds']['request']['bounds']) =>
+    invokeIpc(IpcChannel.IntegrationsSetBounds, { bounds }),
+
+  /** Unload an integration completely, freeing its process (#43). */
+  unloadIntegration: (id: string) => invokeIpc(IpcChannel.IntegrationsUnload, { id }),
+
   /** Every contact with its correspondence stats and group membership (#40). */
   listContacts: () => invokeIpc(IpcChannel.ContactsList, undefined),
 
