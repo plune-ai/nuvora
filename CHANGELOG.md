@@ -86,6 +86,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Package identity renamed to Nuvora: `package.json` `name` (`mailbird` → `nuvora`,
+  mirrored in `package-lock.json`), the product `description`, the `homepage` URL, and
+  the preload bridge type (`MailbirdApi` → `NuvoraApi`). The installer identity in
+  `electron-builder.yml` (`appId: ai.plune.mailbird`, `productName: Mailbird`,
+  `executableName`) and the on-disk database filename (`mailbird.db`) are deliberately
+  unchanged — both are release-time concerns (code signing, existing installs).
 - Dependency updates (Dependabot): Electron 39 → 43, TypeScript 5 → 6,
   `@types/node` 22 → 26, plus `@electron/rebuild`, `prettier`,
   `eslint-plugin-react-refresh` and the CI actions (`actions/checkout` v4 → v7,
