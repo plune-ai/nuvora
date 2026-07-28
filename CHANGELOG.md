@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Configurable keyboard shortcuts (#42). The keystroke-to-action mapping introduced in #41 is now
+  data rather than code: a scheme covering navigation, open, reply / reply-all / forward, archive,
+  delete, read and star toggles, compose, search, account switching and help. `?` opens a
+  cheat-sheet that doubles as the editor — clicking a row's key arms capture, and the next
+  keystroke becomes the binding, clearing whatever else held it so one key never means two things.
+  A Gmail-like preset sits alongside the default. Whatever the scheme says, the arrow keys always
+  move: a scheme that could strand you with no way to navigate would be a scheme that locks you
+  out. The scheme lives in `localStorage` — it's a renderer preference, not mail, so it needs no
+  migration, DAO or IPC — and entries for actions that no longer exist are dropped on load, so a
+  stale stored key can't resurrect a binding after an upgrade.
+
 - Inline reply and keyboard navigation (#41). "Reply" on a message in the reading pane now opens a
   compact box under it instead of the full composer — one field, a row of canned replies, and
   Ctrl+Enter to send. It reuses the whole existing reply path (addressing, subject, quoting,

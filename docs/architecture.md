@@ -290,6 +290,31 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Configurable shortcuts (#42)
+
+#41 mapped keystrokes to actions in code; `inbox/shortcuts.ts` turns that mapping into **data** — a
+`KeyMap` the user can change, with a Gmail-like preset beside the default. Everything in it is
+pure: resolving a keystroke, detecting a conflict, rebinding, and labelling a key for display.
+
+Three rules are load-bearing:
+
+- **The arrow keys always move**, whatever the scheme says, unless the scheme claims them for
+  something else. A scheme that can strand you with no way to navigate is one that locks you out.
+- **Rebinding clears the previous holder.** One key can't mean two things, and silently leaving a
+  duplicate would make the loser look broken rather than unbound — the editor says which action it
+  displaced.
+- **Unknown entries are dropped on load.** The stored value outlives app upgrades, so an action
+  that was renamed must not have its old binding resurrected.
+
+Storage is `localStorage`, not the database: a keymap is a renderer preference that the mail
+process never reads, so a migration, a DAO and an IPC channel would be infrastructure for nothing.
+A storage failure degrades to the default rather than breaking the app.
+
+`ShortcutHelp.tsx` is both cheat-sheet and editor, because the list of what every key does _is_ the
+list of what to rebind — two surfaces would mean maintaining the same table twice. Clicking a key
+arms capture and the next keystroke becomes the binding; a text field would have the user type the
+_name_ of a key rather than press it.
+
 ### Inline reply and keyboard navigation (#41)
 
 The inline reply box (`InlineReply.tsx`) reuses the entire #158 reply path — `mail:replyContext`

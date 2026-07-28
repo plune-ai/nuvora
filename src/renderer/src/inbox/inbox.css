@@ -137,6 +137,44 @@
   white-space: pre-wrap;
 }
 
+/* Shortcut cheat-sheet + editor (#42). */
+.shortcuts__presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px 0;
+}
+
+.shortcuts__note {
+  padding: 4px 20px 0;
+}
+
+.shortcuts__list {
+  max-height: 55vh;
+}
+
+.shortcuts__row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.shortcuts__key {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 3px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.shortcuts__key--capturing {
+  border-color: #4c8dff;
+  color: var(--nv-text-muted);
+}
+
 /* Inline reply (#41): a compact reply box under the expanded message. */
 .inline-reply {
   display: flex;

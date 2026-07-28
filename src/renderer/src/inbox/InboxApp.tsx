@@ -21,7 +21,9 @@ import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { withReplyText } from './quick-reply'
-import { feedAction, isTypingTarget, moveFocus } from './keyboard'
+import { isTypingTarget, moveFocus } from './keyboard'
+import ShortcutHelp from './ShortcutHelp'
+import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
@@ -95,6 +97,10 @@ function InboxApp(): React.JSX.Element {
   // #41: the message whose thread should open with its inline reply box already up. Cleared once
   // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
   const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
+  // #42: the shortcut scheme, read once from localStorage (a renderer preference, not mail), and
+  // whether the cheat-sheet is open.
+  const [keymap, setKeymap] = useState<KeyMap>(() => loadKeyMap(window.localStorage))
+  const [showShortcuts, setShowShortcuts] = useState(false)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -517,13 +523,30 @@ function InboxApp(): React.JSX.Element {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (isTypingTarget(e.target)) return
-      const action = feedAction(e.key, e)
+      const action = resolveAction(e.key, keymap, e)
       if (!action) return
-      if (action.kind === 'move') {
+
+      // Actions that stand alone, whether or not a message is open.
+      if (action === 'help') {
+        e.preventDefault()
+        setShowShortcuts(true)
+        return
+      }
+      if (action === 'compose') {
+        e.preventDefault()
+        setComposing({ kind: 'new' })
+        return
+      }
+      if (action === 'search') {
+        e.preventDefault()
+        document.querySelector<HTMLInputElement>('.inbox-search')?.focus()
+        return
+      }
+      if (action === 'moveDown' || action === 'moveUp') {
         const next = moveFocus(
           feedMessages.map((m) => m.id),
           openMessageId,
-          action.delta
+          action === 'moveDown' ? 1 : -1
         )
         if (next == null) return
         e.preventDefault()
@@ -531,14 +554,45 @@ function InboxApp(): React.JSX.Element {
         setOpenMessageId(next)
         return
       }
-      // Enter and r act on whatever is open; with nothing open they mean nothing here.
-      if (openMessageId == null) return
+      if (action === 'nextAccount' || action === 'prevAccount') {
+        // Cycle the account scopes in sidebar order, wrapping through "All accounts" — unlike the
+        // message feed, where clamping is what makes position legible, here the list is short and
+        // cycling is how every tab-switcher behaves.
+        e.preventDefault()
+        const scopes: InboxSelection[] = ['all', ...accounts.map((a) => a.id)]
+        const at = scopes.findIndex((s) => s === selected)
+        const step = action === 'nextAccount' ? 1 : -1
+        const nextScope = scopes[(at + step + scopes.length) % scopes.length]
+        if (nextScope != null) selectScope(nextScope)
+        return
+      }
+
+      // The rest act on the open message; with nothing open they mean nothing here.
+      const target = openMessageId
+      if (target == null) return
+      const message = feedMessages.find((m) => m.id === target)
       e.preventDefault()
-      if (action.kind === 'reply') setReplyOnOpen(openMessageId)
+      if (action === 'reply') setReplyOnOpen(target)
+      else if (action === 'replyAll') openReply(target, 'replyAll')
+      else if (action === 'forward') openReply(target, 'forward')
+      else if (action === 'archive') moveMessage(target, 'archive')
+      else if (action === 'delete') moveMessage(target, 'trash')
+      else if (action === 'markRead' && message) toggleFlag(target, { seen: !message.seen })
+      else if (action === 'star' && message) toggleFlag(target, { flagged: !message.flagged })
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [feedMessages, openMessageId])
+  }, [
+    feedMessages,
+    openMessageId,
+    keymap,
+    accounts,
+    selected,
+    selectScope,
+    openReply,
+    moveMessage,
+    toggleFlag
+  ])
   // Folders offered in the filter narrow to the chosen account (an all-accounts folder id would just
   // AND to nothing); with no account chosen, every account's folders show, grouped by email.
   const filterAccounts = accounts.filter(
@@ -924,6 +978,16 @@ function InboxApp(): React.JSX.Element {
             setManagingRules(false)
             reload()
           }}
+        />
+      ) : null}
+      {showShortcuts ? (
+        <ShortcutHelp
+          keymap={keymap}
+          onChange={(next) => {
+            setKeymap(next)
+            saveKeyMap(window.localStorage, next)
+          }}
+          onClose={() => setShowShortcuts(false)}
         />
       ) : null}
       {managingContacts ? (

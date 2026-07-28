@@ -1,9 +1,10 @@
 /**
- * Keyboard navigation for the message feed (#41) — and the arrow-key navigation left as a
- * follow-up by #32.4.
+ * Keyboard navigation primitives for the message feed (#41) — and the arrow-key navigation left as
+ * a follow-up by #32.4.
  *
- * Pure, so the two things that are easy to get wrong are testable: which row a keystroke moves to,
- * and whether a keystroke was meant for the feed at all rather than for something being typed into.
+ * Which keystroke means what is the configurable scheme's job (`shortcuts.ts`, #42); what remains
+ * here are the two decisions that don't depend on the scheme: which row a move lands on, and
+ * whether a keystroke was meant for the feed at all rather than for something being typed into.
  */
 
 /**
@@ -42,24 +43,4 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     // A dialog's controls belong to the dialog; the feed shouldn't act while a modal is up.
     target.closest('[role="dialog"]') !== null
   )
-}
-
-/** What a feed keystroke means, or null when it means nothing here. */
-export type FeedAction = { kind: 'move'; delta: 1 | -1 } | { kind: 'open' } | { kind: 'reply' }
-
-/**
- * Map a keystroke to a feed action. Arrows and `j`/`k` move (the pairing every mail and feed reader
- * shares), Enter opens, `r` replies. A modified keystroke is left alone — those belong to the OS
- * and the app's own accelerators.
- */
-export function feedAction(
-  key: string,
-  modifiers: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean } = {}
-): FeedAction | null {
-  if (modifiers.ctrlKey || modifiers.metaKey || modifiers.altKey) return null
-  if (key === 'ArrowDown' || key === 'j') return { kind: 'move', delta: 1 }
-  if (key === 'ArrowUp' || key === 'k') return { kind: 'move', delta: -1 }
-  if (key === 'Enter') return { kind: 'open' }
-  if (key === 'r') return { kind: 'reply' }
-  return null
 }
