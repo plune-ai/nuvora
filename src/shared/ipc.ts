@@ -80,6 +80,14 @@ export const IpcChannel = {
   RulesDelete: 'rules:delete',
   /** Request/response: run the rules over existing inbox mail, on demand (#38). */
   RulesRun: 'rules:run',
+  /** Request/response: every signature, grouped per account, default first (#39). */
+  SignaturesList: 'signature:list',
+  /** Request/response: create a signature for an account (#39). */
+  SignaturesCreate: 'signature:create',
+  /** Request/response: update a signature — its name, bodies, or default flag (#39). */
+  SignaturesUpdate: 'signature:update',
+  /** Request/response: delete a signature (#39). */
+  SignaturesDelete: 'signature:delete',
   /** Request/response: create a mailbox on the server + record it locally (#35). */
   FolderCreate: 'folder:create',
   /** Request/response: rename a mailbox on the server + update the local row (#35). */
@@ -611,6 +619,24 @@ export interface MailRule extends MailRuleInput {
   position: number
 }
 
+/**
+ * A mail signature as the editor works with it (#39). Both bodies are carried, not derived: a sent
+ * message is multipart, so a plain-text reader gets `bodyText` rather than stripped markup.
+ */
+export interface MailSignatureInput {
+  accountId: number
+  name: string
+  bodyHtml: string
+  bodyText: string
+  /** At most one per account; setting it clears the previous default. */
+  isDefault: boolean
+}
+
+/** A stored signature (#39). */
+export interface MailSignature extends MailSignatureInput {
+  id: number
+}
+
 /** What a manual rule run did (#38) — how many messages a rule acted on, and how many actions ran. */
 export interface MailRuleRunResult {
   matched: number
@@ -742,6 +768,13 @@ export interface IpcRequestMap {
   }
   'rules:delete': { request: { id: number }; response: void }
   'rules:run': { request: { accountId?: number }; response: MailRuleRunResult }
+  'signature:list': { request: void; response: MailSignature[] }
+  'signature:create': { request: { signature: MailSignatureInput }; response: MailSignature }
+  'signature:update': {
+    request: { id: number; patch: Partial<MailSignatureInput> }
+    response: MailSignature | null
+  }
+  'signature:delete': { request: { id: number }; response: void }
   'folder:create': { request: { accountId: number; name: string }; response: void }
   'folder:rename': { request: { folderId: number; name: string }; response: void }
   'folder:delete': { request: { folderId: number }; response: void }

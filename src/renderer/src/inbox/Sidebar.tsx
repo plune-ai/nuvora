@@ -23,6 +23,8 @@ export interface SidebarProps {
   onFoldersChanged?: () => void
   /** Open the inbox-rule builder (#38). A modal, not a feed scope — rules aren't mail. */
   onManageRules?: () => void
+  /** Open the signature manager (#39). A modal, for the same reason. */
+  onManageSignatures?: () => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -78,7 +80,8 @@ function Sidebar({
   onSelect,
   onDropToFolder,
   onFoldersChanged,
-  onManageRules
+  onManageRules,
+  onManageSignatures
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -353,6 +356,14 @@ function Sidebar({
         <button type="button" className="sidebar__item sidebar__rules" onClick={onManageRules}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Rules…</span>
+        </button>
+      ) : null}
+
+      {/* Signatures (#39): configuration, like Rules — a modal rather than a feed scope. */}
+      {onManageSignatures ? (
+        <button type="button" className="sidebar__item" onClick={onManageSignatures}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Signatures…</span>
         </button>
       ) : null}
 

@@ -18,9 +18,11 @@ import type {
   NewMessage,
   NewOutboxItem,
   NewRule,
+  NewSignature,
   NewThread,
   OutboxItem,
   Rule,
+  Signature,
   Thread
 } from './models'
 
@@ -225,6 +227,18 @@ export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
  * Inbox rules (#38). Ordering is the whole point of the finder: rules are evaluated in `position`
  * order, so the list read is always sorted — there is no unordered "all rules" access path.
  */
+/**
+ * Mail signatures (#39). `setDefault` is a repo method rather than a plain `update` because the
+ * invariant — at most one default per account — spans two rows and must be applied atomically.
+ */
+export interface SignatureRepo extends Repo<Signature, NewSignature> {
+  listByAccount(accountId: number): Signature[]
+  /** The account's default signature, or undefined when it has none. */
+  getDefault(accountId: number): Signature | undefined
+  /** Make one signature the account's default, clearing the previous one. */
+  setDefault(id: number): boolean
+}
+
 export interface RuleRepo extends Repo<Rule, NewRule> {
   /** Every rule, in evaluation order (the builder lists these; the engine filters to enabled). */
   list(): Rule[]
@@ -281,6 +295,7 @@ export interface Dao {
   messageLabels: MessageLabelRepo
   outbox: OutboxRepo
   rules: RuleRepo
+  signatures: SignatureRepo
   secrets: SecretsRepo
 }
 
@@ -632,6 +647,35 @@ export function createDao(db: Database): Dao {
       update: (id: number, patch: Patch<Rule>): boolean =>
         updateById(db, 'rules', id, patch, { touchUpdatedAt: true }),
       remove: (id: number): boolean => deleteById(db, 'rules', id)
+    },
+
+    signatures: {
+      create: (data: NewSignature): number => insert(db, 'signatures', data),
+      get: (id: number): Signature | undefined => getById<Signature>(db, 'signatures', id),
+      listByAccount: (accountId: number): Signature[] =>
+        all<Signature>(
+          'SELECT * FROM signatures WHERE account_id = ? ORDER BY is_default DESC, name, id',
+          accountId
+        ),
+      getDefault: (accountId: number): Signature | undefined =>
+        one<Signature>(
+          'SELECT * FROM signatures WHERE account_id = ? AND is_default = 1 LIMIT 1',
+          accountId
+        ),
+      setDefault: (id: number): boolean =>
+        // One transaction: clearing the old default and setting the new one must not leave the
+        // account with two defaults (or none) if anything fails between the two writes.
+        withTransaction(db, () => {
+          const row = getById<Signature>(db, 'signatures', id)
+          if (!row) return false
+          db.prepare('UPDATE signatures SET is_default = 0 WHERE account_id = ?').run(
+            row.account_id
+          )
+          return db.prepare('UPDATE signatures SET is_default = 1 WHERE id = ?').run(id).changes > 0
+        }),
+      update: (id: number, patch: Patch<Signature>): boolean =>
+        updateById(db, 'signatures', id, patch, { touchUpdatedAt: true }),
+      remove: (id: number): boolean => deleteById(db, 'signatures', id)
     },
 
     secrets: {

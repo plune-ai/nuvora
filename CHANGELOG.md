@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Mail signatures (#39, store + plain-text slice). Several signatures per account, one of them
+  the default a new message starts with (migration v12). Both body forms are stored rather than
+  derived — a sent message goes out as multipart, so a plain-text reader gets the text form
+  instead of stripped markup. The composer appends the sending account's default automatically,
+  offers a picker to switch or remove it, and keeps it out of the body textarea so switching can't
+  disturb what was typed. Only a signature makes a message multipart: without one it stays plain
+  text as before, and the body is always escaped on its way into the HTML part, so nothing typed
+  can inject markup. New `signature:*` CRUD IPC, with the "at most one default per account"
+  invariant applied in one transaction. The signature is edited as plain text here; the HTML
+  editor (formatting, images) is the next slice, and needs no storage change.
+
 - Inbox rules (#38, store + matching slice). A rule is "when a message matches these conditions,
   do these things to it" — stored in a new `rules` table (migration v11) with its conditions and
   actions as JSON rather than normalized into side tables: rules are few, their shape is

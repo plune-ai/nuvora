@@ -179,6 +179,20 @@ const mailAPI = {
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => invokeIpc(IpcChannel.RulesRun, { accountId }),
 
+  /** Every signature across accounts, default first within each (#39). */
+  listSignatures: () => invokeIpc(IpcChannel.SignaturesList, undefined),
+
+  /** Create a signature for an account (#39). */
+  createSignature: (signature: IpcRequestMap['signature:create']['request']['signature']) =>
+    invokeIpc(IpcChannel.SignaturesCreate, { signature }),
+
+  /** Patch a signature — only the fields present are touched (#39). */
+  updateSignature: (id: number, patch: IpcRequestMap['signature:update']['request']['patch']) =>
+    invokeIpc(IpcChannel.SignaturesUpdate, { id, patch }),
+
+  /** Delete a signature (#39). */
+  deleteSignature: (id: number) => invokeIpc(IpcChannel.SignaturesDelete, { id }),
+
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) =>
     invokeIpc(IpcChannel.FolderCreate, { accountId, name }),

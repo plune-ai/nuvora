@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import type { AccountSummary, SendErrorKind } from '@shared/ipc'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { AccountSummary, MailSignature, SendErrorKind } from '@shared/ipc'
 import { emptyDraft, toComposedMessage, validateDraft, type ComposeDraft } from './compose'
 import {
   accountLabel,
@@ -74,6 +74,8 @@ function Composer({
   // Whether the send-later picker is revealed, and the value it holds (an hour out by default).
   const [scheduling, setScheduling] = useState(false)
   const [sendAt, setSendAt] = useState(() => toDateTimeLocal(openedAt + 3_600_000))
+  // Signatures across every account (#39); the picker filters to the chosen sender's.
+  const [signatures, setSignatures] = useState<MailSignature[]>([])
   const sending = status.kind === 'sending'
   const saving = status.kind === 'saving'
   // Any in-flight IPC (send or save-draft) freezes the form and its buttons.
@@ -85,6 +87,39 @@ function Composer({
     },
     []
   )
+
+  // Load the signatures once (#39). The picker needs them all, since changing the sender changes
+  // which are on offer.
+  useEffect(() => {
+    let active = true
+    window.mailAPI
+      .listSignatures()
+      .then((list) => {
+        if (active) setSignatures(list)
+      })
+      .catch((e) => console.error('[compose] signatures failed to load:', e))
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const forSender = signatures.filter((s) => s.accountId === draft.accountId)
+  /**
+   * Auto-insert (#39): `draft.signature` is `undefined` until the user picks one, and that gap is
+   * what the account's default fills. Derived rather than written by an effect — an effect would be
+   * a second source of truth for the same value, and setting state from one is exactly the
+   * cascading-render pattern the repo avoids. Choosing "No signature" stores `null`, which is a
+   * decision and so is honoured. Memoized so the send/save/schedule callbacks stay stable.
+   */
+  const activeSignature = useMemo(() => {
+    const picked = draft.signature
+    // A pick belonging to another account is stale (the sender changed under it), so it falls back
+    // to the new sender's default rather than signing this message as the wrong identity.
+    if (picked === undefined || (picked !== null && picked.accountId !== draft.accountId)) {
+      return signatures.find((s) => s.accountId === draft.accountId && s.isDefault) ?? null
+    }
+    return picked
+  }, [draft.signature, draft.accountId, signatures])
 
   // Append picked files, skipping any already attached (dedupe by absolute path).
   const attach = useCallback((): void => {
@@ -118,7 +153,10 @@ function Composer({
       if (accountId == null) return // unreachable — validateDraft guarantees it; narrows the type
       setStatus({ kind: 'sending' })
       try {
-        const result = await window.mailAPI.sendMessage(accountId, toComposedMessage(draft))
+        const result = await window.mailAPI.sendMessage(
+          accountId,
+          toComposedMessage({ ...draft, signature: activeSignature })
+        )
         if (result.ok && !result.queued) {
           // The message went out — drop the draft it came from (#159), best-effort. A stored draft
           // must not outlive a successful send; a delete fault self-heals on the next sync.
@@ -137,7 +175,7 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, busy, originDraftId]
+    [draft, busy, originDraftId, activeSignature]
   )
 
   // Schedule the message for a chosen moment (#37) instead of sending now. It goes through the
@@ -160,7 +198,11 @@ function Composer({
       }
       setStatus({ kind: 'sending' })
       try {
-        const result = await window.mailAPI.scheduleSend(accountId, toComposedMessage(draft), at)
+        const result = await window.mailAPI.scheduleSend(
+          accountId,
+          toComposedMessage({ ...draft, signature: activeSignature }),
+          at
+        )
         if (!result.ok) {
           setStatus({ kind: 'error', message: result.message })
           return
@@ -172,7 +214,7 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, busy, originDraftId]
+    [draft, busy, originDraftId, activeSignature]
   )
 
   // Save the current draft to the server's Drafts folder (#159). Unlike Send, a draft needn't be
@@ -187,7 +229,10 @@ function Composer({
     }
     setStatus({ kind: 'saving' })
     try {
-      const result = await window.mailAPI.saveDraft(accountId, toComposedMessage(draft))
+      const result = await window.mailAPI.saveDraft(
+        accountId,
+        toComposedMessage({ ...draft, signature: activeSignature })
+      )
       if (!result.ok) {
         setStatus({ kind: 'error', message: result.message })
         return
@@ -197,7 +242,7 @@ function Composer({
     } catch (err) {
       setStatus({ kind: 'error', message: errorText(err) })
     }
-  }, [draft, busy, originDraftId, onClose])
+  }, [draft, busy, originDraftId, onClose, activeSignature])
 
   return (
     <div className="compose-overlay" role="presentation">
@@ -335,6 +380,36 @@ function Composer({
               placeholder="Write your message…"
               onChange={(e) => update('body', e.target.value)}
             />
+
+            {/* #39: the signature sits below the body, read-only. Keeping it out of the textarea is
+                the point — switching signatures can't disturb what was typed, and the HTML form
+                survives to make the sent message multipart. */}
+            {forSender.length > 0 ? (
+              <div className="compose__signature">
+                <select
+                  className="compose__signature-pick"
+                  aria-label="Signature"
+                  value={activeSignature?.id ?? ''}
+                  disabled={busy}
+                  onChange={(e) =>
+                    update(
+                      'signature',
+                      forSender.find((s) => String(s.id) === e.target.value) ?? null
+                    )
+                  }
+                >
+                  <option value="">No signature</option>
+                  {forSender.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                {draft.signature ? (
+                  <pre className="compose__signature-preview">{draft.signature.bodyText}</pre>
+                ) : null}
+              </div>
+            ) : null}
 
             {draft.attachments.length > 0 ? (
               <ul className="attach-list compose__attachments">

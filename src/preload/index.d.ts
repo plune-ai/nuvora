@@ -15,6 +15,8 @@ import type {
   MailRule,
   MailRuleInput,
   MailRuleRunResult,
+  MailSignature,
+  MailSignatureInput,
   ManualAccountInput,
   MessageBody,
   MessageFlagChanges,
@@ -114,6 +116,14 @@ export interface NuvoraApi {
   deleteRule: (id: number) => Promise<void>
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => Promise<MailRuleRunResult>
+  /** Every signature across accounts, default first within each (#39). */
+  listSignatures: () => Promise<MailSignature[]>
+  /** Create a signature for an account (#39). */
+  createSignature: (signature: MailSignatureInput) => Promise<MailSignature>
+  /** Patch a signature — only the fields present are touched (#39). */
+  updateSignature: (id: number, patch: Partial<MailSignatureInput>) => Promise<MailSignature | null>
+  /** Delete a signature (#39). */
+  deleteSignature: (id: number) => Promise<void>
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) => Promise<void>
   /** Rename a folder (by id) on its server + update the local row (#35); rejects with the reason on failure. */

@@ -107,6 +107,36 @@
   margin-top: auto;
 }
 
+/* Signature block in the composer (#39): read-only, below the body it will be appended to. */
+.compose__signature {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.compose__signature-pick {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.compose__signature-preview {
+  margin: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
 /* Rule builder (#38): a modal reusing the composer shell. */
 .rules {
   max-width: 720px;
