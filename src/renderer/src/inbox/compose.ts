@@ -64,3 +64,28 @@ export function toComposedMessage(draft: ComposeDraft): ComposedMessage {
       : {})
   }
 }
+
+/**
+ * The inverse of {@link toComposedMessage}: rebuild an editable draft from a wire message. Used to
+ * reopen a cancelled scheduled send in the composer (#37) — editing one is cancel + reopen.
+ *
+ * Attachment sizes are lost on the round-trip (the wire form carries only filename + path, which is
+ * all a re-send needs), so they come back as `null` — the composer shows the name without a size.
+ * A path-less attachment (inline `content`, which this composer never produces) is dropped: the
+ * draft's attachment list is a list of files on disk.
+ */
+export function draftFromComposed(accountId: number, message: ComposedMessage): ComposeDraft {
+  return {
+    accountId,
+    to: message.to.join(', '),
+    cc: message.cc?.join(', ') ?? '',
+    bcc: message.bcc?.join(', ') ?? '',
+    subject: message.subject,
+    body: message.text ?? '',
+    attachments: (message.attachments ?? [])
+      .filter((a): a is typeof a & { path: string } => a.path != null)
+      .map((a) => ({ path: a.path, filename: a.filename, size: null })),
+    ...(message.inReplyTo ? { inReplyTo: message.inReplyTo } : {}),
+    ...(message.references ? { references: message.references } : {})
+  }
+}

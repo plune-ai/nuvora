@@ -3,24 +3,26 @@ import {
   IpcChannel,
   type AccountSummary,
   type AttachmentSearchResult,
+  type ScheduledMessage,
   type SearchResultMessage
 } from '@shared/ipc'
 import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
 import MessageList, { type ListMessage } from './MessageList'
 import AttachmentsFeed from './AttachmentsFeed'
+import ScheduledList from './ScheduledList'
 import AttachmentPreview from './AttachmentPreview'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
-import type { ComposeDraft } from './compose'
+import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
 import { buildFilters, emptySearchForm, type SearchForm } from './search'
-import { accountLabel, errorText, totalUnread } from './util'
-import { parseCustomSnooze, snoozePresets, toDateTimeLocal } from './snooze'
+import { accountLabel, errorText, parseFutureLocalTime, toDateTimeLocal, totalUnread } from './util'
+import { snoozePresets } from './snooze'
 import type { MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
 
@@ -48,12 +50,13 @@ function runBulkAction(action: BulkAction, id: number): Promise<unknown> {
 }
 
 /**
- * The composer is either a blank new message, a reply/forward prefilled from a message (#158),
- * or a resumed draft (#159; `originDraftId` is deleted when the resumed draft is sent or re-saved).
+ * The composer is either a blank new message, a prefilled draft with its own title — a reply /
+ * forward (#158) or a cancelled scheduled send being edited (#37) — or a resumed stored draft
+ * (#159; `originDraftId` is deleted when that draft is sent or re-saved).
  */
 type ComposeState =
   | { kind: 'new' }
-  | { kind: 'reply'; draft: ComposeDraft; title: string }
+  | { kind: 'prefilled'; draft: ComposeDraft; title: string }
   | { kind: 'draft'; draft: ComposeDraft; originDraftId: number }
 
 /**
@@ -75,6 +78,9 @@ function InboxApp(): React.JSX.Element {
   const [previewAttachment, setPreviewAttachment] = useState<AttachmentSearchResult | null>(null)
   // The compose modal: null when closed, else a blank new message (#157) or a reply/forward (#158).
   const [composing, setComposing] = useState<ComposeState | null>(null)
+  // The scheduled-send feed (#37). Its own state, not `messages`: a queued message has no stored
+  // message row behind it (no id, sender, flags or labels), so it isn't an InboxMessage.
+  const [scheduled, setScheduled] = useState<ScheduledMessage[]>([])
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -113,8 +119,9 @@ function InboxApp(): React.JSX.Element {
   const fetchInbox = useCallback(async (): Promise<{
     accounts: AccountSummary[]
     messages: ListMessage[]
+    scheduled: ScheduledMessage[]
   }> => {
-    const [accountList, messageList] = await Promise.all([
+    const [accountList, messageList, scheduledList] = await Promise.all([
       window.mailAPI.listAccounts(),
       // #159: the "Drafts" scope reads the drafts feed; INBOX scopes read the inbox (all / one account).
       // #34.2: the "Attachments" scope has its own feed (AttachmentsFeed), so the inbox list stays empty
@@ -124,20 +131,30 @@ function InboxApp(): React.JSX.Element {
         : // #36: the "Snoozed" scope reads the waiting-to-return feed, each row with its own time.
           selected === 'snoozed'
           ? window.mailAPI.listSnoozed()
-          : selected === 'attachments'
+          : // #34.2 / #37: both scopes render their own feed, so the message list stays empty here.
+            selected === 'attachments' || selected === 'scheduled'
             ? Promise.resolve<ListMessage[]>([])
             : // #35: a label selection ({ label }) reads that label's cross-folder feed.
               typeof selected === 'object'
               ? window.mailAPI.listByLabel(selected.label)
-              : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
+              : window.mailAPI.listInbox(selected === 'all' ? undefined : selected),
+      // #37: only the Scheduled scope needs the queued sends; every other scope skips the query.
+      selected === 'scheduled'
+        ? window.mailAPI.listScheduled()
+        : Promise.resolve<ScheduledMessage[]>([])
     ])
-    return { accounts: accountList, messages: messageList }
+    return { accounts: accountList, messages: messageList, scheduled: scheduledList }
   }, [selected])
 
   const applyResult = useCallback(
-    (result: { accounts: AccountSummary[]; messages: ListMessage[] }): void => {
+    (result: {
+      accounts: AccountSummary[]
+      messages: ListMessage[]
+      scheduled: ScheduledMessage[]
+    }): void => {
       setAccounts(result.accounts)
       setMessages(result.messages)
+      setScheduled(result.scheduled)
       setNow(Date.now())
       setState('ready')
     },
@@ -299,6 +316,40 @@ function InboxApp(): React.JSX.Element {
     setCustomSnooze(null)
   }, [])
 
+  // Drop a scheduled message (#37). Refetches rather than pruning locally: the sweep may have
+  // released it a moment ago, in which case main refuses the cancel and the row must stay.
+  const cancelScheduled = useCallback(
+    (id: number): void => {
+      window.mailAPI
+        .cancelScheduled(id)
+        .then(() => reload())
+        .catch((e) => console.error('[inbox] cancel scheduled failed:', e))
+    },
+    [reload]
+  )
+
+  // Edit a scheduled message: cancel it, then reopen its content in the composer (#37). If the
+  // cancel is refused (already released for delivery) the composer stays shut — reopening it would
+  // offer to edit a message that is on its way out.
+  const editScheduled = useCallback(
+    (message: ScheduledMessage): void => {
+      window.mailAPI
+        .cancelScheduled(message.id)
+        .then((cancelled) => {
+          if (cancelled) {
+            setComposing({
+              kind: 'prefilled',
+              draft: draftFromComposed(cancelled.accountId, cancelled.message),
+              title: 'Edit scheduled message'
+            })
+          }
+          reload()
+        })
+        .catch((e) => console.error('[inbox] edit scheduled failed:', e))
+    },
+    [reload]
+  )
+
   // Add/remove a Gmail label from the reading pane (#35). Fire-and-forget like toggleFlag: main
   // applies the optimistic write and pushes `mail:labels`, which patches the chips in feed + pane.
   const handleSetLabel = useCallback((id: number, name: string, op: 'add' | 'remove'): void => {
@@ -338,7 +389,11 @@ function InboxApp(): React.JSX.Element {
       .getReplyContext(messageId)
       .then((ctx) => {
         if (!ctx) return
-        setComposing({ kind: 'reply', draft: buildReplyDraft(ctx, mode), title: replyTitle(mode) })
+        setComposing({
+          kind: 'prefilled',
+          draft: buildReplyDraft(ctx, mode),
+          title: replyTitle(mode)
+        })
       })
       .catch((e) => console.error('[inbox] reply context fetch failed:', e))
   }, [])
@@ -389,8 +444,16 @@ function InboxApp(): React.JSX.Element {
   // rather than patching: the message belongs back in the inbox feed, and out of the Snoozed one.
   useIpcEvent(IpcChannel.MailUnsnoozed, reload)
 
+  // #37: the outbox changed — which, among other things, is what a released scheduled send looks
+  // like. Only the Scheduled scope cares: everywhere else this fires for ordinary send traffic and
+  // a refetch would be pure churn.
+  useIpcEvent(IpcChannel.OutboxChanged, () => {
+    if (selected === 'scheduled') reload()
+  })
+
   const inDrafts = selected === 'drafts'
   const inSnoozed = selected === 'snoozed'
+  const inScheduled = selected === 'scheduled'
   const inAttachments = selected === 'attachments'
   const inLabel = typeof selected === 'object'
   const selectedAccount =
@@ -509,7 +572,17 @@ function InboxApp(): React.JSX.Element {
           <>
             <header className="inbox-header">
               <span className="inbox-header__title">
-                {searching ? 'Search' : inDrafts ? 'Drafts' : inLabel ? labelName : 'Inbox'}
+                {searching
+                  ? 'Search'
+                  : inDrafts
+                    ? 'Drafts'
+                    : inSnoozed
+                      ? 'Snoozed'
+                      : inScheduled
+                        ? 'Scheduled'
+                        : inLabel
+                          ? labelName
+                          : 'Inbox'}
               </span>
               {searching ? (
                 searchState === 'ready' ? (
@@ -609,7 +682,7 @@ function InboxApp(): React.JSX.Element {
                   const value = new FormData(e.currentTarget).get('at')
                   // Validate against the clock NOW, not when the bar opened — the user may have
                   // sat here a while, and a moment that has since passed must not be accepted.
-                  const at = parseCustomSnooze(String(value ?? ''), Date.now())
+                  const at = parseFutureLocalTime(String(value ?? ''), Date.now())
                   if (at != null) applySnooze(customSnooze.ids, at)
                 }}
               >
@@ -701,27 +774,42 @@ function InboxApp(): React.JSX.Element {
               </div>
             ) : null}
             <div className="msg-list-wrap">
-              <MessageList
-                messages={feedMessages}
-                now={now}
-                state={feedState}
-                error={feedError}
-                onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
-                emptyLabel={searching ? 'No results.' : undefined}
-                // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
-                // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
-                onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
-                // Search results are a read-only snapshot, and drafts are edited not triaged — so read/star,
-                // delete/archive, move, multi-select and the context menu are all off in both (#32).
-                onToggleFlag={searching || inDrafts ? undefined : toggleFlag}
-                onMove={searching || inDrafts ? undefined : moveMessage}
-                onMoveToFolder={searching || inDrafts ? undefined : moveToFolder}
-                accounts={accounts}
-                selectedIds={searching ? NO_IDS : selection.ids}
-                onToggleSelect={searching || inDrafts ? undefined : toggleSelect}
-                onContextMenu={searching || inDrafts ? undefined : openContextMenu}
-                selectedId={openMessageId}
-              />
+              {/* #37: the Scheduled scope has its own list — a queued send isn't a stored message,
+                  so it can't ride MessageList's InboxMessage rows. */}
+              {inScheduled && !searching ? (
+                <ScheduledList
+                  messages={scheduled}
+                  now={now}
+                  accounts={accounts}
+                  onCancel={cancelScheduled}
+                  onEdit={editScheduled}
+                  state={feedState}
+                  error={feedError}
+                  onRetry={retry}
+                />
+              ) : (
+                <MessageList
+                  messages={feedMessages}
+                  now={now}
+                  state={feedState}
+                  error={feedError}
+                  onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
+                  emptyLabel={searching ? 'No results.' : undefined}
+                  // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
+                  // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
+                  onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
+                  // Search results are a read-only snapshot, and drafts are edited not triaged — so read/star,
+                  // delete/archive, move, multi-select and the context menu are all off in both (#32).
+                  onToggleFlag={searching || inDrafts ? undefined : toggleFlag}
+                  onMove={searching || inDrafts ? undefined : moveMessage}
+                  onMoveToFolder={searching || inDrafts ? undefined : moveToFolder}
+                  accounts={accounts}
+                  selectedIds={searching ? NO_IDS : selection.ids}
+                  onToggleSelect={searching || inDrafts ? undefined : toggleSelect}
+                  onContextMenu={searching || inDrafts ? undefined : openContextMenu}
+                  selectedId={openMessageId}
+                />
+              )}
             </div>
           </>
         )}
@@ -755,7 +843,7 @@ function InboxApp(): React.JSX.Element {
           defaultAccountId={composeDefault}
           initialDraft={composing.kind === 'new' ? undefined : composing.draft}
           title={
-            composing.kind === 'reply'
+            composing.kind === 'prefilled'
               ? composing.title
               : composing.kind === 'draft'
                 ? 'Edit draft'

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  draftFromComposed,
   emptyDraft,
   parseRecipients,
   toComposedMessage,
@@ -93,5 +94,74 @@ describe('toComposedMessage', () => {
       { filename: 'doc.pdf', path: '/tmp/doc.pdf' },
       { filename: 'pic.png', path: '/tmp/pic.png' }
     ])
+  })
+})
+
+describe('draftFromComposed (#37)', () => {
+  it('round-trips a draft through the wire form so a scheduled send can be reopened', () => {
+    const original = draft({
+      to: 'a@x.com, b@x.com',
+      cc: 'c@x.com',
+      bcc: 'd@x.com',
+      subject: 'Quarterly',
+      body: 'text body'
+    })
+
+    const reopened = draftFromComposed(1, toComposedMessage(original))
+
+    expect(reopened).toEqual({
+      accountId: 1,
+      to: 'a@x.com, b@x.com',
+      cc: 'c@x.com',
+      bcc: 'd@x.com',
+      subject: 'Quarterly',
+      body: 'text body',
+      attachments: []
+    })
+  })
+
+  it('keeps the threading headers so a scheduled reply still threads', () => {
+    const original = draft({ inReplyTo: '<orig@x>', references: '<a@x> <orig@x>' })
+    const reopened = draftFromComposed(1, toComposedMessage(original))
+
+    expect(reopened.inReplyTo).toBe('<orig@x>')
+    expect(reopened.references).toBe('<a@x> <orig@x>')
+  })
+
+  it('restores attachments by path, with the size lost to the round-trip', () => {
+    const original = draft({
+      attachments: [{ path: '/tmp/report.pdf', filename: 'report.pdf', size: 2048 }]
+    })
+
+    const reopened = draftFromComposed(1, toComposedMessage(original))
+
+    // The wire form carries filename + path only (all a re-send needs), so size comes back null.
+    expect(reopened.attachments).toEqual([
+      { path: '/tmp/report.pdf', filename: 'report.pdf', size: null }
+    ])
+  })
+
+  it('drops a path-less attachment — the draft list is files on disk', () => {
+    const reopened = draftFromComposed(1, {
+      to: ['a@x.com'],
+      subject: 's',
+      attachments: [{ filename: 'inline.png', content: 'base64…' }]
+    })
+
+    expect(reopened.attachments).toEqual([])
+  })
+
+  it('tolerates a message with no optional fields at all', () => {
+    const reopened = draftFromComposed(2, { to: [], subject: '' })
+
+    expect(reopened).toEqual({
+      accountId: 2,
+      to: '',
+      cc: '',
+      bcc: '',
+      subject: '',
+      body: '',
+      attachments: []
+    })
   })
 })

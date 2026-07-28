@@ -311,6 +311,20 @@ attention. `cancelScheduled(id)` removes the row and hands its `ComposedMessage`
 scheduled send is cancel + reopen in the composer — and it refuses once the sweep has released the
 row for delivery, since by then "cancelled" would be a lie.
 
+In the renderer, the composer's "Send later…" reveals the same native `datetime-local` picker the
+snooze bar uses (the parser/formatter live in `inbox/util.ts`, shared by both features). Scheduling
+runs the _same_ `validateDraft` as sending: a message that would be rejected today would be
+rejected on Friday too, and finding that out on Friday is worse. `draftFromComposed` in
+`inbox/compose.ts` is the inverse of `toComposedMessage`, which is what makes cancel-then-reopen a
+faithful edit — attachment sizes are the one thing lost to the round trip (the wire form carries
+filename + path, all a re-send needs).
+
+The **"Scheduled"** scope renders `ScheduledList`, not `MessageList`: a queued send has no stored
+message row behind it — no message id, sender, flags or labels — so it doesn't fit `InboxMessage`
+without lying about it, and a handful of rows doesn't need windowing. The list refetches on
+`outbox:changed`, which is what a released scheduled send looks like from the renderer; other
+scopes ignore that channel, where it would just be churn from ordinary send traffic.
+
 ### Message snooze (#36)
 
 Snooze is the one mail action with **no IMAP counterpart** — the protocol cannot express "hide

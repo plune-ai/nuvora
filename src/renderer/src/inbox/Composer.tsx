@@ -1,7 +1,13 @@
 import { useCallback, useState } from 'react'
 import type { AccountSummary, SendErrorKind } from '@shared/ipc'
 import { emptyDraft, toComposedMessage, validateDraft, type ComposeDraft } from './compose'
-import { accountLabel, errorText } from './util'
+import {
+  accountLabel,
+  errorText,
+  formatFutureTime,
+  parseFutureLocalTime,
+  toDateTimeLocal
+} from './util'
 import { formatBytes } from './reading'
 
 export interface ComposerProps {
@@ -29,6 +35,8 @@ type SendStatus =
   | { kind: 'sent'; rejected: string[] }
   // Persisted to the offline outbox (#31) — will deliver when connectivity returns.
   | { kind: 'queued' }
+  // Parked in the outbox for a chosen moment (#37).
+  | { kind: 'scheduled'; at: number }
 
 /** A recovery hint keyed off the transport's failure {@link SendErrorKind} — re-auth vs retry vs give up. */
 function sendErrorHint(kind: SendErrorKind): string {
@@ -60,6 +68,12 @@ function Composer({
     () => initialDraft ?? emptyDraft(defaultAccountId)
   )
   const [status, setStatus] = useState<SendStatus>({ kind: 'idle' })
+  // The clock read when the composer mounted (#37): the send-later picker's floor and default.
+  // Reading it in a lazy initializer keeps render pure — the same rule the snooze bar follows.
+  const [openedAt] = useState(() => Date.now())
+  // Whether the send-later picker is revealed, and the value it holds (an hour out by default).
+  const [scheduling, setScheduling] = useState(false)
+  const [sendAt, setSendAt] = useState(() => toDateTimeLocal(openedAt + 3_600_000))
   const sending = status.kind === 'sending'
   const saving = status.kind === 'saving'
   // Any in-flight IPC (send or save-draft) freezes the form and its buttons.
@@ -120,6 +134,41 @@ function Composer({
         }
       } catch (err) {
         // The handler returns failures as data; a throw here is an unexpected IPC-layer fault.
+        setStatus({ kind: 'error', message: errorText(err) })
+      }
+    },
+    [draft, busy, originDraftId]
+  )
+
+  // Schedule the message for a chosen moment (#37) instead of sending now. It goes through the
+  // SAME validation as Send — a message that would be rejected today would be rejected on Friday
+  // too, and finding that out on Friday is worse. The outbox holds it; the composer then closes.
+  const scheduleSend = useCallback(
+    async (value: string): Promise<void> => {
+      if (busy) return
+      const problem = validateDraft(draft)
+      if (problem) {
+        setStatus({ kind: 'error', message: problem })
+        return
+      }
+      const accountId = draft.accountId
+      if (accountId == null) return // unreachable — validateDraft guarantees it; narrows the type
+      const at = parseFutureLocalTime(value, Date.now())
+      if (at == null) {
+        setStatus({ kind: 'error', message: 'Pick a send time in the future.' })
+        return
+      }
+      setStatus({ kind: 'sending' })
+      try {
+        const result = await window.mailAPI.scheduleSend(accountId, toComposedMessage(draft), at)
+        if (!result.ok) {
+          setStatus({ kind: 'error', message: result.message })
+          return
+        }
+        // The queued copy replaces the stored draft it came from, exactly as a send would (#159).
+        if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
+        setStatus({ kind: 'scheduled', at })
+      } catch (err) {
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
@@ -195,6 +244,18 @@ function Composer({
               🕓
             </span>
             <span>Message queued — it’ll send when you’re back online.</span>
+            <button type="button" className="compose__send" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        ) : status.kind === 'scheduled' ? (
+          <div className="compose__sent" role="status" aria-live="polite">
+            <span className="compose__sent-icon" aria-hidden="true">
+              📮
+            </span>
+            <span>
+              Scheduled for {formatFutureTime(status.at, openedAt)}. Find it under “Scheduled”.
+            </span>
             <button type="button" className="compose__send" onClick={onClose}>
               Close
             </button>
@@ -310,6 +371,37 @@ function Composer({
               <button type="button" className="compose__attach" onClick={attach} disabled={busy}>
                 Attach…
               </button>
+              {/* Send later (#37): the same native datetime picker the snooze bar uses, revealed
+                  on demand so the common "send now" path keeps a two-button footer. */}
+              {scheduling ? (
+                <span className="compose__schedule">
+                  <input
+                    type="datetime-local"
+                    aria-label="Send at"
+                    autoFocus
+                    value={sendAt}
+                    min={toDateTimeLocal(openedAt)}
+                    onChange={(e) => setSendAt(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="compose__schedule-confirm"
+                    onClick={() => scheduleSend(sendAt)}
+                    disabled={busy}
+                  >
+                    Schedule
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="compose__schedule-open"
+                  onClick={() => setScheduling(true)}
+                  disabled={busy}
+                >
+                  Send later…
+                </button>
+              )}
               <span className="compose__spacer" />
               <button type="button" className="compose__cancel" onClick={onClose} disabled={busy}>
                 Cancel

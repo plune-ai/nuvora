@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format is based on
   app was closed goes out on the next launch). Scheduled mail never lights the outbox
   indicator. New `mail:scheduleSend` / `mail:listScheduled` / `mail:cancelScheduled` IPC;
   cancelling hands the message back so the composer can reopen it.
+- Send-later UI (#37, UI slice). A "Send later…" action in the composer footer reveals a native
+  `datetime-local` picker; scheduling runs the same validation as sending, since a message that
+  would be rejected today would be rejected on Friday too. A sidebar "Scheduled" entry lists
+  what's queued, soonest first, with per-row Cancel and Edit — editing is cancel-then-reopen in
+  the composer, and both refuse gracefully once the message has already gone out. The list
+  refreshes when the outbox changes, so a send that fires while you're watching disappears from
+  it on its own.
 
 - Message snooze (#36, backend slice). A message can be hidden from the inbox until a chosen
   time and comes back on its own. Snooze is the one mail action with no IMAP counterpart, so

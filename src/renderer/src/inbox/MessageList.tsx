@@ -1,8 +1,14 @@
 import { List, type RowComponentProps } from 'react-window'
 import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
-import { accountColor, formatMessageTime, initial, labelColour, senderLabel } from './util'
+import {
+  accountColor,
+  formatFutureTime,
+  formatMessageTime,
+  initial,
+  labelColour,
+  senderLabel
+} from './util'
 import { splitHighlight } from './search'
-import { formatSnoozeReturn } from './snooze'
 import { setMessageDrag } from './dnd'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
@@ -139,7 +145,7 @@ function Row({
           {/* #36: in the Snoozed feed the useful time is when it comes BACK, not when it arrived. */}
           <span className="msg-row__time">
             {m.snoozeUntil != null
-              ? `💤 ${formatSnoozeReturn(m.snoozeUntil, now)}`
+              ? `💤 ${formatFutureTime(m.snoozeUntil, now)}`
               : formatMessageTime(m.date, now)}
           </span>
         </span>
