@@ -27,6 +27,14 @@ All notable changes to this project are documented here. The format is based on
   there is no new action logic anywhere. A `delete` action moves to Trash rather than expunging,
   so a misfiring rule is recoverable. Every matching rule runs, in order, rather than stopping at
   the first.
+- Rule builder (#38, UI slice). A "Rules…" entry at the foot of the sidebar opens a modal listing
+  the rules in evaluation order, each with a one-line summary (`When Subject contains "invoice"
+→ mark as read`), a checkbox to disable it without deleting, and arrows to reorder. The editor
+  builds conditions and actions from dropdowns; switching a condition's field resets its operator
+  and value, so a text operator can't be left on the attachment flag where it would store fine and
+  then never match. A rule with nothing to match on, or nothing to do, is refused at save rather
+  than silently doing nothing. "Run on existing mail" applies the rules to what's already in the
+  inbox and reports how many messages were touched.
 
 - Scheduled send (#37, backend slice). A composed message can be queued for a chosen moment
   instead of going out now. It needed no new queue: the offline outbox (#31) is already
