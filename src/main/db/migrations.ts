@@ -11,6 +11,7 @@ import schema009 from './migrations/009_message_snooze.sql?raw'
 import schema010 from './migrations/010_outbox_schedule.sql?raw'
 import schema011 from './migrations/011_rules.sql?raw'
 import schema012 from './migrations/012_signatures.sql?raw'
+import schema013 from './migrations/013_contact_groups.sql?raw'
 
 /**
  * Versioned schema migrations (#17).
@@ -42,7 +43,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 9, name: 'message_snooze', sql: schema009 },
   { version: 10, name: 'outbox_schedule', sql: schema010 },
   { version: 11, name: 'rules', sql: schema011 },
-  { version: 12, name: 'signatures', sql: schema012 }
+  { version: 12, name: 'signatures', sql: schema012 },
+  { version: 13, name: 'contact_groups', sql: schema013 }
 ]
 
 /** Runner-owned bookkeeping table; created before any migration runs. */

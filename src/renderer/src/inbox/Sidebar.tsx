@@ -25,6 +25,8 @@ export interface SidebarProps {
   onManageRules?: () => void
   /** Open the signature manager (#39). A modal, for the same reason. */
   onManageSignatures?: () => void
+  /** Open the contact manager (#40). A modal, for the same reason. */
+  onManageContacts?: () => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -81,7 +83,8 @@ function Sidebar({
   onDropToFolder,
   onFoldersChanged,
   onManageRules,
-  onManageSignatures
+  onManageSignatures,
+  onManageContacts
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -364,6 +367,14 @@ function Sidebar({
         <button type="button" className="sidebar__item" onClick={onManageSignatures}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Signatures…</span>
+        </button>
+      ) : null}
+
+      {/* Contacts (#40): configuration alongside Rules and Signatures. */}
+      {onManageContacts ? (
+        <button type="button" className="sidebar__item" onClick={onManageContacts}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Contacts…</span>
         </button>
       ) : null}
 

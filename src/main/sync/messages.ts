@@ -148,6 +148,24 @@ export function collectAttachments(node: MessageStructureObject | undefined): Pa
 }
 
 /**
+ * Auto-collect the addresses a message mentions (#40) — the sender and its `To:` recipients.
+ *
+ * Runs inside the page transaction, on the envelope that's already parsed, so it costs an
+ * idempotent upsert per address and no extra pass over the mail. Nothing is counted here:
+ * correspondence frequency and last-seen are derived from `messages` at read time, precisely
+ * because this path re-runs on every re-sync of the same message.
+ */
+function collectContacts(dao: Dao, accountId: number, msg: FetchMessageObject): void {
+  const env = msg.envelope
+  if (!env) return
+  for (const address of [...(env.from ?? []), ...(env.to ?? [])]) {
+    // A group syntax entry (`undisclosed-recipients:;`) has no address — nothing to collect.
+    if (!address.address) continue
+    dao.contacts.upsert(accountId, address.address.toLowerCase(), address.name?.trim() || null)
+  }
+}
+
+/**
  * Upsert a page of fetched envelopes and their attachment metadata. The whole page runs
  * in one transaction — atomic, and far cheaper than a commit per row.
  */
@@ -166,6 +184,7 @@ export function storeEnvelopes(
         envelopeToMessage(accountId, folderId, msg, hasRealAttachment)
       )
       ids.push(messageId)
+      collectContacts(dao, accountId, msg)
       // #35: mirror the message's Gmail labels — user labels only (drop \-prefixed system labels
       // like \Inbox/\Starred: those are folders or the flagged bit). X-GM-LABELS is message-global,
       // so this row's set is the whole message's set. Gate on *presence* of `msg.labels` (the Set

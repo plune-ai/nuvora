@@ -290,6 +290,36 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Contacts (#40)
+
+Contacts are collected from the mail itself: `storeEnvelopes` upserts each envelope's sender and
+`To:` recipients as the page is written — inside the transaction that's already running, on an
+envelope that's already parsed, so it costs an idempotent upsert per address and no extra pass.
+The `contacts` table has existed since v1 and needed no change.
+
+In particular it has **no frequency or last-seen columns**. Both are derived from `messages`
+(`COUNT` and `MAX(date)` per address) at read time, because that collection path re-runs on every
+re-sync of the same message — a stored counter would double-count, while a derived value cannot
+disagree with the mail it describes. The join matches `lower(from_address)`, so migration v13 adds
+an **expression index** on it; a plain column index wouldn't be used and the contact list would
+scan every message. Addresses are lower-cased on both paths, so a hand-added contact lands on the
+row auto-collection already made rather than a case-differing duplicate. The auto-collect upsert
+fills in a name it learns later but never blanks one already known — a `From:` without a display
+name must not erase what an earlier message told us.
+
+Groups are the only genuinely new storage: a plain many-to-many cascading from both sides.
+
+Address completion (`dao.contacts.complete`) ranks by how often someone has written — whoever you
+correspond with is who you mean to type — and a blank query returns the best-known contacts rather
+than nothing, which is the useful behaviour when a recipient field is first focused. In the
+composer, `RecipientField` queries only the fragment after the last separator, so a half-typed
+third address doesn't search on the two already entered, and choosing a suggestion replaces just
+that fragment.
+
+**Avatars are initials, not Gravatar.** Fetching one would send a hash of every correspondent's
+address to a third party each time the contact list opens — a poor trade in a local-first client.
+(The CSP would permit it; this is a privacy decision, not a technical limit.)
+
 ### Signatures (#39)
 
 Several signatures per account, one of them the account's default (migration v12). Both body forms

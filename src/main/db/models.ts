@@ -182,6 +182,19 @@ export type NewContact = {
   name?: string | null
 }
 
+/** A named group of contacts (#40), scoped to one account like the contacts themselves. */
+export interface ContactGroup {
+  id: number
+  account_id: number
+  name: string
+  created_at: string
+}
+
+export type NewContactGroup = {
+  account_id: number
+  name: string
+}
+
 export interface Attachment {
   id: number
   message_id: number

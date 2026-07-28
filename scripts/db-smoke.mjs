@@ -98,7 +98,8 @@ try {
     '009_message_snooze.sql',
     '010_outbox_schedule.sql',
     '011_rules.sql',
-    '012_signatures.sql'
+    '012_signatures.sql',
+    '013_contact_groups.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -111,6 +112,14 @@ try {
   assert.ok(messageCols.has('snooze_until'), 'missing messages.snooze_until after schema v9')
   const indexes = new Set(db.pragma('index_list(messages)').map((i) => i.name))
   assert.ok(indexes.has('idx_messages_snooze_until'), 'missing the v9 snooze partial index')
+  // #40: the expression index the contact stats join relies on — an expression index is the one
+  // kind SQLite could reject at DDL time, so it must be exercised against the real engine.
+  assert.ok(
+    new Set(db.pragma('index_list(messages)').map((i) => i.name)).has(
+      'idx_messages_from_address_lower'
+    ),
+    'missing the v13 lower(from_address) expression index'
+  )
   // #37: the scheduled-send column + its partial index, same reasoning as v9.
   const outboxCols = new Set(db.pragma('table_info(outbox_queue)').map((c) => c.name))
   assert.ok(outboxCols.has('send_at'), 'missing outbox_queue.send_at after schema v10')
@@ -129,7 +138,9 @@ try {
     'labels',
     'message_labels',
     'rules',
-    'signatures'
+    'signatures',
+    'contact_groups',
+    'contact_group_members'
   ]
   const tables = new Set(
     db
