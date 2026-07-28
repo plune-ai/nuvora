@@ -1,7 +1,14 @@
 import type { IpcMain } from 'electron'
-import { IpcChannel, type GoogleAccessResult, type GoogleCalendarResult } from '@shared/ipc'
+import {
+  IpcChannel,
+  type GoogleAccessResult,
+  type GoogleAttachResult,
+  type GoogleCalendarResult,
+  type GoogleDriveResult
+} from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
 import { fetchEvents } from './calendar'
+import { downloadFile, isAttachable, listFiles } from './drive'
 import { GOOGLE_GRANT_SCOPES, type GoogleGrantKind } from './grants'
 import type { AccessResult, GoogleService } from './service'
 
@@ -24,8 +31,17 @@ function toAccessResult(result: AccessResult): GoogleAccessResult {
   return result.ok ? { ok: true } : result
 }
 
-export function registerGoogleHandlers(ipcMain: IpcMain, deps: { google: GoogleService }): void {
-  const { google } = deps
+export interface GoogleHandlerDeps {
+  google: GoogleService
+  /**
+   * Write a downloaded Drive file somewhere the composer can attach it from, returning the path.
+   * Injected so the handlers stay filesystem-free and testable.
+   */
+  saveTemp: (filename: string, bytes: Uint8Array) => Promise<string>
+}
+
+export function registerGoogleHandlers(ipcMain: IpcMain, deps: GoogleHandlerDeps): void {
+  const { google, saveTemp } = deps
 
   handleIpc(ipcMain, IpcChannel.GoogleGrants, (req): string[] => google.granted(req.accountId))
 
@@ -61,4 +77,43 @@ export function registerGoogleHandlers(ipcMain: IpcMain, deps: { google: GoogleS
       }
     }
   )
+
+  handleIpc(ipcMain, IpcChannel.GoogleDriveFiles, async (req): Promise<GoogleDriveResult> => {
+    const access = await google.accessToken(req.accountId, 'drive')
+    if (!access.ok) return access
+    try {
+      const files = await listFiles({ accessToken: access.accessToken, query: req.query })
+      return {
+        ok: true,
+        // `attachable` is decided here rather than in the renderer: whether a native doc can be
+        // exported is a Drive fact, not a display one.
+        files: files.map((file) => ({ ...file, attachable: isAttachable(file) }))
+      }
+    } catch (e) {
+      return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  // Downloading and attaching are one step: the composer takes a file on disk (#157), so a Drive
+  // file becomes an ordinary attachment the moment it lands in a temp directory. Nothing in the
+  // send path needed to change for this.
+  handleIpc(ipcMain, IpcChannel.GoogleDriveAttach, async (req): Promise<GoogleAttachResult> => {
+    const access = await google.accessToken(req.accountId, 'drive')
+    if (!access.ok) return access
+    try {
+      const [file] = await listFiles({ accessToken: access.accessToken, maxResults: 1000 }).then(
+        (files) => files.filter((f) => f.id === req.fileId)
+      )
+      if (!file) return { ok: false, reason: 'error', message: 'That file is no longer available.' }
+      if (!isAttachable(file)) {
+        return { ok: false, reason: 'error', message: 'That kind of file can’t be attached.' }
+      }
+
+      const { filename, bytes } = await downloadFile({ accessToken: access.accessToken, file })
+      const path = await saveTemp(filename, bytes)
+      return { ok: true, attachment: { path, filename, size: bytes.byteLength } }
+    } catch (e) {
+      return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
+    }
+  })
 }

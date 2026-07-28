@@ -98,6 +98,10 @@ export const IpcChannel = {
   GoogleDisconnect: 'google:disconnect',
   /** Request/response: the account's upcoming calendar events (#45). */
   GoogleCalendarEvents: 'google:calendarEvents',
+  /** Request/response: search the account's Drive files (#45). */
+  GoogleDriveFiles: 'google:driveFiles',
+  /** Request/response: download a Drive file so it can be attached to a message (#45). */
+  GoogleDriveAttach: 'google:driveAttach',
   /** Request/response: the whole catalog, enabled or not, for the manager (#44). */
   IntegrationsCatalog: 'integration:catalog',
   /** Request/response: add or edit a custom integration (#44). */
@@ -491,6 +495,12 @@ export interface LabelSummary {
 export interface AccountSummary {
   id: number
   email: string
+  /**
+   * `'imap' | 'gmail' | 'outlook' | ...` — what kind of account this is. The renderer needs it to
+   * know which provider-specific affordances apply (#45: Drive is Google-only), and the address
+   * can't answer that: a Google Workspace account has its own domain, not `@gmail.com`.
+   */
+  provider: string
   displayName: string | null
   /** Unread messages in this account's INBOX — the sum across accounts is the unified badge. */
   unread: number
@@ -701,6 +711,31 @@ export type GoogleAccessResult =
 /** Calendar events, or the same access outcome that prevented reading them (#45). */
 export type GoogleCalendarResult =
   | { ok: true; events: GoogleCalendarEvent[] }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** A Drive file as the picker shows it (#45). */
+export interface GoogleDriveFile {
+  id: string
+  name: string
+  mimeType: string
+  size: number | null
+  modifiedAt: number | null
+  /** A Google-native doc has no bytes of its own; it is exported (usually to PDF) when attached. */
+  isGoogleDoc: boolean
+  /** False when there is no way to turn it into a file at all (a Form, say). */
+  attachable: boolean
+}
+
+/** Drive listing, or the access outcome that prevented it (#45). */
+export type GoogleDriveResult =
+  | { ok: true; files: GoogleDriveFile[] }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** A downloaded Drive file, in the shape the composer already attaches (#45). */
+export type GoogleAttachResult =
+  | { ok: true; attachment: PickedAttachment }
   | { ok: false; reason: 'consent-required' }
   | { ok: false; reason: 'error'; message: string }
 
@@ -933,6 +968,14 @@ export interface IpcRequestMap {
   'google:calendarEvents': {
     request: { accountId: number; timeMin: number; timeMax: number }
     response: GoogleCalendarResult
+  }
+  'google:driveFiles': {
+    request: { accountId: number; query?: string }
+    response: GoogleDriveResult
+  }
+  'google:driveAttach': {
+    request: { accountId: number; fileId: string }
+    response: GoogleAttachResult
   }
   'integration:catalog': { request: void; response: CatalogIntegration[] }
   'integration:save': {

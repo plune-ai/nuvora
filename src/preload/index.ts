@@ -211,6 +211,14 @@ const mailAPI = {
   googleCalendarEvents: (accountId: number, timeMin: number, timeMax: number) =>
     invokeIpc(IpcChannel.GoogleCalendarEvents, { accountId, timeMin, timeMax }),
 
+  /** Search the account's Drive files (#45). */
+  googleDriveFiles: (accountId: number, query?: string) =>
+    invokeIpc(IpcChannel.GoogleDriveFiles, { accountId, query }),
+
+  /** Download a Drive file so the composer can attach it (#45). */
+  googleDriveAttach: (accountId: number, fileId: string) =>
+    invokeIpc(IpcChannel.GoogleDriveAttach, { accountId, fileId }),
+
   /** The whole integration catalog, enabled or not (#44). */
   listIntegrationCatalog: () => invokeIpc(IpcChannel.IntegrationsCatalog, undefined),
 

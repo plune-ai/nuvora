@@ -136,6 +136,7 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     return dao.accounts.list().map((a) => ({
       id: a.id,
       email: a.email,
+      provider: a.provider,
       displayName: a.display_name,
       unread: inboxUnread.get(a.id) ?? 0,
       folders: dao.folders.listByAccount(a.id).map((f) => ({

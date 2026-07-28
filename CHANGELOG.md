@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format is based on
   retrying forever, and disconnecting it leaves the mailbox signed in. "Not approved yet" is
   treated as an ordinary state with a Connect button, not an error. All-day events are parsed as
   local midnight, so they land on the day the user's wall calendar says.
+- Google Drive attachments (#45, drive slice). The composer can attach a file straight from Drive:
+  a search picker lists recent files, and choosing one downloads it and adds it as an ordinary
+  attachment — nothing in the send path changed, because a message attachment was already "a file
+  on disk". Google-native documents have no bytes to download, so a Doc is exported (to PDF, a
+  Sheet to xlsx) and the picker says so before you attach it; a file with no exportable form is
+  offered but disabled rather than failing on click. Drive access uses the same on-demand grant as
+  the calendar, and the button only appears for Google accounts — identified by provider, not by
+  an `@gmail.com` address, since a Workspace account has its own domain.
 
 - Integration catalog (#44). The apps that can be embedded are now rows in a table (migration v14)
   rather than a list in code: the built-ins are seeded into it on first run, so enabling one and

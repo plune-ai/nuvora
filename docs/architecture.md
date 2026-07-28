@@ -361,6 +361,19 @@ Greenwich. Cancelled events are skipped (`singleEvents` expansion still returns 
 with no usable start is dropped rather than defaulted: a wrong time on a calendar is a missed
 meeting.
 
+**Drive attachments** needed no change to sending at all: a message attachment is already a path
+on disk (`PickedAttachment`, #157), so a Drive file is downloaded to a temp directory and handed
+over in exactly that shape. The one Drive-specific trap is that **Google-native documents have no
+bytes** — `alt=media` fails on a Doc — so those are exported instead (a Doc to PDF, since that is
+what a recipient can definitely open; a Sheet to xlsx), with the export's extension appended,
+because Drive names a native doc without one. A native type with no export mapping (a Form) is
+listed but not attachable, decided in main since that is a Drive fact rather than a display one.
+The search term is escaped: a stray apostrophe would terminate the query string Drive parses.
+
+The Drive button appears only for Google accounts, identified by `AccountSummary.provider` rather
+than an `@gmail.com` address — a Workspace account has its own domain, and offering the button
+elsewhere would lead to a consent prompt that cannot succeed.
+
 ### The integration catalog (#44)
 
 #43 declared its integrations in code. The catalog moves that into a table (migration v14) and

@@ -12,6 +12,8 @@ import type {
   ConnectionTestResult,
   DownloadResult,
   GoogleAccessResult,
+  GoogleAttachResult,
+  GoogleDriveResult,
   GoogleCalendarResult,
   InboxMessage,
   IntegrationSummary,
@@ -148,6 +150,10 @@ export interface NuvoraApi {
     timeMin: number,
     timeMax: number
   ) => Promise<GoogleCalendarResult>
+  /** Search the account's Drive files (#45). */
+  googleDriveFiles: (accountId: number, query?: string) => Promise<GoogleDriveResult>
+  /** Download a Drive file so the composer can attach it (#45). */
+  googleDriveAttach: (accountId: number, fileId: string) => Promise<GoogleAttachResult>
   /** The whole integration catalog, enabled or not (#44). */
   listIntegrationCatalog: () => Promise<CatalogIntegration[]>
   /** Add or edit a custom integration (#44); resolves with a typed refusal rather than throwing. */
