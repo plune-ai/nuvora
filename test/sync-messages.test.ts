@@ -319,3 +319,46 @@ describe('parseReferencesHeader', () => {
     expect(parseReferencesHeader(Buffer.from('REFERENCES: <a@x>\r\n'))).toBe('<a@x>')
   })
 })
+
+describe('contact auto-collection (#40)', () => {
+  it('collects the sender and the To: recipients of every stored envelope', () => {
+    storeEnvelopes(dao, accountId, folderId, [msg(10)])
+
+    expect(dao.contacts.listByAccount(accountId).map((c) => [c.email, c.name])).toEqual([
+      ['alice@x.com', 'Alice'],
+      ['bob@x.com', 'Bob']
+    ])
+  })
+
+  it('lower-cases addresses so one person is one contact', () => {
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, { envelope: { ...msg(10).envelope, from: [{ address: 'Alice@X.com' }] } as never })
+    ])
+
+    expect(dao.contacts.listByAccount(accountId).map((c) => c.email)).toContain('alice@x.com')
+  })
+
+  it('is idempotent across a re-sync of the same message', () => {
+    storeEnvelopes(dao, accountId, folderId, [msg(10)])
+    storeEnvelopes(dao, accountId, folderId, [msg(10)])
+
+    // UNIQUE(account_id, email) plus an upsert — a re-sync can't duplicate a contact.
+    expect(dao.contacts.listByAccount(accountId)).toHaveLength(2)
+  })
+
+  it('skips an address-less entry (an undisclosed-recipients group)', () => {
+    storeEnvelopes(dao, accountId, folderId, [
+      msg(10, {
+        envelope: { ...msg(10).envelope, to: [{ name: 'undisclosed-recipients' }] } as never
+      })
+    ])
+
+    expect(dao.contacts.listByAccount(accountId).map((c) => c.email)).toEqual(['alice@x.com'])
+  })
+
+  it('does not fail a page with no envelope at all', () => {
+    expect(() =>
+      storeEnvelopes(dao, accountId, folderId, [msg(10, { envelope: undefined })])
+    ).not.toThrow()
+  })
+})

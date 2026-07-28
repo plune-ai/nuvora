@@ -10,6 +10,9 @@ import type {
   DownloadResult,
   InboxMessage,
   IpcEventMap,
+  MailContact,
+  MailContactGroup,
+  MailContactInput,
   MailMoveTarget,
   MailNewEvent,
   MailRule,
@@ -116,6 +119,22 @@ export interface NuvoraApi {
   deleteRule: (id: number) => Promise<void>
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => Promise<MailRuleRunResult>
+  /** Every contact with its correspondence stats and group membership (#40). */
+  listContacts: () => Promise<MailContact[]>
+  /** Create or update a contact by hand (#40); resolves null when the address is blank. */
+  saveContact: (contact: MailContactInput) => Promise<MailContact | null>
+  /** Delete a contact (#40). */
+  deleteContact: (id: number) => Promise<void>
+  /** Address-completion candidates for a recipient field, best-known first (#40). */
+  completeContacts: (query: string, limit?: number) => Promise<MailContact[]>
+  /** Every contact group across accounts (#40). */
+  listContactGroups: () => Promise<MailContactGroup[]>
+  /** Create a contact group; an existing name resolves to that group (#40). */
+  createContactGroup: (accountId: number, name: string) => Promise<MailContactGroup | null>
+  /** Delete a contact group; its memberships cascade (#40). */
+  deleteContactGroup: (id: number) => Promise<void>
+  /** Add or remove a contact's membership of a group (#40). */
+  setContactGroupMember: (groupId: number, contactId: number, member: boolean) => Promise<void>
   /** Every signature across accounts, default first within each (#39). */
   listSignatures: () => Promise<MailSignature[]>
   /** Create a signature for an account (#39). */

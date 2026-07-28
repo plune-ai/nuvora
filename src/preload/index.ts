@@ -179,6 +179,34 @@ const mailAPI = {
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => invokeIpc(IpcChannel.RulesRun, { accountId }),
 
+  /** Every contact with its correspondence stats and group membership (#40). */
+  listContacts: () => invokeIpc(IpcChannel.ContactsList, undefined),
+
+  /** Create or update a contact by hand (#40); resolves null when the address is blank. */
+  saveContact: (contact: IpcRequestMap['contact:save']['request']['contact']) =>
+    invokeIpc(IpcChannel.ContactsSave, { contact }),
+
+  /** Delete a contact (#40). */
+  deleteContact: (id: number) => invokeIpc(IpcChannel.ContactsDelete, { id }),
+
+  /** Address-completion candidates for a recipient field, best-known first (#40). */
+  completeContacts: (query: string, limit?: number) =>
+    invokeIpc(IpcChannel.ContactsComplete, { query, limit }),
+
+  /** Every contact group across accounts (#40). */
+  listContactGroups: () => invokeIpc(IpcChannel.ContactGroupsList, undefined),
+
+  /** Create a contact group; an existing name resolves to that group (#40). */
+  createContactGroup: (accountId: number, name: string) =>
+    invokeIpc(IpcChannel.ContactGroupsCreate, { accountId, name }),
+
+  /** Delete a contact group; its memberships cascade (#40). */
+  deleteContactGroup: (id: number) => invokeIpc(IpcChannel.ContactGroupsDelete, { id }),
+
+  /** Add or remove a contact's membership of a group (#40). */
+  setContactGroupMember: (groupId: number, contactId: number, member: boolean) =>
+    invokeIpc(IpcChannel.ContactGroupsSetMember, { groupId, contactId, member }),
+
   /** Every signature across accounts, default first within each (#39). */
   listSignatures: () => invokeIpc(IpcChannel.SignaturesList, undefined),
 

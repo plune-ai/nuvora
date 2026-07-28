@@ -80,6 +80,22 @@ export const IpcChannel = {
   RulesDelete: 'rules:delete',
   /** Request/response: run the rules over existing inbox mail, on demand (#38). */
   RulesRun: 'rules:run',
+  /** Request/response: every contact with its correspondence stats and groups (#40). */
+  ContactsList: 'contact:list',
+  /** Request/response: create or update a contact by hand (#40). */
+  ContactsSave: 'contact:save',
+  /** Request/response: delete a contact (#40). */
+  ContactsDelete: 'contact:delete',
+  /** Request/response: address-completion candidates for the composer, best-known first (#40). */
+  ContactsComplete: 'contact:complete',
+  /** Request/response: every contact group, per account (#40). */
+  ContactGroupsList: 'contactGroup:list',
+  /** Request/response: create a contact group (#40). */
+  ContactGroupsCreate: 'contactGroup:create',
+  /** Request/response: delete a contact group (its memberships cascade) (#40). */
+  ContactGroupsDelete: 'contactGroup:delete',
+  /** Request/response: add or remove a contact's membership of a group (#40). */
+  ContactGroupsSetMember: 'contactGroup:setMember',
   /** Request/response: every signature, grouped per account, default first (#39). */
   SignaturesList: 'signature:list',
   /** Request/response: create a signature for an account (#39). */
@@ -620,6 +636,37 @@ export interface MailRule extends MailRuleInput {
 }
 
 /**
+ * A contact (#40). `messageCount` and `lastSeen` are **derived from stored mail**, not tracked
+ * counters — so they can't disagree with the mailbox, and re-syncing a message can't inflate them.
+ */
+export interface MailContact {
+  id: number
+  accountId: number
+  email: string
+  name: string | null
+  /** How many stored messages came from this address. */
+  messageCount: number
+  /** Epoch ms of the most recent one; null when none is stored. */
+  lastSeen: number | null
+  groupIds: number[]
+}
+
+/** A hand-edited contact (#40). With an `id` it updates that row; without, it creates one. */
+export interface MailContactInput {
+  id?: number
+  accountId: number
+  email: string
+  name: string | null
+}
+
+/** A named group of contacts (#40), scoped to one account. */
+export interface MailContactGroup {
+  id: number
+  accountId: number
+  name: string
+}
+
+/**
  * A mail signature as the editor works with it (#39). Both bodies are carried, not derived: a sent
  * message is multipart, so a plain-text reader gets `bodyText` rather than stripped markup.
  */
@@ -768,6 +815,20 @@ export interface IpcRequestMap {
   }
   'rules:delete': { request: { id: number }; response: void }
   'rules:run': { request: { accountId?: number }; response: MailRuleRunResult }
+  'contact:list': { request: void; response: MailContact[] }
+  'contact:save': { request: { contact: MailContactInput }; response: MailContact | null }
+  'contact:delete': { request: { id: number }; response: void }
+  'contact:complete': { request: { query: string; limit?: number }; response: MailContact[] }
+  'contactGroup:list': { request: void; response: MailContactGroup[] }
+  'contactGroup:create': {
+    request: { accountId: number; name: string }
+    response: MailContactGroup | null
+  }
+  'contactGroup:delete': { request: { id: number }; response: void }
+  'contactGroup:setMember': {
+    request: { groupId: number; contactId: number; member: boolean }
+    response: void
+  }
   'signature:list': { request: void; response: MailSignature[] }
   'signature:create': { request: { signature: MailSignatureInput }; response: MailSignature }
   'signature:update': {

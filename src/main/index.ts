@@ -16,6 +16,7 @@ import { registerFolderHandlers } from '@main/mail/folder-ipc'
 import { registerRuleHandlers } from '@main/mail/rules-ipc'
 import { createRuleRunner } from '@main/mail/rules-runner'
 import { registerSignatureHandlers } from '@main/mail/signature-ipc'
+import { registerContactHandlers } from '@main/mail/contact-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
@@ -271,6 +272,9 @@ app.whenReady().then(() => {
   // Signature CRUD (#39): pure DAO shaping. The composer assembles the multipart body itself —
   // the signature's HTML is the only markup a message carries.
   registerSignatureHandlers(ipcMain, { dao })
+  // Contacts + groups (#40): auto-collected during sync, edited here, and the composer's address
+  // completion. Frequency and last-seen are derived from stored mail, never counted.
+  registerContactHandlers(ipcMain, { dao })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

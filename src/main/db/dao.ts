@@ -6,6 +6,7 @@ import type {
   AccountSecret,
   Attachment,
   Contact,
+  ContactGroup,
   Folder,
   Label,
   Message,
@@ -13,6 +14,7 @@ import type {
   NewAccount,
   NewAttachment,
   NewContact,
+  NewContactGroup,
   NewFolder,
   NewLabel,
   NewMessage,
@@ -128,6 +130,39 @@ export interface AttachmentSearchRow {
   date: number | null
 }
 
+/**
+ * The stats projection (#40). Correspondence frequency and last-seen are computed from `messages`
+ * rather than stored: the same message is re-upserted freely by sync, so a counter column would
+ * double-count, and a derived value cannot disagree with the mail it describes.
+ *
+ * The join is on `from_address` — mail *received* from someone. Recipients (`to_addresses`) are a
+ * packed string rather than rows, so counting outbound correspondence would mean a LIKE scan over
+ * every message; contacts still get collected from those addresses, they just don't rank by them.
+ */
+const CONTACT_STATS_SQL_BASE = `
+  SELECT c.*,
+         COUNT(m.id) AS message_count,
+         MAX(m.date) AS last_seen,
+         (SELECT group_concat(gm.group_id)
+            FROM contact_group_members gm WHERE gm.contact_id = c.id) AS group_ids
+  FROM contacts c
+  LEFT JOIN messages m
+    ON m.account_id = c.account_id AND lower(m.from_address) = lower(c.email) AND m.deleted = 0`
+
+const CONTACT_STATS_SQL = `${CONTACT_STATS_SQL_BASE}
+  GROUP BY c.id
+  ORDER BY last_seen DESC, c.email`
+
+/** The raw shape of a stats row — `group_ids` arrives comma-joined (SQLite has no array type). */
+type ContactStatsRow = Omit<ContactWithStats, 'group_ids'> & { group_ids: string | null }
+
+function withGroupIds(rows: ContactStatsRow[]): ContactWithStats[] {
+  return rows.map((r) => ({
+    ...r,
+    group_ids: r.group_ids ? r.group_ids.split(',').map(Number) : []
+  }))
+}
+
 /** Shared create/get/update/delete surface every entity exposes. */
 export interface Repo<Row, New> {
   create(data: New): number
@@ -205,8 +240,42 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    */
   search(match: string, filters?: SearchFilters, limit?: number): SearchResultRow[]
 }
+/**
+ * A contact with its correspondence stats (#40) — both **derived from `messages`**, not stored:
+ * a counter column would drift, since sync re-upserts the same message freely. `group_ids` is a
+ * comma-joined list (SQLite has no array type); the DAO splits it.
+ */
+export interface ContactWithStats extends Contact {
+  /** How many stored messages came from this address. */
+  message_count: number
+  /** Epoch ms of the most recent one; null when none is stored. */
+  last_seen: number | null
+  group_ids: number[]
+}
+
 export interface ContactRepo extends Repo<Contact, NewContact> {
   listByAccount(accountId: number): Contact[]
+  /** Insert, or update the name of an existing (account, email). Returns the row id (#40). */
+  upsert(accountId: number, email: string, name: string | null): number
+  /**
+   * Every contact across accounts with its derived stats and group membership (#40), most
+   * recently heard from first. The contact manager's one read.
+   */
+  listWithStats(): ContactWithStats[]
+  /**
+   * Address-completion candidates for the composer (#40): contacts whose name or address contains
+   * `query`, ranked by how often they've written. `limit` caps the list.
+   */
+  complete(query: string, limit?: number): ContactWithStats[]
+}
+
+/** Contact groups (#40) — the membership join is the only thing beyond plain CRUD. */
+export interface ContactGroupRepo extends Repo<ContactGroup, NewContactGroup> {
+  listByAccount(accountId: number): ContactGroup[]
+  /** Add a contact to a group; idempotent. */
+  addMember(groupId: number, contactId: number): void
+  /** Remove a contact from a group; returns true if it was a member. */
+  removeMember(groupId: number, contactId: number): boolean
 }
 export interface AttachmentRepo extends Repo<Attachment, NewAttachment> {
   listByMessage(messageId: number): Attachment[]
@@ -290,6 +359,7 @@ export interface Dao {
   threads: ThreadRepo
   messages: MessageRepo
   contacts: ContactRepo
+  contactGroups: ContactGroupRepo
   attachments: AttachmentRepo
   labels: LabelRepo
   messageLabels: MessageLabelRepo
@@ -509,7 +579,57 @@ export function createDao(db: Database): Dao {
       listByAccount: (accountId: number): Contact[] =>
         all<Contact>('SELECT * FROM contacts WHERE account_id = ? ORDER BY email', accountId),
       update: (id: number, patch: Patch<Contact>): boolean => updateById(db, 'contacts', id, patch),
-      remove: (id: number): boolean => deleteById(db, 'contacts', id)
+      remove: (id: number): boolean => deleteById(db, 'contacts', id),
+      upsert: (accountId: number, email: string, name: string | null): number =>
+        // Auto-collection (#40) runs on every stored envelope, so this must be idempotent. A later
+        // sighting fills in a name we didn't have, but never blanks one we did — a `From:` with no
+        // display name shouldn't erase what an earlier message told us.
+        upsert(db, 'contacts', { account_id: accountId, email, ...(name ? { name } : {}) }, [
+          'account_id',
+          'email'
+        ]),
+      listWithStats: (): ContactWithStats[] =>
+        withGroupIds(all<ContactStatsRow>(CONTACT_STATS_SQL)),
+      complete: (query: string, limit = 10): ContactWithStats[] => {
+        const like = `%${query.trim().toLowerCase()}%`
+        return withGroupIds(
+          all<ContactStatsRow>(
+            `${CONTACT_STATS_SQL_BASE}
+             WHERE lower(c.email) LIKE ? OR lower(COALESCE(c.name, '')) LIKE ?
+             GROUP BY c.id
+             -- Most-written-to first: whoever you correspond with is who you mean to type.
+             ORDER BY message_count DESC, last_seen DESC, c.email
+             LIMIT ?`,
+            like,
+            like,
+            limit
+          )
+        )
+      }
+    },
+
+    contactGroups: {
+      create: (data: NewContactGroup): number => insert(db, 'contact_groups', data),
+      get: (id: number): ContactGroup | undefined =>
+        getById<ContactGroup>(db, 'contact_groups', id),
+      listByAccount: (accountId: number): ContactGroup[] =>
+        all<ContactGroup>(
+          'SELECT * FROM contact_groups WHERE account_id = ? ORDER BY name',
+          accountId
+        ),
+      update: (id: number, patch: Patch<ContactGroup>): boolean =>
+        updateById(db, 'contact_groups', id, patch),
+      remove: (id: number): boolean => deleteById(db, 'contact_groups', id),
+      addMember: (groupId: number, contactId: number): void => {
+        db.prepare(
+          `INSERT INTO contact_group_members (group_id, contact_id) VALUES (?, ?)
+           ON CONFLICT(group_id, contact_id) DO NOTHING`
+        ).run(groupId, contactId)
+      },
+      removeMember: (groupId: number, contactId: number): boolean =>
+        db
+          .prepare('DELETE FROM contact_group_members WHERE group_id = ? AND contact_id = ?')
+          .run(groupId, contactId).changes > 0
     },
 
     attachments: {
