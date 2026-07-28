@@ -17,6 +17,13 @@ All notable changes to this project are documented here. The format is based on
   can inject markup. New `signature:*` CRUD IPC, with the "at most one default per account"
   invariant applied in one transaction. The signature is edited as plain text here; the HTML
   editor (formatting, images) is the next slice, and needs no storage change.
+- HTML signature editor (#39, editor slice). The signature is now edited on a `contenteditable`
+  surface with a small toolbar — bold, italic, underline, link, image, clear formatting — which
+  produces both stored forms directly (its markup, and its text), so neither can drift from the
+  other. Paste is forced to plain text: the only markup a signature can contain is what the
+  toolbar built, so nothing arbitrary can arrive from a copied web page and then be mailed out
+  under the user's name. Link and image URLs are restricted to `http(s)` (and `mailto:` for
+  links), since a `javascript:` href in a signature would be a script sent to other people.
 
 - Inbox rules (#38, store + matching slice). A rule is "when a message matches these conditions,
   do these things to it" — stored in a new `rules` table (migration v11) with its conditions and

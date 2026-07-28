@@ -137,6 +137,53 @@
   white-space: pre-wrap;
 }
 
+/* HTML signature editor (#39): a contenteditable surface with a formatting toolbar. */
+.sig-editor__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+
+.sig-editor__toolbar button {
+  min-width: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.sig-editor__toolbar button:hover {
+  background: var(--nv-hover);
+}
+
+.sig-editor__url {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.sig-editor__surface {
+  min-height: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  overflow-y: auto;
+}
+
+.sig-editor__surface img {
+  max-width: 100%;
+}
+
 /* Rule builder (#38): a modal reusing the composer shell. */
 .rules {
   max-width: 720px;

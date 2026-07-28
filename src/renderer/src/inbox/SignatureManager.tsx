@@ -1,23 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AccountSummary, MailSignature, MailSignatureInput } from '@shared/ipc'
 import { accountLabel, errorText } from './util'
-import { escapeHtml } from './compose'
+import SignatureEditor from './SignatureEditor'
 
 /**
  * The signature manager (#39): a modal listing each account's signatures, with an editor for one
  * at a time. Same shape as the rule builder — a modal, because signatures are configuration rather
  * than a mail feed.
  *
- * This slice edits signatures as **plain text** and derives the HTML form from it (escaped, with
- * line breaks). The stored pair is what makes a sent message multipart; a real HTML editor
- * (formatting, images) replaces the text field in the next slice without touching anything else,
- * because the storage already carries both forms.
+ * The editor produces both stored forms directly (its markup and its `innerText`), so neither can
+ * drift from the other — which matters because a signed message is multipart and a plain-text
+ * reader only ever sees the text form.
  */
-
-/** The HTML form of a plain-text signature: escaped, with line breaks preserved. */
-function htmlFromText(text: string): string {
-  return escapeHtml(text).replace(/\r?\n/g, '<br>')
-}
 
 export interface SignatureManagerProps {
   accounts: AccountSummary[]
@@ -55,13 +49,10 @@ function SignatureManager({ accounts, onClose }: SignatureManagerProps): React.J
       setError('A signature needs some content')
       return
     }
-    // The HTML form is derived here, at save, so the stored pair is always consistent — nothing
-    // downstream has to wonder whether one of them is stale.
-    const signature = { ...draft, bodyHtml: htmlFromText(draft.bodyText) }
     const op =
       editingId == null
-        ? window.mailAPI.createSignature(signature)
-        : window.mailAPI.updateSignature(editingId, signature)
+        ? window.mailAPI.createSignature(draft)
+        : window.mailAPI.updateSignature(editingId, draft)
     setDraft(null)
     setEditingId(null)
     run(op)
@@ -130,11 +121,12 @@ function SignatureManager({ accounts, onClose }: SignatureManagerProps): React.J
               </select>
             </label>
 
-            <textarea
-              className="compose__body"
-              value={draft.bodyText}
-              placeholder="Your signature…"
-              onChange={(e) => patch({ bodyText: e.target.value })}
+            {/* #39: both forms come straight from the editor — the HTML is what the toolbar built,
+                the text is the surface's `innerText`. No derivation, so neither can go stale. */}
+            <SignatureEditor
+              key={editingId ?? 'new'}
+              value={draft.bodyHtml}
+              onChange={(bodyHtml, bodyText) => patch({ bodyHtml, bodyText })}
             />
 
             <label className="rules__toggle">

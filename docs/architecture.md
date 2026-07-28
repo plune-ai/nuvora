@@ -305,6 +305,20 @@ body and inline images are a deferred follow-up of #30. So the HTML lives _only_
 markup. Nothing a user types can reach the HTML part unescaped, and a message with no signature has
 no HTML part at all — it stays plain text, exactly as before.
 
+The signature itself is edited on a `contenteditable` surface (`SignatureEditor.tsx`) — the
+platform's own rich-text editor, so selection, undo and IME come free and no dependency is added.
+Formatting goes through `document.execCommand`, deprecated but with no replacement short of hand-
+written selection surgery, and this app only ever runs on Chromium. The surface is **uncontrolled**:
+`innerHTML` is written once to seed it, because writing it every render is what makes a
+contenteditable caret jump to the start on each keystroke.
+
+Two things there are security, not polish. **Paste is forced to plain text**, so the only markup a
+signature can hold is what the toolbar produced — nothing arbitrary (a script tag, an event
+handler, a tracking pixel) can arrive from a copied web page and then be mailed out under the
+user's name, and nothing needs sanitizing on save. And **link/image URLs are restricted to
+`http(s)`** (plus `mailto:` for links): a `javascript:` href in a signature would be a script the
+user sends to other people.
+
 In the composer the signature sits below the body, read-only, with its own picker. Keeping it out
 of the textarea is the point: switching signatures can't disturb what was typed, and the HTML form
 survives to make the message multipart. Which signature applies is **derived**, not stored by an
