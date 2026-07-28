@@ -207,11 +207,13 @@ export type NewAttachment = {
 export interface OutboxItem {
   id: number
   account_id: number
-  type: string // 'send' | 'move' | 'delete' | 'flag'
+  type: string // 'send' | 'move' | 'delete' | 'flag' | 'label'
   payload: string // JSON
-  status: string // 'pending' | 'sending' | 'failed'
+  status: string // 'pending' | 'sending' | 'failed' | 'scheduled'
   attempts: number
   last_error: string | null
+  /** Epoch ms a scheduled send goes out (#37); NULL = deliver now, which is every other row. */
+  send_at: number | null
   created_at: string
   updated_at: string
 }
@@ -223,6 +225,7 @@ export type NewOutboxItem = {
   status?: string
   attempts?: number
   last_error?: string | null
+  send_at?: number | null
 }
 
 export interface AccountSecret {

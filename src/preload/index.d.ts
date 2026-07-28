@@ -22,6 +22,8 @@ import type {
   AttachmentSearchFilters,
   AttachmentSearchResult,
   SaveDraftResult,
+  ScheduledMessage,
+  ScheduleSendResult,
   SearchFilters,
   SearchResultMessage,
   SendMessageResult,
@@ -66,6 +68,16 @@ export interface NuvoraApi {
   saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
   /** Delete a stored draft — server expunge + local remove (#159). */
   deleteDraft: (messageId: number) => Promise<void>
+  /** Queue a composed message for delivery at `sendAt` (epoch ms) instead of now (#37). */
+  scheduleSend: (
+    accountId: number,
+    message: ComposedMessage,
+    sendAt: number
+  ) => Promise<ScheduleSendResult>
+  /** Messages waiting to be sent, soonest first (#37). */
+  listScheduled: () => Promise<ScheduledMessage[]>
+  /** Cancel a scheduled message; resolves with its content (to reopen in the composer) or null (#37). */
+  cancelScheduled: (id: number) => Promise<ScheduledMessage | null>
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => Promise<InboxMessage[]>
   /** The label feed (messages carrying a Gmail label, across folders) for a sidebar label entry (#35). */

@@ -239,7 +239,12 @@ app.whenReady().then(() => {
     pickAttachments,
     // Drafts (#159): the IMAP APPEND / expunge live on the sync manager (it owns the connection pool).
     saveDraft: syncManager.saveDraft,
-    deleteDraft: syncManager.deleteDraft
+    deleteDraft: syncManager.deleteDraft,
+    // Send later (#37): the outbox owns the schedule too — a scheduled row is the same persisted
+    // queue entry an offline send produces, just held back until its time.
+    scheduleSend: outbox.scheduleSend,
+    listScheduled: outbox.listScheduled,
+    cancelScheduled: outbox.cancelScheduled
   })
   // Folder CRUD (#35): create/rename/delete a mailbox — the sidebar's folder-management surface.
   registerFolderHandlers(ipcMain, mailFolders)
@@ -261,6 +266,7 @@ app.whenReady().then(() => {
     syncManager.rearmWatchers()
     void outbox.drain({ resetBackoff: true })
     mailSnooze.sweep()
+    void outbox.sweepScheduled() // #37: a send due during sleep goes out on wake, not a tick later
   })
   handleIpc(ipcMain, IpcChannel.NetworkChanged, ({ online }) => {
     if (online) {
@@ -276,8 +282,14 @@ app.whenReady().then(() => {
   // sweep behind it would stay hidden past its time.
   // ponytail: a flat 30s poll instead of a timer armed at the next due moment — one line, and the
   // worst case is a message returning up to 30s late. Arm a per-due timer only if that ever matters.
-  mailSnooze.sweep()
-  setInterval(() => mailSnooze.sweep(), 30_000)
+  // #37 rides the same tick: a scheduled send is released the same way a snoozed message returns,
+  // and both catch up at startup on whatever came due while the app was closed.
+  const sweepTimers = (): void => {
+    mailSnooze.sweep()
+    void outbox.sweepScheduled()
+  }
+  sweepTimers()
+  setInterval(sweepTimers, 30_000)
   // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
   // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
   // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on

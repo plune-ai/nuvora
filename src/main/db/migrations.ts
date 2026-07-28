@@ -8,6 +8,7 @@ import schema006 from './migrations/006_messages_fts.sql?raw'
 import schema007 from './migrations/007_attachments_fts.sql?raw'
 import schema008 from './migrations/008_gmail_labels.sql?raw'
 import schema009 from './migrations/009_message_snooze.sql?raw'
+import schema010 from './migrations/010_outbox_schedule.sql?raw'
 
 /**
  * Versioned schema migrations (#17).
@@ -36,7 +37,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 6, name: 'messages_fts', sql: schema006 },
   { version: 7, name: 'attachments_fts', sql: schema007 },
   { version: 8, name: 'gmail_labels', sql: schema008 },
-  { version: 9, name: 'message_snooze', sql: schema009 }
+  { version: 9, name: 'message_snooze', sql: schema009 },
+  { version: 10, name: 'outbox_schedule', sql: schema010 }
 ]
 
 /** Runner-owned bookkeeping table; created before any migration runs. */

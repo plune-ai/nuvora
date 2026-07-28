@@ -110,6 +110,19 @@ const mailAPI = {
   /** Delete a stored draft — server expunge + local remove (#159). */
   deleteDraft: (messageId: number) => invokeIpc(IpcChannel.MailDeleteDraft, { messageId }),
 
+  /** Queue a composed message for delivery at `sendAt` (epoch ms) instead of now (#37). */
+  scheduleSend: (
+    accountId: number,
+    message: IpcRequestMap['mail:scheduleSend']['request']['message'],
+    sendAt: number
+  ) => invokeIpc(IpcChannel.MailScheduleSend, { accountId, message, sendAt }),
+
+  /** Messages waiting to be sent, soonest first (#37). */
+  listScheduled: () => invokeIpc(IpcChannel.MailListScheduled, undefined),
+
+  /** Cancel a scheduled message; resolves with its content (to reopen in the composer) or null (#37). */
+  cancelScheduled: (id: number) => invokeIpc(IpcChannel.MailCancelScheduled, { id }),
+
   /** The drafts feed (Drafts-folder messages across accounts) for the sidebar's "Drafts" entry (#159). */
   listDrafts: () => invokeIpc(IpcChannel.MailListDrafts, undefined),
 

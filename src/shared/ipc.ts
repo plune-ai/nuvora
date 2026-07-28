@@ -44,6 +44,12 @@ export const IpcChannel = {
   MailSaveDraft: 'mail:saveDraft',
   /** Request/response: delete a stored draft — server expunge + local remove (#159). */
   MailDeleteDraft: 'mail:deleteDraft',
+  /** Request/response: queue a composed message for delivery at a chosen time (#37). */
+  MailScheduleSend: 'mail:scheduleSend',
+  /** Request/response: messages waiting to be sent, soonest first (#37). */
+  MailListScheduled: 'mail:listScheduled',
+  /** Request/response: cancel a scheduled message, handing its content back for editing (#37). */
+  MailCancelScheduled: 'mail:cancelScheduled',
   /** Request/response: the drafts feed — Drafts-folder messages across accounts (#159). */
   MailListDrafts: 'mail:listDrafts',
   /** Request/response: the label feed — messages carrying a given Gmail label, across folders (#35). */
@@ -556,6 +562,26 @@ export type SendErrorKind = 'auth' | 'transient' | 'permanent'
  */
 export type SaveDraftResult = { ok: true } | { ok: false; message: string }
 
+/**
+ * A message queued for later delivery (#37). `id` is the outbox row id — the handle for cancelling
+ * or editing it. The full {@link ComposedMessage} rides along so the composer can reopen it without
+ * a second round-trip (editing a scheduled send is cancel + reopen).
+ */
+export interface ScheduledMessage {
+  id: number
+  accountId: number
+  /** Epoch ms it goes out. */
+  sendAt: number
+  message: ComposedMessage
+}
+
+/**
+ * Outcome of scheduling a send (#37). The failure case is a rejected *request* (an unknown account,
+ * or a time already past), not a delivery failure — delivery happens later and reports through the
+ * outbox indicator like any other queued mail.
+ */
+export type ScheduleSendResult = { ok: true; id: number } | { ok: false; message: string }
+
 /** A parsed mail address (name may be absent). Used by the reply context (#158). */
 export interface EmailAddress {
   name: string | null
@@ -627,6 +653,12 @@ export interface IpcRequestMap {
     response: SaveDraftResult
   }
   'mail:deleteDraft': { request: { messageId: number }; response: void }
+  'mail:scheduleSend': {
+    request: { accountId: number; message: ComposedMessage; sendAt: number }
+    response: ScheduleSendResult
+  }
+  'mail:listScheduled': { request: void; response: ScheduledMessage[] }
+  'mail:cancelScheduled': { request: { id: number }; response: ScheduledMessage | null }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
   'mail:listByLabel': { request: { labelId: number }; response: InboxMessage[] }
   'mail:search': {
