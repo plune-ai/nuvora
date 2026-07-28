@@ -2,17 +2,19 @@ import { List, type RowComponentProps } from 'react-window'
 import type { AccountSummary, InboxMessage, MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import { accountColor, formatMessageTime, initial, labelColour, senderLabel } from './util'
 import { splitHighlight } from './search'
+import { formatSnoozeReturn } from './snooze'
 import { setMessageDrag } from './dnd'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
 const ROW_HEIGHT = 72
 
 /**
- * A feed row: a plain inbox message, or a search hit (#33) that also carries a `highlight` — the
+ * A feed row: a plain inbox message, a search hit (#33) that also carries a `highlight` — the
  * FTS5 `snippet()` excerpt with `<mark>…</mark>` around the matched terms, shown in place of the
- * stored snippet. `highlight` is optional so the same list renders both the inbox and search feeds.
+ * stored snippet — or a snoozed message (#36) carrying its return time. Both extras are optional
+ * so the one list renders the inbox, search, drafts, label and snoozed feeds alike.
  */
-export type ListMessage = InboxMessage & { highlight?: string }
+export type ListMessage = InboxMessage & { highlight?: string; snoozeUntil?: number }
 
 /**
  * Render a search-hit excerpt: the matched runs in <mark>, everything else as plain text. The
@@ -134,7 +136,12 @@ function Row({
       <span className="msg-row__body">
         <span className="msg-row__top">
           <span className="msg-row__sender">{sender}</span>
-          <span className="msg-row__time">{formatMessageTime(m.date, now)}</span>
+          {/* #36: in the Snoozed feed the useful time is when it comes BACK, not when it arrived. */}
+          <span className="msg-row__time">
+            {m.snoozeUntil != null
+              ? `💤 ${formatSnoozeReturn(m.snoozeUntil, now)}`
+              : formatMessageTime(m.date, now)}
+          </span>
         </span>
         <span className="msg-row__subjectline">
           <span className="msg-row__subject">{m.subject?.trim() || '(no subject)'}</span>

@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format is based on
   sweeps at startup (catching up on anything due while the app was closed), every 30 seconds,
   and on OS wake. New `mail:snooze` / `mail:listSnoozed` IPC; the presets and the "Snoozed"
   view are the UI slice.
+- Snooze UI (#36, UI slice). The row context menu offers three presets — later today (18:00),
+  tomorrow morning (08:00) and next Monday — plus "pick a time…", which opens a native
+  `datetime-local` picker whose floor is the current moment. A preset whose moment has already
+  passed isn't offered at all. A sidebar "Snoozed" entry lists what's waiting, soonest return
+  first, each row showing when it comes back instead of when it arrived; the menu there offers
+  "Unsnooze". Like every other triage action, snooze works on a whole multi-select at once.
 
 - Full-text mail search (#33, backend slice). An FTS5 index (`messages_fts`) over every
   message's subject, sender, recipients and body text, kept in step with the store by

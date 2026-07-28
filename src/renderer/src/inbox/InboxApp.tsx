@@ -3,12 +3,11 @@ import {
   IpcChannel,
   type AccountSummary,
   type AttachmentSearchResult,
-  type InboxMessage,
   type SearchResultMessage
 } from '@shared/ipc'
 import { useIpcEvent } from '../hooks/useIpcEvent'
 import Sidebar, { type InboxSelection } from './Sidebar'
-import MessageList from './MessageList'
+import MessageList, { type ListMessage } from './MessageList'
 import AttachmentsFeed from './AttachmentsFeed'
 import AttachmentPreview from './AttachmentPreview'
 import ThreadView from './ThreadView'
@@ -21,6 +20,7 @@ import { applyLabelsEvent } from './labels'
 import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
 import { buildFilters, emptySearchForm, type SearchForm } from './search'
 import { accountLabel, errorText, totalUnread } from './util'
+import { parseCustomSnooze, snoozePresets, toDateTimeLocal } from './snooze'
 import type { MailMoveTarget, MessageFlagChanges } from '@shared/ipc'
 import './inbox.css'
 
@@ -66,7 +66,7 @@ type ComposeState =
  */
 function InboxApp(): React.JSX.Element {
   const [accounts, setAccounts] = useState<AccountSummary[]>([])
-  const [messages, setMessages] = useState<InboxMessage[]>([])
+  const [messages, setMessages] = useState<ListMessage[]>([])
   const [selected, setSelected] = useState<InboxSelection>('all')
   // The message whose thread is open in the reading pane (#29), or null when it's closed.
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
@@ -78,7 +78,17 @@ function InboxApp(): React.JSX.Element {
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
-  const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
+  // `openedAt` is the clock read when the menu opened (#36): the snooze presets must be built from
+  // a live time, and reading it in an event handler keeps the render itself pure.
+  const [contextMenu, setContextMenu] = useState<{
+    id: number
+    x: number
+    y: number
+    openedAt: number
+  } | null>(null)
+  // The rows awaiting a custom snooze time (#36) — the "Pick a time…" bar is open while non-null.
+  // `openedAt` seeds the picker's floor/default from when it opened, for the same reason.
+  const [customSnooze, setCustomSnooze] = useState<{ ids: number[]; openedAt: number } | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   // Render clock captured at load time — passed to the rows so timestamp formatting stays a
@@ -102,7 +112,7 @@ function InboxApp(): React.JSX.Element {
   // never synchronous in the effect body.
   const fetchInbox = useCallback(async (): Promise<{
     accounts: AccountSummary[]
-    messages: InboxMessage[]
+    messages: ListMessage[]
   }> => {
     const [accountList, messageList] = await Promise.all([
       window.mailAPI.listAccounts(),
@@ -111,18 +121,21 @@ function InboxApp(): React.JSX.Element {
       // here — but we still fetch accounts (for its filters + the sidebar).
       selected === 'drafts'
         ? window.mailAPI.listDrafts()
-        : selected === 'attachments'
-          ? Promise.resolve<InboxMessage[]>([])
-          : // #35: a label selection ({ label }) reads that label's cross-folder feed.
-            typeof selected === 'object'
-            ? window.mailAPI.listByLabel(selected.label)
-            : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
+        : // #36: the "Snoozed" scope reads the waiting-to-return feed, each row with its own time.
+          selected === 'snoozed'
+          ? window.mailAPI.listSnoozed()
+          : selected === 'attachments'
+            ? Promise.resolve<ListMessage[]>([])
+            : // #35: a label selection ({ label }) reads that label's cross-folder feed.
+              typeof selected === 'object'
+              ? window.mailAPI.listByLabel(selected.label)
+              : window.mailAPI.listInbox(selected === 'all' ? undefined : selected)
     ])
     return { accounts: accountList, messages: messageList }
   }, [selected])
 
   const applyResult = useCallback(
-    (result: { accounts: AccountSummary[]; messages: InboxMessage[] }): void => {
+    (result: { accounts: AccountSummary[]; messages: ListMessage[] }): void => {
       setAccounts(result.accounts)
       setMessages(result.messages)
       setNow(Date.now())
@@ -212,6 +225,7 @@ function InboxApp(): React.JSX.Element {
     setPreviewAttachment(null)
     setSelection(emptySelection)
     setContextMenu(null)
+    setCustomSnooze(null) // its ids belong to the feed we're leaving (#36)
   }, [])
 
   // The right-hand pane holds either the reading pane or an attachment preview, never both — so
@@ -258,7 +272,7 @@ function InboxApp(): React.JSX.Element {
 
   // Right-click a row → open its context menu at the pointer (#32.4).
   const openContextMenu = useCallback((id: number, x: number, y: number): void => {
-    setContextMenu({ id, x, y })
+    setContextMenu({ id, x, y, openedAt: Date.now() })
   }, [])
 
   // The bulk bar's "Move to folder" picker fires the same move for every selected row.
@@ -273,6 +287,16 @@ function InboxApp(): React.JSX.Element {
   // `mail:flags`, which patches the row below — so there's no optimistic local write to reconcile.
   const toggleFlag = useCallback((id: number, changes: MessageFlagChanges): void => {
     window.mailAPI.setFlags(id, changes).catch((e) => console.error('[inbox] setFlags failed:', e))
+  }, [])
+
+  // Snooze / un-snooze rows (#36). Fire-and-forget like the other triage actions: main writes the
+  // return time and pushes — `mail:removed` on the way out, `mail:unsnoozed` on the way back — so
+  // there's no optimistic local state here either. `at = null` un-snoozes.
+  const applySnooze = useCallback((ids: number[], at: number | null): void => {
+    for (const id of ids) {
+      window.mailAPI.snooze(id, at).catch((e) => console.error('[inbox] snooze failed:', e))
+    }
+    setCustomSnooze(null)
   }, [])
 
   // Add/remove a Gmail label from the reading pane (#35). Fire-and-forget like toggleFlag: main
@@ -360,7 +384,13 @@ function InboxApp(): React.JSX.Element {
     setSelection((s) => prune(s, evt.messageId))
   })
 
+  // #36: snoozed mail came back — its own return time, or an explicit un-snooze. A row can be
+  // dropped from a feed in place but not inserted at the right sorted position, so this refetches
+  // rather than patching: the message belongs back in the inbox feed, and out of the Snoozed one.
+  useIpcEvent(IpcChannel.MailUnsnoozed, reload)
+
   const inDrafts = selected === 'drafts'
+  const inSnoozed = selected === 'snoozed'
   const inAttachments = selected === 'attachments'
   const inLabel = typeof selected === 'object'
   const selectedAccount =
@@ -376,7 +406,9 @@ function InboxApp(): React.JSX.Element {
       ? labelName
       : inDrafts
         ? ''
-        : 'All accounts'
+        : inSnoozed
+          ? 'Snoozed'
+          : 'All accounts'
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
   // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
@@ -413,6 +445,25 @@ function InboxApp(): React.JSX.Element {
       items.push({
         label: withCount(msg.flagged ? 'Remove star' : 'Star'),
         onClick: () => applyBulk(msg.flagged ? 'unstar' : 'star', targets)
+      })
+    }
+    // #36: snooze presets plus a custom time — built off the clock read when the menu opened, not
+    // the feed's `now` (which only moves on a reload, so a long-open window would offer a preset
+    // that has already passed). In the Snoozed scope the row is already asleep, so the one action
+    // offered is waking it: re-snoozing would push `mail:removed` and drop the row out of the very
+    // feed showing it, and "unsnooze, then snooze again" covers rescheduling without that.
+    if (inSnoozed) {
+      items.push({ label: withCount('Unsnooze'), onClick: () => applySnooze(targets, null) })
+    } else {
+      for (const preset of snoozePresets(contextMenu.openedAt)) {
+        items.push({
+          label: withCount(`Snooze — ${preset.label}`),
+          onClick: () => applySnooze(targets, preset.at)
+        })
+      }
+      items.push({
+        label: withCount('Snooze — pick a time…'),
+        onClick: () => setCustomSnooze({ ids: targets, openedAt: contextMenu.openedAt })
       })
     }
     items.push({ label: withCount('Archive'), onClick: () => applyBulk('archive', targets) })
@@ -546,6 +597,45 @@ function InboxApp(): React.JSX.Element {
                   Has attachments
                 </label>
               </div>
+            ) : null}
+            {/* #36: custom snooze time. A native <input type="datetime-local"> — the platform
+                already ships a validated, localized, keyboard-accessible date+time picker, and
+                `min` stops a past time being offered at all (the service refuses it anyway). */}
+            {customSnooze ? (
+              <form
+                className="inbox-snoozebar"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const value = new FormData(e.currentTarget).get('at')
+                  // Validate against the clock NOW, not when the bar opened — the user may have
+                  // sat here a while, and a moment that has since passed must not be accepted.
+                  const at = parseCustomSnooze(String(value ?? ''), Date.now())
+                  if (at != null) applySnooze(customSnooze.ids, at)
+                }}
+              >
+                <label className="inbox-snoozebar__label">
+                  Snooze{' '}
+                  {customSnooze.ids.length > 1 ? `${customSnooze.ids.length} messages` : 'until'}
+                  <input
+                    type="datetime-local"
+                    name="at"
+                    autoFocus
+                    required
+                    min={toDateTimeLocal(customSnooze.openedAt)}
+                    defaultValue={toDateTimeLocal(customSnooze.openedAt + 3_600_000)}
+                  />
+                </label>
+                <button type="submit" className="inbox-bulkbar__btn">
+                  Snooze
+                </button>
+                <button
+                  type="button"
+                  className="inbox-bulkbar__clear"
+                  onClick={() => setCustomSnooze(null)}
+                >
+                  Cancel
+                </button>
+              </form>
             ) : null}
             {!searching && !inDrafts && selCount > 0 ? (
               <div className="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">

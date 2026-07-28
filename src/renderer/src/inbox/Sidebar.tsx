@@ -6,10 +6,12 @@ import ContextMenu from './ContextMenu'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
- * (#159), the attachments search across all mail (#34.2), or one Gmail label's feed (#35 —
- * `{ label }` carries the label id so it can't collide with an account id).
+ * (#159), the snoozed messages waiting to return (#36), the attachments search across all mail
+ * (#34.2), or one Gmail label's feed (#35 — `{ label }` carries the label id so it can't collide
+ * with an account id).
  */
-export type InboxSelection = number | 'all' | 'drafts' | 'attachments' | { label: number }
+export type InboxSelection =
+  number | 'all' | 'drafts' | 'snoozed' | 'attachments' | { label: number }
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -125,6 +127,19 @@ function Sidebar({
       >
         <span className="sidebar__square sidebar__square--drafts" aria-hidden="true" />
         <span className="sidebar__label">Drafts</span>
+      </button>
+
+      {/* Snoozed feed (#36): messages hidden from the inbox until their return time, soonest
+          first. Cross-account like Drafts, and likewise unbadged — a waiting message isn't
+          "unread mail to deal with", which is what the badges count. */}
+      <button
+        type="button"
+        className={`sidebar__item${selected === 'snoozed' ? ' sidebar__item--active' : ''}`}
+        aria-current={selected === 'snoozed' ? 'true' : undefined}
+        onClick={() => onSelect('snoozed')}
+      >
+        <span className="sidebar__square sidebar__square--snoozed" aria-hidden="true" />
+        <span className="sidebar__label">Snoozed</span>
       </button>
 
       {/* Attachments search (#34.2): a global entry that searches attachment names/types across
