@@ -313,7 +313,22 @@ of every condition simply goes inert.
 
 The action set — move / label / mark read / delete — is closed rather than a scripting hook because
 each maps one-to-one onto a service that already exists (`createMailFlags`, `createMailMoves`,
-`createMailLabels`). Applying rules is therefore wiring, not new behaviour.
+`createMailLabels`). `src/main/mail/rules-runner.ts` therefore only _chooses_ which service to
+call: a rule inherits each one's optimistic write, renderer push and offline replay for free, and
+no action logic exists twice. A `delete` action moves to Trash rather than expunging, so a
+misfiring rule is recoverable. Every matching rule runs, in order — no "first match wins".
+
+Rules run on two triggers. **Arriving mail** comes through an injected `onNewMessages` hook:
+`storeEnvelopes` returns the ids it stored, `incrementalSyncFolder` passes them up as
+`newMessageIds`, and `syncAccount` hands the sweep's whole set to the callback once, after
+threading. The sync layer never imports the rule engine. Crucially this is the _incremental_ path
+only — an initial sweep imports mail that already existed, and running rules over a mailbox's
+history on first sync would file thousands of messages nobody asked to have filed. **Existing
+mail** is covered on demand by `rules:run`, which walks the stored inbox.
+
+Wiring note: the rule runner needs the action services, which need the sync manager, which needs
+the rule runner's arrival hook. `src/main/index.ts` breaks that cycle with a closure that resolves
+the runner at call time — a finished sweep, long after wiring completes.
 
 ### Scheduled send (#37)
 

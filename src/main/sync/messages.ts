@@ -21,6 +21,8 @@ export interface StoreResult {
   upserted: number
   /** Attachment rows linked across all stored messages. */
   attachments: number
+  /** The stored rows' ids, in fetch order — what inbox rules (#38) are applied to. */
+  ids: number[]
 }
 
 /** Attachment fields derivable from BODYSTRUCTURE alone — `message_id` is added at insert. */
@@ -157,11 +159,13 @@ export function storeEnvelopes(
 ): StoreResult {
   return dao.transaction(() => {
     let attachments = 0
+    const ids: number[] = []
     for (const msg of messages) {
       const { rows, hasRealAttachment } = collectAttachments(msg.bodyStructure)
       const messageId = dao.messages.upsert(
         envelopeToMessage(accountId, folderId, msg, hasRealAttachment)
       )
+      ids.push(messageId)
       // #35: mirror the message's Gmail labels — user labels only (drop \-prefixed system labels
       // like \Inbox/\Starred: those are folders or the flagged bit). X-GM-LABELS is message-global,
       // so this row's set is the whole message's set. Gate on *presence* of `msg.labels` (the Set
@@ -191,6 +195,6 @@ export function storeEnvelopes(
         attachments += 1
       }
     }
-    return { upserted: messages.length, attachments }
+    return { upserted: messages.length, attachments, ids }
   })
 }

@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format is based on
   the pass — the failure direction that can't destroy mail. New `rules:*` CRUD IPC; a rule can be
   disabled without deleting it, and evaluation order is explicit. Applying rules to mail is the
   next slice.
+- Applying inbox rules (#38, application slice). Rules now run on arriving mail and on demand
+  over existing mail (`rules:run`). The arrival hook is the _incremental_ sync path only: an
+  initial sweep imports mail that already existed, and filing a whole mailbox's history on first
+  sync would move thousands of messages nobody asked to have moved. Every action routes to the
+  service that already implements it — mark read (#32), move to folder (#32.3), add label (#35) —
+  so a rule inherits each one's optimistic write, renderer push and offline replay for free, and
+  there is no new action logic anywhere. A `delete` action moves to Trash rather than expunging,
+  so a misfiring rule is recoverable. Every matching rule runs, in order, rather than stopping at
+  the first.
 
 - Scheduled send (#37, backend slice). A composed message can be queued for a chosen moment
   instead of going out now. It needed no new queue: the offline outbox (#31) is already

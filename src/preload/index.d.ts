@@ -14,6 +14,7 @@ import type {
   MailNewEvent,
   MailRule,
   MailRuleInput,
+  MailRuleRunResult,
   ManualAccountInput,
   MessageBody,
   MessageFlagChanges,
@@ -111,6 +112,8 @@ export interface NuvoraApi {
   updateRule: (id: number, patch: Partial<MailRuleInput>) => Promise<MailRule | null>
   /** Delete an inbox rule (#38). */
   deleteRule: (id: number) => Promise<void>
+  /** Run the rules over existing inbox mail — all accounts, or one (#38). */
+  runRules: (accountId?: number) => Promise<MailRuleRunResult>
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) => Promise<void>
   /** Rename a folder (by id) on its server + update the local row (#35); rejects with the reason on failure. */

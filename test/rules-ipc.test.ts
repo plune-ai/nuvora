@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Database } from 'better-sqlite3'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema011 from '../src/main/db/migrations/011_rules.sql?raw'
@@ -27,6 +27,7 @@ function createFakeIpcMain(): {
 let raw: DatabaseSync
 let dao: Dao
 let ipcMain: ReturnType<typeof createFakeIpcMain>
+let runOverInbox: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   raw = new DatabaseSync(':memory:')
@@ -35,7 +36,10 @@ beforeEach(() => {
   raw.exec(schema011)
   dao = createDao(raw as unknown as Database)
   ipcMain = createFakeIpcMain()
-  registerRuleHandlers(ipcMain as never, { dao })
+  runOverInbox = vi.fn(() => ({ matched: 0, applied: 0 }))
+  // The runner itself is covered by rules-runner.test.ts; here it's a seam, so `rules:run` is
+  // asserted as pass-through — the handler must not grow its own idea of what a run means.
+  registerRuleHandlers(ipcMain as never, { dao, runOverInbox: runOverInbox as never })
 })
 
 const input = (over: Partial<MailRuleInput> = {}): MailRuleInput => ({
@@ -181,5 +185,21 @@ describe('rules storage', () => {
 
     dao.accounts.remove(accountId)
     expect(list()).toEqual([]) // FK ON DELETE CASCADE — no orphaned rules for a gone account
+  })
+})
+
+describe('rules:run', () => {
+  it('passes the account scope straight through and returns the run counts', () => {
+    runOverInbox.mockReturnValueOnce({ matched: 3, applied: 5 })
+
+    const result = ipcMain.handlers[IpcChannel.RulesRun]({}, { accountId: 7 })
+
+    expect(runOverInbox).toHaveBeenCalledWith(7)
+    expect(result).toEqual({ matched: 3, applied: 5 })
+  })
+
+  it('runs across every account when no scope is given', () => {
+    ipcMain.handlers[IpcChannel.RulesRun]({}, {})
+    expect(runOverInbox).toHaveBeenCalledWith(undefined)
   })
 })

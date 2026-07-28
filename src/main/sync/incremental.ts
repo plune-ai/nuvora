@@ -66,6 +66,13 @@ export interface IncrementalResult {
   flagUpdates: number
   /** New-UID envelopes fetched and stored. */
   newMessages: number
+  /**
+   * The stored rows' ids — the arriving mail inbox rules (#38) are applied to. Only this path
+   * feeds the rule engine: an initial sweep is an import of existing mail, not an arrival, and
+   * running rules over a whole mailbox's history on first sync would file thousands of messages
+   * the user never asked to have filed.
+   */
+  newMessageIds: number[]
   /** Rows hard-deleted because the server expunged them (VANISHED or scan diff, #84). */
   deletions: number
   /** True when the CONDSTORE fast path ran; false on the full-scan fallback. */
@@ -94,7 +101,14 @@ export async function incrementalSyncFolder(
     // initial sweep; the caller re-runs it (syncFolder records the new validity + clears state).
     if (folder.uid_validity != null && Number(mbox.uidValidity) !== folder.uid_validity) {
       dao.folders.update(folder.id, { initial_synced: 0 })
-      return { flagUpdates: 0, newMessages: 0, deletions: 0, usedCondstore: false, resynced: true }
+      return {
+        flagUpdates: 0,
+        newMessages: 0,
+        newMessageIds: [],
+        deletions: 0,
+        usedCondstore: false,
+        resynced: true
+      }
     }
 
     // The CONDSTORE fast path needs both a server MODSEQ and a stored floor to compare against.
@@ -142,6 +156,7 @@ export async function incrementalSyncFolder(
 
     // New mail: fetch full envelopes for the unseen UIDs and store them (#78 fields, #79 upsert).
     let newMessages = 0
+    let newMessageIds: number[] = []
     if (newUids.length) {
       const envelopes: FetchMessageObject[] = []
       const range = newUids.sort((a, b) => a - b)
@@ -149,7 +164,9 @@ export async function incrementalSyncFolder(
         throwIfAborted(signal)
         envelopes.push(m)
       }
-      newMessages = storeEnvelopes(dao, account.id, folder.id, envelopes).upserted
+      const stored = storeEnvelopes(dao, account.id, folder.id, envelopes)
+      newMessages = stored.upserted
+      newMessageIds = stored.ids
     }
 
     // Deletions (#84): QRESYNC already handed us the vanished UIDs via 'expunge'; otherwise diff
@@ -164,7 +181,7 @@ export async function incrementalSyncFolder(
       highest_modseq: mbox.highestModseq != null ? String(mbox.highestModseq) : null,
       uid_next: mbox.uidNext
     })
-    return { flagUpdates, newMessages, deletions, usedCondstore, resynced: false }
+    return { flagUpdates, newMessages, newMessageIds, deletions, usedCondstore, resynced: false }
   } finally {
     await client.mailboxClose()
   }

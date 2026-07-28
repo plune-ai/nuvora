@@ -78,6 +78,8 @@ export const IpcChannel = {
   RulesUpdate: 'rules:update',
   /** Request/response: delete an inbox rule (#38). */
   RulesDelete: 'rules:delete',
+  /** Request/response: run the rules over existing inbox mail, on demand (#38). */
+  RulesRun: 'rules:run',
   /** Request/response: create a mailbox on the server + record it locally (#35). */
   FolderCreate: 'folder:create',
   /** Request/response: rename a mailbox on the server + update the local row (#35). */
@@ -609,6 +611,12 @@ export interface MailRule extends MailRuleInput {
   position: number
 }
 
+/** What a manual rule run did (#38) — how many messages a rule acted on, and how many actions ran. */
+export interface MailRuleRunResult {
+  matched: number
+  applied: number
+}
+
 /**
  * A message queued for later delivery (#37). `id` is the outbox row id — the handle for cancelling
  * or editing it. The full {@link ComposedMessage} rides along so the composer can reopen it without
@@ -733,6 +741,7 @@ export interface IpcRequestMap {
     response: MailRule | null
   }
   'rules:delete': { request: { id: number }; response: void }
+  'rules:run': { request: { accountId?: number }; response: MailRuleRunResult }
   'folder:create': { request: { accountId: number; name: string }; response: void }
   'folder:rename': { request: { folderId: number; name: string }; response: void }
   'folder:delete': { request: { folderId: number }; response: void }
