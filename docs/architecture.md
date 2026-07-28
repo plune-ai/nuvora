@@ -290,6 +290,31 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Inbox rules (#38)
+
+A rule is "when a message matches these conditions, do these things to it". The `rules` table
+(migration v11) stores each half as **JSON** rather than normalizing into condition/action tables:
+rules number in the tens, each condition field has its own operators and value type, and the code
+that reads them is a pure function over the parsed object — so a three-table join would buy nothing
+and cost a migration per new field. `account_id` NULL means every account; `position` orders
+evaluation; `enabled` switches a rule off without losing it.
+
+`src/main/mail/rules.ts` owns the model and the matcher, both pure — the decision layer unit-tests
+with plain objects, no database and no IMAP. Conditions are **AND-only**: no OR, no grouping, no
+nesting, because that is a rule _language_ and nothing has asked for one (two rules cover "A or B").
+Text matching is case-insensitive and trimmed, `from` searches display name and address together,
+and an empty needle is refused rather than matching everything.
+
+Two failure directions are deliberate. A rule with **no conditions never matches** — the other
+reading, "matches everything", turns a half-finished rule into one that deletes the inbox. And
+`parseRule` **drops** any malformed condition or action instead of throwing, so one bad row (a
+hand-edited database, an older shipped shape) can't break the pass over the others; a rule stripped
+of every condition simply goes inert.
+
+The action set — move / label / mark read / delete — is closed rather than a scripting hook because
+each maps one-to-one onto a service that already exists (`createMailFlags`, `createMailMoves`,
+`createMailLabels`). Applying rules is therefore wiring, not new behaviour.
+
 ### Scheduled send (#37)
 
 Send-later is snooze's outbound twin, and it needed no new queue: `outbox_queue` (#31) is already

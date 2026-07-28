@@ -162,6 +162,20 @@ const mailAPI = {
   moveToFolder: (messageId: number, folderId: number) =>
     invokeIpc(IpcChannel.MailMoveToFolder, { messageId, folderId }),
 
+  /** Every inbox rule, in evaluation order (#38). */
+  listRules: () => invokeIpc(IpcChannel.RulesList, undefined),
+
+  /** Create an inbox rule; it appends to the end of the evaluation order (#38). */
+  createRule: (rule: IpcRequestMap['rules:create']['request']['rule']) =>
+    invokeIpc(IpcChannel.RulesCreate, { rule }),
+
+  /** Patch a rule — only the fields present are touched (#38); resolves null for an unknown id. */
+  updateRule: (id: number, patch: IpcRequestMap['rules:update']['request']['patch']) =>
+    invokeIpc(IpcChannel.RulesUpdate, { id, patch }),
+
+  /** Delete an inbox rule (#38). */
+  deleteRule: (id: number) => invokeIpc(IpcChannel.RulesDelete, { id }),
+
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) =>
     invokeIpc(IpcChannel.FolderCreate, { accountId, name }),

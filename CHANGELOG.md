@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Inbox rules (#38, store + matching slice). A rule is "when a message matches these conditions,
+  do these things to it" — stored in a new `rules` table (migration v11) with its conditions and
+  actions as JSON rather than normalized into side tables: rules are few, their shape is
+  open-ended, and the matcher that reads them is a pure function. Conditions look at sender,
+  recipients, subject or the attachment flag, and are AND-only — a user who needs "A or B" writes
+  two rules. Actions (move / label / mark read / delete) map one-to-one onto the services that
+  already implement them, so no new action logic exists anywhere. A rule with no conditions never
+  matches, and a stored row whose JSON is malformed degrades to an inert rule instead of breaking
+  the pass — the failure direction that can't destroy mail. New `rules:*` CRUD IPC; a rule can be
+  disabled without deleting it, and evaluation order is explicit. Applying rules to mail is the
+  next slice.
+
 - Scheduled send (#37, backend slice). A composed message can be queued for a chosen moment
   instead of going out now. It needed no new queue: the offline outbox (#31) is already
   persistent and already retries, so a scheduled message is just a send row carrying `send_at`
