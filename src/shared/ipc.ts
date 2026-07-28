@@ -90,6 +90,14 @@ export const IpcChannel = {
   IntegrationsSetBounds: 'integration:setBounds',
   /** Request/response: unload an integration completely, freeing its process (#43). */
   IntegrationsUnload: 'integration:unload',
+  /** Request/response: which Google services an account has granted (#45). */
+  GoogleGrants: 'google:grants',
+  /** Request/response: run consent for a Google service on an account (#45). */
+  GoogleConnect: 'google:connect',
+  /** Request/response: forget a Google service grant, keeping the mailbox signed in (#45). */
+  GoogleDisconnect: 'google:disconnect',
+  /** Request/response: the account's upcoming calendar events (#45). */
+  GoogleCalendarEvents: 'google:calendarEvents',
   /** Request/response: the whole catalog, enabled or not, for the manager (#44). */
   IntegrationsCatalog: 'integration:catalog',
   /** Request/response: add or edit a custom integration (#44). */
@@ -667,6 +675,36 @@ export interface IntegrationSummary {
 }
 
 /**
+ * An event as the calendar panel shows it (#45). Times are epoch ms; an all-day event's `start` is
+ * local midnight, because the day it falls on is the day on the user's wall calendar.
+ */
+export interface GoogleCalendarEvent {
+  id: string
+  summary: string
+  start: number
+  end: number
+  allDay: boolean
+  location: string | null
+  calendar: string | null
+  htmlLink: string | null
+}
+
+/**
+ * The result of asking for a Google service (#45). `consent-required` is not an error — it's the
+ * ordinary first-use state, and the UI answers it with a "connect" button.
+ */
+export type GoogleAccessResult =
+  | { ok: true }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/** Calendar events, or the same access outcome that prevented reading them (#45). */
+export type GoogleCalendarResult =
+  | { ok: true; events: GoogleCalendarEvent[] }
+  | { ok: false; reason: 'consent-required' }
+  | { ok: false; reason: 'error'; message: string }
+
+/**
  * A catalog entry (#44): an integration plus whether it's enabled and whether it shipped built in.
  * The URL *is* included here, unlike {@link IntegrationSummary} — the manager shows and edits it.
  */
@@ -886,6 +924,16 @@ export interface IpcRequestMap {
   'integration:hide': { request: void; response: void }
   'integration:setBounds': { request: { bounds: PanelBounds }; response: void }
   'integration:unload': { request: { id: string }; response: void }
+  'google:grants': { request: { accountId: number }; response: string[] }
+  'google:connect': {
+    request: { accountId: number; service: string }
+    response: GoogleAccessResult
+  }
+  'google:disconnect': { request: { accountId: number; service: string }; response: void }
+  'google:calendarEvents': {
+    request: { accountId: number; timeMin: number; timeMax: number }
+    response: GoogleCalendarResult
+  }
   'integration:catalog': { request: void; response: CatalogIntegration[] }
   'integration:save': {
     request: { integration: CatalogIntegrationInput }

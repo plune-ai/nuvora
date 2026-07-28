@@ -20,6 +20,8 @@ import { registerContactHandlers } from '@main/mail/contact-ipc'
 import { createIntegrationHost } from '@main/integrations/manager'
 import { registerIntegrationHandlers } from '@main/integrations/ipc'
 import { createCatalog } from '@main/integrations/catalog'
+import { createGoogleService } from '@main/google/service'
+import { registerGoogleHandlers } from '@main/google/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
@@ -291,6 +293,10 @@ app.whenReady().then(() => {
   // #44: the catalog seeds the built-ins into the database on first run and owns which apps are
   // enabled from then on. Both the host and the handlers read it per call, so adding or disabling
   // an app takes effect without a restart.
+  // Google services (#45): Calendar and Drive need scopes beyond the mail sign-in, asked for on
+  // first use rather than at sign-in, and stored beside the mail credential.
+  registerGoogleHandlers(ipcMain, { google: createGoogleService({ dao, store: secretStore }) })
+
   const catalog = createCatalog(dao)
   integrationHost = createIntegrationHost({
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,

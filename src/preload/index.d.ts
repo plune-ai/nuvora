@@ -11,6 +11,8 @@ import type {
   ComposedMessage,
   ConnectionTestResult,
   DownloadResult,
+  GoogleAccessResult,
+  GoogleCalendarResult,
   InboxMessage,
   IntegrationSummary,
   IpcEventMap,
@@ -134,6 +136,18 @@ export interface NuvoraApi {
   setIntegrationBounds: (bounds: PanelBounds) => Promise<void>
   /** Unload an integration completely, freeing its process (#43). */
   unloadIntegration: (id: string) => Promise<void>
+  /** Which Google services this account has granted (#45). */
+  googleGrants: (accountId: number) => Promise<string[]>
+  /** Run consent for a Google service on an account (#45). */
+  connectGoogle: (accountId: number, service: string) => Promise<GoogleAccessResult>
+  /** Forget a Google service grant, keeping the mailbox signed in (#45). */
+  disconnectGoogle: (accountId: number, service: string) => Promise<void>
+  /** The account's calendar events in a window (#45). */
+  googleCalendarEvents: (
+    accountId: number,
+    timeMin: number,
+    timeMax: number
+  ) => Promise<GoogleCalendarResult>
   /** The whole integration catalog, enabled or not (#44). */
   listIntegrationCatalog: () => Promise<CatalogIntegration[]>
   /** Add or edit a custom integration (#44); resolves with a typed refusal rather than throwing. */
