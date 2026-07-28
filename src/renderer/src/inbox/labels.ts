@@ -7,9 +7,9 @@ import type { InboxMessage, MailLabelsEvent } from '@shared/ipc'
  *
  * Used by both the inbox feed (InboxApp) and the reading pane's own thread copy (ThreadView), so a
  * single main-side push keeps every open view's chips in step without a refetch — the same pattern
- * as {@link applyFlagsEvent}.
+ * as {@link applyFlagsEvent}, and generic for the same reason: a feed row carrying extras keeps them.
  */
-export function applyLabelsEvent(messages: InboxMessage[], evt: MailLabelsEvent): InboxMessage[] {
+export function applyLabelsEvent<T extends InboxMessage>(messages: T[], evt: MailLabelsEvent): T[] {
   const i = messages.findIndex((m) => m.id === evt.messageId)
   if (i === -1) return messages
   const next = messages.slice()

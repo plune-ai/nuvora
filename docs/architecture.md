@@ -314,6 +314,21 @@ The scheduler itself is a flat 30-second poll in `src/main/index.ts`, plus a swe
 (catching everything that came due while the app was closed) and one on `powerMonitor` resume
 (a slept machine doesn't run the interval). Worst case a message returns 30 s late.
 
+In the renderer, `inbox/snooze.ts` holds the pure bits — `snoozePresets` (later today / tomorrow
+morning / next Monday, **already filtered to the future**, so a preset is never offered that the
+service would refuse), `parseCustomSnooze`, `toDateTimeLocal` and `formatSnoozeReturn` — all
+taking an injected `now`, and all unit-tested. Presets and the custom picker hang off the row
+context menu (#32.4), so snoozing a multi-select works like every other triage action. The custom
+time is a native `<input type="datetime-local">` with a `min` floor: the platform already ships a
+validated, localized, keyboard-accessible picker. The clock is read when the menu (or the bar)
+_opens_ and carried in state — reading it during render is both impure and stale, since the feed's
+`now` only advances on a reload.
+
+A sidebar **"Snoozed"** scope (`InboxSelection = 'snoozed'`) reads `mail:listSnoozed`; each row
+shows its return time in place of its date. The menu there offers only _Unsnooze_: re-snoozing
+would push `mail:removed` and drop the row out of the very feed displaying it, and
+"unsnooze, then snooze again" reschedules without that.
+
 ### Secret storage (#24)
 
 Account credentials (IMAP/SMTP passwords, OAuth token bundles) are encrypted with

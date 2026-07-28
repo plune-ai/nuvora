@@ -88,6 +88,11 @@
   background: linear-gradient(135deg, #3fb984 0%, #39b6c8 100%);
 }
 
+/* Snoozed feed (#36) — a dimmer violet than the label hues: waiting mail, not active mail. */
+.sidebar__square--snoozed {
+  background: linear-gradient(135deg, #a071e8 0%, #7b8794 100%);
+}
+
 .sidebar__label {
   flex: 1 1 auto;
   overflow: hidden;
@@ -1268,6 +1273,33 @@
 
 .inbox-bulkbar__clear {
   margin-left: auto;
+}
+
+/* Custom snooze time bar (#36): same strip as the bulk bar, holding a native datetime picker. */
+.inbox-snoozebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-selected);
+}
+
+.inbox-snoozebar__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.inbox-snoozebar__label input {
+  padding: 4px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
 }
 
 /* Right-click context menu (#32.4): fixed to the viewport at the click point, above everything —
