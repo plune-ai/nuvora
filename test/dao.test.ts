@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
+import schema009 from '../src/main/db/migrations/009_message_snooze.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 
 // The DAO targets better-sqlite3 (Electron-ABI native, can't load under Vitest),
@@ -19,6 +20,7 @@ beforeEach(() => {
   raw.exec('PRAGMA foreign_keys = ON')
   raw.exec(schema001)
   raw.exec(schema005) // adds messages.answered / messages.deleted (the inbox feed filters on deleted)
+  raw.exec(schema009) // adds messages.snooze_until (the inbox feed hides snoozed rows, #36)
   dao = createDao(raw as unknown as Database)
 })
 
@@ -191,6 +193,62 @@ describe('unified inbox reads (#28)', () => {
     const byFolder = dao.messages.unreadByFolder()
     expect(byFolder.find((t) => t.id === aInbox)?.unread).toBe(1)
     expect(byFolder.find((t) => t.id === aSent)?.unread).toBe(1) // folder tally isn't INBOX-scoped
+  })
+})
+
+describe('snooze reads (#36)', () => {
+  const setup = (): { account: number; inbox: number } => {
+    const account = makeAccount('a@x.com')
+    return { account, inbox: dao.folders.create({ account_id: account, name: 'INBOX' }) }
+  }
+
+  it('hides snoozed messages from the inbox feed and both unread tallies', () => {
+    const { account, inbox } = setup()
+    const awake = dao.messages.create({ account_id: account, folder_id: inbox, subject: 'awake' })
+    const asleep = dao.messages.create({ account_id: account, folder_id: inbox, subject: 'asleep' })
+    dao.messages.setSnooze(asleep, 5000)
+
+    expect(dao.messages.listInbox().map((m) => m.id)).toEqual([awake])
+    expect(dao.messages.inboxUnreadByAccount()).toEqual([{ id: account, unread: 1 }])
+    expect(dao.messages.unreadByFolder().find((t) => t.id === inbox)?.unread).toBe(1)
+  })
+
+  it('lists snoozed messages soonest-return-first, across folders, skipping deleted', () => {
+    const { account, inbox } = setup()
+    const archive = dao.folders.create({ account_id: account, name: 'Archive' })
+    const later = dao.messages.create({ account_id: account, folder_id: inbox, date: 9000 })
+    const sooner = dao.messages.create({ account_id: account, folder_id: archive, date: 1000 })
+    const gone = dao.messages.create({ account_id: account, folder_id: inbox, deleted: 1 })
+    dao.messages.setSnooze(later, 8000)
+    dao.messages.setSnooze(sooner, 3000) // newer return time wins over the newer date
+    dao.messages.setSnooze(gone, 1000)
+
+    const feed = dao.messages.listSnoozed()
+    expect(feed.map((m) => m.id)).toEqual([sooner, later])
+    expect(feed[0].snooze_until).toBe(3000)
+  })
+
+  it('reports only messages whose return time has passed, boundary included', () => {
+    const { account, inbox } = setup()
+    const due = dao.messages.create({ account_id: account, folder_id: inbox })
+    const exactly = dao.messages.create({ account_id: account, folder_id: inbox })
+    const pending = dao.messages.create({ account_id: account, folder_id: inbox })
+    dao.messages.setSnooze(due, 1000)
+    dao.messages.setSnooze(exactly, 2000)
+    dao.messages.setSnooze(pending, 3000)
+
+    expect(dao.messages.dueSnoozed(2000).map((m) => m.id)).toEqual([due, exactly])
+  })
+
+  it('clears the return time with null and reports a miss for an unknown id', () => {
+    const { account, inbox } = setup()
+    const id = dao.messages.create({ account_id: account, folder_id: inbox })
+    dao.messages.setSnooze(id, 5000)
+
+    expect(dao.messages.setSnooze(id, null)).toBe(true)
+    expect(dao.messages.get(id)?.snooze_until).toBeNull()
+    expect(dao.messages.listSnoozed()).toEqual([])
+    expect(dao.messages.setSnooze(9999, 5000)).toBe(false)
   })
 })
 

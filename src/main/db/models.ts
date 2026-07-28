@@ -110,6 +110,8 @@ export interface Message {
   body_html: string | null
   body_fetched: number
   size: number | null
+  /** Epoch ms this message returns to the inbox (#36); NULL = not snoozed. Local-only, never IMAP. */
+  snooze_until: number | null
   created_at: string
 }
 

@@ -51,6 +51,8 @@ export interface MessageHandlerDeps {
   move: (messageId: number, target: MailMoveTarget) => void
   /** Move a message to any folder (same account or cross-account) — optimistic drop + queued move (#32). */
   moveToFolder: (messageId: number, folderId: number) => void
+  /** Hide a message from the inbox until `until` epoch ms, or bring it back with `null` (#36). */
+  snooze: (messageId: number, until: number | null) => void
   saveAttachment: SaveAttachment
   /** Read a stored attachment's bytes for inline preview (#34); injected so the handler stays fs-free. */
   readAttachment: ReadAttachment
@@ -62,7 +64,7 @@ function toAttachmentMeta(a: Attachment): AttachmentMeta {
 
 export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDeps): void {
   const { dao, fetchBody, fetchReplyContext, setFlags, move, moveToFolder, saveAttachment } = deps
-  const { setLabel, readAttachment } = deps
+  const { setLabel, readAttachment, snooze } = deps
 
   // #158: addressing + threading + quoted body for a Reply / Reply All / Forward. The manager
   // dofetches the original's cc/reply-to (absent from the row) and degrades to the stored row when
@@ -119,6 +121,13 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // Same optimistic + fire-and-forget contract; the service + outbox pick the path by the folder's account.
   handleIpc(ipcMain, IpcChannel.MailMoveToFolder, (req): void => {
     moveToFolder(req.messageId, req.folderId)
+  })
+
+  // #36: snooze (a future epoch-ms `until`) or un-snooze (`null`). Local-only — nothing is queued
+  // for IMAP — but the same optimistic + fire-and-forget contract: a snooze pushes `mail:removed`,
+  // a return pushes `mail:unsnoozed`.
+  handleIpc(ipcMain, IpcChannel.MailSnooze, (req): void => {
+    snooze(req.messageId, req.until)
   })
 
   handleIpc(ipcMain, IpcChannel.MailDownloadAttachment, async (req): Promise<DownloadResult> => {

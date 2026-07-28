@@ -134,6 +134,13 @@ const mailAPI = {
   setLabel: (messageId: number, name: string, op: 'add' | 'remove') =>
     invokeIpc(IpcChannel.MailSetLabel, { messageId, name, op }),
 
+  /** Hide a message from the inbox until `until` (epoch ms), or bring it back now with `null` (#36). */
+  snooze: (messageId: number, until: number | null) =>
+    invokeIpc(IpcChannel.MailSnooze, { messageId, until }),
+
+  /** The snoozed feed — messages waiting to return, soonest first (#36). */
+  listSnoozed: () => invokeIpc(IpcChannel.MailListSnoozed, undefined),
+
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
   move: (messageId: number, target: IpcRequestMap['mail:move']['request']['target']) =>
     invokeIpc(IpcChannel.MailMove, { messageId, target }),

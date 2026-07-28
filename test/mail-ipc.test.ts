@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import schema001 from '../src/main/db/migrations/001_init.sql?raw'
 import schema005 from '../src/main/db/migrations/005_message_flags.sql?raw'
 import schema008 from '../src/main/db/migrations/008_gmail_labels.sql?raw'
+import schema009 from '../src/main/db/migrations/009_message_snooze.sql?raw'
 import { createDao, type Dao } from '../src/main/db/dao'
 import { registerMailHandlers } from '../src/main/mail/ipc'
 import {
   IpcChannel,
   type AccountSummary,
   type InboxMessage,
+  type SnoozedMessage,
   type ThreadView
 } from '../src/shared/ipc'
 
@@ -41,6 +43,7 @@ beforeEach(() => {
   raw.exec(schema001)
   raw.exec(schema005) // messages.deleted — the inbox feed filters on it
   raw.exec(schema008) // labels / message_labels — every DTO now folds in its Gmail labels (#35)
+  raw.exec(schema009) // messages.snooze_until — the inbox feed hides snoozed rows (#36)
   dao = createDao(raw as unknown as Database)
   ipcMain = createFakeIpcMain()
   registerMailHandlers(ipcMain as never, { dao })
@@ -57,6 +60,8 @@ const getThread = (messageId: number): ThreadView =>
   ipcMain.handlers[IpcChannel.MailThread]({}, { messageId }) as ThreadView
 const listByLabel = (labelId: number): InboxMessage[] =>
   ipcMain.handlers[IpcChannel.MailListByLabel]({}, { labelId }) as InboxMessage[]
+const listSnoozed = (): SnoozedMessage[] =>
+  ipcMain.handlers[IpcChannel.MailListSnoozed]({}, undefined) as SnoozedMessage[]
 
 describe('registerMailHandlers — mail:listInbox', () => {
   it('maps INBOX rows to the wire shape (camelCase, boolean flags), newest-first', () => {
@@ -151,6 +156,35 @@ describe('registerMailHandlers — mail:listByLabel', () => {
     const feed = listByLabel(work)
     expect(feed.map((m) => m.subject)).toEqual(['newer', 'older']) // date DESC, unlabelled excluded
     expect(feed[0].labels).toEqual(['Work']) // the DTO carries its own chips
+  })
+})
+
+describe('registerMailHandlers — mail:listSnoozed', () => {
+  it('returns snoozed messages soonest-return-first, carrying the return time and labels (#36)', () => {
+    const acc = makeAccount('a@gmail.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const work = dao.labels.upsert(acc, 'Work')
+    const later = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 9,
+      subject: 'later'
+    })
+    const sooner = dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 1,
+      subject: 'sooner'
+    })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 5, subject: 'awake' })
+    dao.messages.setSnooze(later, 8000)
+    dao.messages.setSnooze(sooner, 3000)
+    dao.messageLabels.replaceForMessage(sooner, [work])
+
+    const feed = listSnoozed()
+    expect(feed.map((m) => m.subject)).toEqual(['sooner', 'later']) // by return time, not date
+    expect(feed[0].snoozeUntil).toBe(3000) // camelCase at the wire boundary
+    expect(feed[0].labels).toEqual(['Work'])
   })
 })
 

@@ -56,6 +56,10 @@ export const IpcChannel = {
   MailSetFlags: 'mail:setFlags',
   /** Request/response: add/remove a Gmail label on a message — optimistic local write + queued IMAP STORE (#35). */
   MailSetLabel: 'mail:setLabel',
+  /** Request/response: hide a message from the inbox until a given time, or bring it back (#36). */
+  MailSnooze: 'mail:snooze',
+  /** Request/response: the snoozed feed — messages waiting to return, soonest first (#36). */
+  MailListSnoozed: 'mail:listSnoozed',
   /** Request/response: delete (→ Trash) or archive a message — optimistic local drop + queued IMAP MOVE (#32). */
   MailMove: 'mail:move',
   /** Request/response: move a message to any folder, same account or another (cross-account) (#32). */
@@ -72,8 +76,10 @@ export const IpcChannel = {
   MailFlags: 'mail:flags',
   /** Push (main → renderer): a message's Gmail label set changed (#35) — patch its chips in place. */
   MailLabels: 'mail:labels',
-  /** Push (main → renderer): a message left the feed (deleted/archived/moved) — drop its row (#32). */
+  /** Push (main → renderer): a message left the feed (deleted/archived/moved/snoozed) — drop its row (#32). */
   MailRemoved: 'mail:removed',
+  /** Push (main → renderer): snoozed messages returned to the inbox — refetch the feed (#36). */
+  MailUnsnoozed: 'mail:unsnoozed',
   /** Push (main → renderer): sync progress for an account/folder (#89). */
   SyncProgress: 'sync:progress',
   /** Push (main → renderer): an account's connection state changed (#89). */
@@ -162,6 +168,16 @@ export type MailMoveTarget = 'trash' | 'archive'
  */
 export interface MailRemovedEvent {
   messageId: number
+}
+
+/**
+ * Payload for {@link IpcChannel.MailUnsnoozed}: snoozed messages came back (#36) — either
+ * because their time arrived (the sweep) or because the user un-snoozed one. The inverse of
+ * {@link MailRemovedEvent}, which is what a *snooze* pushes: rows can only be dropped from a
+ * feed in place, never inserted into the right sorted position, so a return is a refetch cue.
+ */
+export interface MailUnsnoozedEvent {
+  messageIds: number[]
 }
 
 /**
@@ -323,6 +339,16 @@ export interface InboxMessage {
   snippet: string | null
   /** Gmail user labels on this message (#35); empty for non-Gmail accounts or unlabelled mail. */
   labels: string[]
+}
+
+/**
+ * A snoozed message (#36) — an inbox row plus when it comes back. The "Snoozed" view renders
+ * these; ordering is by `snoozeUntil` (soonest first), not by date, since the question the view
+ * answers is "what's waiting, and when".
+ */
+export interface SnoozedMessage extends InboxMessage {
+  /** Epoch ms this message returns to the inbox. */
+  snoozeUntil: number
 }
 
 /** Filters narrowing a full-text search (#33) — every field optional; omitted = no constraint. */
@@ -616,6 +642,9 @@ export interface IpcRequestMap {
     request: { messageId: number; name: string; op: 'add' | 'remove' }
     response: void
   }
+  /** `until` is epoch ms; `null` brings the message back now (un-snooze). */
+  'mail:snooze': { request: { messageId: number; until: number | null }; response: void }
+  'mail:listSnoozed': { request: void; response: SnoozedMessage[] }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }
   'folder:create': { request: { accountId: number; name: string }; response: void }
@@ -635,6 +664,7 @@ export interface IpcEventMap {
   'mail:flags': MailFlagsEvent
   'mail:labels': MailLabelsEvent
   'mail:removed': MailRemovedEvent
+  'mail:unsnoozed': MailUnsnoozedEvent
   'sync:progress': SyncProgressEvent
   'sync:connection': ConnectionStateEvent
   'outbox:changed': OutboxCounts
@@ -746,6 +776,7 @@ export const IpcEventChannels = [
   IpcChannel.MailFlags,
   IpcChannel.MailLabels,
   IpcChannel.MailRemoved,
+  IpcChannel.MailUnsnoozed,
   IpcChannel.SyncProgress,
   IpcChannel.SyncConnection,
   IpcChannel.OutboxChanged

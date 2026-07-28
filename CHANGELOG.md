@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Message snooze (#36, backend slice). A message can be hidden from the inbox until a chosen
+  time and comes back on its own. Snooze is the one mail action with no IMAP counterpart, so
+  it never goes through the offline outbox: a single `messages.snooze_until` column (migration
+  v9, with a partial index over the snoozed set) is the whole state machine. The inbox feed and
+  both unread tallies skip snoozed rows, so a hidden message stops lighting up its badge.
+  Snoozing reuses the existing `mail:removed` push to drop the row from open feeds; a return
+  pushes the new `mail:unsnoozed` and raises one OS notification for the batch. The scheduler
+  sweeps at startup (catching up on anything due while the app was closed), every 30 seconds,
+  and on OS wake. New `mail:snooze` / `mail:listSnoozed` IPC; the presets and the "Snoozed"
+  view are the UI slice.
+
 - Full-text mail search (#33, backend slice). An FTS5 index (`messages_fts`) over every
   message's subject, sender, recipients and body text, kept in step with the store by
   external-content triggers — so indexing rides the existing sync/body-fetch writes with
