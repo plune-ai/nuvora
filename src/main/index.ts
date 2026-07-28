@@ -13,6 +13,7 @@ import {
 } from '@main/mail/message'
 import { registerSendHandlers } from '@main/mail/send-ipc'
 import { registerFolderHandlers } from '@main/mail/folder-ipc'
+import { registerRuleHandlers } from '@main/mail/rules-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
@@ -248,6 +249,9 @@ app.whenReady().then(() => {
   })
   // Folder CRUD (#35): create/rename/delete a mailbox — the sidebar's folder-management surface.
   registerFolderHandlers(ipcMain, mailFolders)
+  // Rule CRUD (#38): the filter builder's surface. Pure DAO + JSON shaping — applying a rule to
+  // mail is a separate slice, and reuses the flag/move/label services rather than adding actions.
+  registerRuleHandlers(ipcMain, { dao })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

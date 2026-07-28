@@ -12,6 +12,8 @@ import type {
   IpcEventMap,
   MailMoveTarget,
   MailNewEvent,
+  MailRule,
+  MailRuleInput,
   ManualAccountInput,
   MessageBody,
   MessageFlagChanges,
@@ -101,6 +103,14 @@ export interface NuvoraApi {
   move: (messageId: number, target: MailMoveTarget) => Promise<void>
   /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */
   moveToFolder: (messageId: number, folderId: number) => Promise<void>
+  /** Every inbox rule, in evaluation order (#38). */
+  listRules: () => Promise<MailRule[]>
+  /** Create an inbox rule; it appends to the end of the evaluation order (#38). */
+  createRule: (rule: MailRuleInput) => Promise<MailRule>
+  /** Patch a rule — only the fields present are touched (#38); resolves null for an unknown id. */
+  updateRule: (id: number, patch: Partial<MailRuleInput>) => Promise<MailRule | null>
+  /** Delete an inbox rule (#38). */
+  deleteRule: (id: number) => Promise<void>
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) => Promise<void>
   /** Rename a folder (by id) on its server + update the local row (#35); rejects with the reason on failure. */

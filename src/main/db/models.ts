@@ -228,6 +228,33 @@ export type NewOutboxItem = {
   send_at?: number | null
 }
 
+/**
+ * An inbox rule (#38): conditions → actions, both stored as JSON (see `src/main/mail/rules.ts`
+ * for the shapes and why they aren't normalized). `account_id` NULL = every account.
+ */
+export interface Rule {
+  id: number
+  account_id: number | null
+  name: string
+  enabled: number
+  position: number
+  /** JSON array of `RuleCondition`. */
+  conditions: string
+  /** JSON array of `RuleAction`. */
+  actions: string
+  created_at: string
+  updated_at: string
+}
+
+export type NewRule = {
+  name: string
+  conditions: string
+  actions: string
+  account_id?: number | null
+  enabled?: number
+  position?: number
+}
+
 export interface AccountSecret {
   account_id: number
   ciphertext: Uint8Array

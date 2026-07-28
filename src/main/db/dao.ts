@@ -17,8 +17,10 @@ import type {
   NewLabel,
   NewMessage,
   NewOutboxItem,
+  NewRule,
   NewThread,
   OutboxItem,
+  Rule,
   Thread
 } from './models'
 
@@ -220,6 +222,17 @@ export interface OutboxRepo extends Repo<OutboxItem, NewOutboxItem> {
 }
 
 /**
+ * Inbox rules (#38). Ordering is the whole point of the finder: rules are evaluated in `position`
+ * order, so the list read is always sorted — there is no unordered "all rules" access path.
+ */
+export interface RuleRepo extends Repo<Rule, NewRule> {
+  /** Every rule, in evaluation order (the builder lists these; the engine filters to enabled). */
+  list(): Rule[]
+  /** The next free position — appends a new rule to the end of the order. */
+  nextPosition(): number
+}
+
+/**
  * Gmail label catalog (#35). Not a full `Repo`: labels are only ever inserted by name
  * during sync (never patched by id) and read per account for the sidebar/picker.
  */
@@ -267,6 +280,7 @@ export interface Dao {
   labels: LabelRepo
   messageLabels: MessageLabelRepo
   outbox: OutboxRepo
+  rules: RuleRepo
   secrets: SecretsRepo
 }
 
@@ -604,6 +618,20 @@ export function createDao(db: Database): Dao {
       update: (id: number, patch: Patch<OutboxItem>): boolean =>
         updateById(db, 'outbox_queue', id, patch, { touchUpdatedAt: true }),
       remove: (id: number): boolean => deleteById(db, 'outbox_queue', id)
+    },
+
+    rules: {
+      create: (data: NewRule): number => insert(db, 'rules', data),
+      get: (id: number): Rule | undefined => getById<Rule>(db, 'rules', id),
+      // Always position-ordered: evaluation order IS the semantics, and `id` breaks ties so two
+      // rules sharing a position still evaluate deterministically.
+      list: (): Rule[] => all<Rule>('SELECT * FROM rules ORDER BY position, id'),
+      nextPosition: (): number =>
+        one<{ next: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM rules')?.next ??
+        0,
+      update: (id: number, patch: Patch<Rule>): boolean =>
+        updateById(db, 'rules', id, patch, { touchUpdatedAt: true }),
+      remove: (id: number): boolean => deleteById(db, 'rules', id)
     },
 
     secrets: {

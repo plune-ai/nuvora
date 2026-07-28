@@ -70,6 +70,14 @@ export const IpcChannel = {
   MailMove: 'mail:move',
   /** Request/response: move a message to any folder, same account or another (cross-account) (#32). */
   MailMoveToFolder: 'mail:moveToFolder',
+  /** Request/response: every inbox rule, in evaluation order (#38). */
+  RulesList: 'rules:list',
+  /** Request/response: create an inbox rule; it appends to the end of the order (#38). */
+  RulesCreate: 'rules:create',
+  /** Request/response: update a rule — its conditions/actions, its name, enabled, or position (#38). */
+  RulesUpdate: 'rules:update',
+  /** Request/response: delete an inbox rule (#38). */
+  RulesDelete: 'rules:delete',
   /** Request/response: create a mailbox on the server + record it locally (#35). */
   FolderCreate: 'folder:create',
   /** Request/response: rename a mailbox on the server + update the local row (#35). */
@@ -562,6 +570,45 @@ export type SendErrorKind = 'auth' | 'transient' | 'permanent'
  */
 export type SaveDraftResult = { ok: true } | { ok: false; message: string }
 
+/** What an inbox rule's condition looks at (#38). */
+export type MailRuleField = 'from' | 'to' | 'subject' | 'hasAttachment'
+
+/** How it compares — `is` is the boolean test (`hasAttachment`); the rest are text tests (#38). */
+export type MailRuleOperator = 'contains' | 'equals' | 'is'
+
+export interface MailRuleCondition {
+  field: MailRuleField
+  op: MailRuleOperator
+  value: string | boolean
+}
+
+/**
+ * What a matching message gets done to it (#38). Each maps onto an existing action service, which
+ * is why the set is closed rather than a scripting hook.
+ */
+export type MailRuleAction =
+  | { type: 'move'; folderId: number }
+  | { type: 'label'; name: string }
+  | { type: 'markRead' }
+  | { type: 'delete' }
+
+/** An inbox rule as the builder edits it (#38). `accountId` null = applies to every account. */
+export interface MailRuleInput {
+  name: string
+  accountId: number | null
+  enabled: boolean
+  conditions: MailRuleCondition[]
+  actions: MailRuleAction[]
+  /** Evaluation order; omitted on create (a new rule appends to the end). */
+  position?: number
+}
+
+/** A stored inbox rule (#38) — its input shape plus the id and its settled position. */
+export interface MailRule extends MailRuleInput {
+  id: number
+  position: number
+}
+
 /**
  * A message queued for later delivery (#37). `id` is the outbox row id — the handle for cancelling
  * or editing it. The full {@link ComposedMessage} rides along so the composer can reopen it without
@@ -679,6 +726,13 @@ export interface IpcRequestMap {
   'mail:listSnoozed': { request: void; response: SnoozedMessage[] }
   'mail:move': { request: { messageId: number; target: MailMoveTarget }; response: void }
   'mail:moveToFolder': { request: { messageId: number; folderId: number }; response: void }
+  'rules:list': { request: void; response: MailRule[] }
+  'rules:create': { request: { rule: MailRuleInput }; response: MailRule }
+  'rules:update': {
+    request: { id: number; patch: Partial<MailRuleInput> }
+    response: MailRule | null
+  }
+  'rules:delete': { request: { id: number }; response: void }
   'folder:create': { request: { accountId: number; name: string }; response: void }
   'folder:rename': { request: { folderId: number; name: string }; response: void }
   'folder:delete': { request: { folderId: number }; response: void }
