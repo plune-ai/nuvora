@@ -176,6 +176,9 @@ const mailAPI = {
   /** Delete an inbox rule (#38). */
   deleteRule: (id: number) => invokeIpc(IpcChannel.RulesDelete, { id }),
 
+  /** Run the rules over existing inbox mail — all accounts, or one (#38). */
+  runRules: (accountId?: number) => invokeIpc(IpcChannel.RulesRun, { accountId }),
+
   /** Create a folder on an account's server + record it locally (#35); rejects with the reason on failure. */
   createFolder: (accountId: number, name: string) =>
     invokeIpc(IpcChannel.FolderCreate, { accountId, name }),

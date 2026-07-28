@@ -57,7 +57,10 @@ describe('storeEnvelopes', () => {
   it('parses an envelope into a message row', () => {
     const res = storeEnvelopes(dao, accountId, folderId, [msg(10, { flags: new Set(['\\Seen']) })])
 
-    expect(res).toEqual({ upserted: 1, attachments: 0 })
+    // #38: `ids` carries the stored rows so the rule engine can act on arriving mail.
+    expect(res).toMatchObject({ upserted: 1, attachments: 0 })
+    expect(res.ids).toHaveLength(1)
+    expect(dao.messages.get(res.ids[0])?.uid).toBe(10)
     const rows = dao.messages.listByFolder(folderId)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
@@ -250,7 +253,11 @@ describe('storeEnvelopes', () => {
   })
 
   it('stores an empty page without error', () => {
-    expect(storeEnvelopes(dao, accountId, folderId, [])).toEqual({ upserted: 0, attachments: 0 })
+    expect(storeEnvelopes(dao, accountId, folderId, [])).toEqual({
+      upserted: 0,
+      attachments: 0,
+      ids: []
+    })
     expect(dao.messages.listByFolder(folderId)).toEqual([])
   })
 })

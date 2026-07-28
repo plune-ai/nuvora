@@ -14,6 +14,7 @@ import {
 import { registerSendHandlers } from '@main/mail/send-ipc'
 import { registerFolderHandlers } from '@main/mail/folder-ipc'
 import { registerRuleHandlers } from '@main/mail/rules-ipc'
+import { createRuleRunner } from '@main/mail/rules-runner'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
@@ -96,7 +97,12 @@ app.whenReady().then(() => {
     dao,
     store: secretStore,
     attachmentStore,
-    getWindow: () => BrowserWindow.getAllWindows()[0] ?? null
+    getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,
+    // #38: the rule engine is built *after* the action services, which are built after this
+    // manager — but the manager must call into it when mail arrives. The closure resolves
+    // `mailRules` at call time (a finished sweep), long after wiring completes, so the cycle
+    // costs nothing but this indirection.
+    onNewMessages: (ids) => mailRules.applyToMessages(ids)
   })
   // Offline outbox (#31, #32): every send — and every read/star flag change — is persisted here
   // first, then delivered and replayed with backoff, so it never dies with a dropped connection.
@@ -148,6 +154,15 @@ app.whenReady().then(() => {
   // this service owns the server-first ordering + local mirror. No push — the renderer refetches
   // `mail:accounts` to pick up the changed folder list.
   const mailFolders = createMailFolders({ dao, manager: syncManager })
+  // Inbox rules (#38): matching lives in `rules.ts`; this only decides which existing action to
+  // call, so a rule inherits each one's optimistic write, renderer push and offline replay.
+  const mailRules = createRuleRunner({
+    dao,
+    setFlags: mailFlags.setFlags,
+    moveToFolder: mailMoves.moveToFolder,
+    moveToRole: mailMoves.moveToRole,
+    setLabel: mailLabels.setLabel
+  })
   // Snooze (#36): hide a message from the inbox until a chosen time, then bring it back. Local-only
   // — IMAP has no snooze, so this is the one mail action that never touches the outbox. A snooze
   // reuses the `mail:removed` push (the row leaves the feed exactly as a delete/archive would); the
@@ -251,7 +266,7 @@ app.whenReady().then(() => {
   registerFolderHandlers(ipcMain, mailFolders)
   // Rule CRUD (#38): the filter builder's surface. Pure DAO + JSON shaping — applying a rule to
   // mail is a separate slice, and reuses the flag/move/label services rather than adding actions.
-  registerRuleHandlers(ipcMain, { dao })
+  registerRuleHandlers(ipcMain, { dao, runOverInbox: mailRules.runOverInbox })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

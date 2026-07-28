@@ -165,6 +165,11 @@ export interface SyncManagerDeps {
   ensureBody?: typeof ensureBody
   /** Injected for tests. Defaults to a real abortable delay (the reconnect backoff wait). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  /**
+   * Called with the ids of mail that arrived during a sweep (#38) — the inbox-rule hook. Injected
+   * so the sync layer never imports the rule engine; absent (a rules-free manager) is a no-op.
+   */
+  onNewMessages?: (messageIds: number[]) => void
   /** Max accounts swept concurrently. Defaults to {@link SYNC_CONCURRENCY}. */
   concurrency?: number
   /** Max simultaneous IMAP connections per account. Defaults to {@link MAX_CONNECTIONS_PER_ACCOUNT}. */
@@ -332,7 +337,8 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       client = await openConn(account, deps.store)
       await runSync(client as unknown as SyncClient, deps.dao, account, {
         signal: controller.signal,
-        onProgress: emit
+        onProgress: emit,
+        onNewMessages: deps.onNewMessages
       })
       connError = undefined // a clean sweep clears any prior sync/connection error (#86)
     } catch (error) {

@@ -45,6 +45,15 @@ export interface SyncAccountOptions {
   onProgress?: (progress: SyncProgressEvent) => void
   /** Envelope page size, forwarded to #78. */
   pageSize?: number
+  /**
+   * Called once at the end of a sweep with the ids of mail that ARRIVED during it — the incremental
+   * path only (#38). Injected, so the sync layer never imports the rule engine; main wires it up.
+   *
+   * An initial sweep is deliberately excluded: it imports mail that already existed, and running
+   * rules over a mailbox's whole history on first sync would file thousands of messages nobody
+   * asked to have filed. The manual run covers existing mail, on demand.
+   */
+  onNewMessages?: (messageIds: number[]) => void
 }
 
 /** A selectable folder to sweep, with its resolved SPECIAL-USE role (#159). */
@@ -96,12 +105,14 @@ export async function syncAccount(
   account: Account,
   opts: SyncAccountOptions = {}
 ): Promise<void> {
-  const { signal, onProgress, pageSize } = opts
+  const { signal, onProgress, pageSize, onNewMessages } = opts
   const folders = await defaultListFolders(client)
 
   // New mail (an initial sweep or an incremental pickup) or an expunge (#84) changes thread
   // membership; a flag-only incremental pass leaves it untouched and must not trigger a rebuild.
   let storedAny = false
+  // Mail that ARRIVED during this sweep (#38) — handed to the rule engine once, at the end.
+  const arrived: number[] = []
   let folderIndex = 0
   for (const { name, role } of folders) {
     folderIndex += 1
@@ -117,6 +128,7 @@ export async function syncAccount(
       if (role != null && synced.role !== role) dao.folders.update(synced.id, { role })
       const res = await incrementalSyncFolder(client, dao, account, synced, { signal })
       if (res.newMessages > 0 || res.deletions > 0) storedAny = true
+      arrived.push(...res.newMessageIds)
       onProgress?.({
         accountId: account.id,
         folder: name,
@@ -188,6 +200,9 @@ export async function syncAccount(
   // that touched nothing but flags leaves thread membership unchanged, so a rebuild would
   // only churn thread ids (the stable-id reconcile is #85's follow-up, per the #81 note).
   if (storedAny) rebuildThreads(dao, account.id)
+  // #38: rules run after threading, once per sweep rather than per folder — a rule that moves a
+  // message must act on a store that has settled, and one call keeps the ordering obvious.
+  if (arrived.length > 0) onNewMessages?.(arrived)
   onProgress?.({
     accountId: account.id,
     folder: null,

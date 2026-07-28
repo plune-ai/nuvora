@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import { IpcChannel, type MailRule } from '@shared/ipc'
+import { IpcChannel, type MailRule, type MailRuleRunResult } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
 import type { Dao } from '@main/db/dao'
 import type { Rule } from '@main/db/models'
@@ -29,8 +29,17 @@ function toMailRule(row: Rule): MailRule | null {
   }
 }
 
-export function registerRuleHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void {
-  const { dao } = deps
+export interface RuleHandlerDeps {
+  dao: Dao
+  /**
+   * Run the rules over existing inbox mail (#38) — `createRuleRunner().runOverInbox`. Injected so
+   * the CRUD handlers stay pure DAO shaping and the runner's action seams live in one place.
+   */
+  runOverInbox: (accountId?: number) => MailRuleRunResult
+}
+
+export function registerRuleHandlers(ipcMain: IpcMain, deps: RuleHandlerDeps): void {
+  const { dao, runOverInbox } = deps
 
   const readRule = (id: number): MailRule | null => {
     const row = dao.rules.get(id)
@@ -79,4 +88,9 @@ export function registerRuleHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.RulesDelete, (req): void => {
     dao.rules.remove(req.id)
   })
+
+  // #38: "run the rules on existing mail". Synchronous by design — each action is an optimistic
+  // local write plus a queued IMAP op, so the work here is DB-bound, and the caller gets a count
+  // back rather than having to watch for pushes to settle.
+  handleIpc(ipcMain, IpcChannel.RulesRun, (req): MailRuleRunResult => runOverInbox(req.accountId))
 }
