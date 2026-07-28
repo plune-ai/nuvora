@@ -3,6 +3,7 @@ import {
   IpcChannel,
   type AccountSummary,
   type AttachmentSearchResult,
+  type IntegrationSummary,
   type ScheduledMessage,
   type SearchResultMessage
 } from '@shared/ipc'
@@ -17,6 +18,7 @@ import Composer from './Composer'
 import RulesManager from './RulesManager'
 import SignatureManager from './SignatureManager'
 import ContactManager from './ContactManager'
+import IntegrationPanel from './IntegrationPanel'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
@@ -101,6 +103,10 @@ function InboxApp(): React.JSX.Element {
   // whether the cheat-sheet is open.
   const [keymap, setKeymap] = useState<KeyMap>(() => loadKeyMap(window.localStorage))
   const [showShortcuts, setShowShortcuts] = useState(false)
+  // #43: the integrations offered in the sidebar, and which one's panel is open. The panel
+  // replaces the mail feed rather than sitting beside it — an embedded app wants the room.
+  const [integrations, setIntegrations] = useState<IntegrationSummary[]>([])
+  const [openIntegration, setOpenIntegration] = useState<string | null>(null)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -184,6 +190,21 @@ function InboxApp(): React.JSX.Element {
   const applyError = useCallback((e: unknown): void => {
     setError(errorText(e))
     setState('error')
+  }, [])
+
+  // #43: the integration list is fixed for the session (built-ins today, a catalog in #44), so it
+  // loads once rather than with each feed refresh.
+  useEffect(() => {
+    let active = true
+    window.mailAPI
+      .listIntegrations()
+      .then((list) => {
+        if (active) setIntegrations(list)
+      })
+      .catch((e) => console.error('[inbox] integrations failed to load:', e))
+    return () => {
+      active = false
+    }
   }, [])
 
   // Load on mount and whenever the selection changes; `active` guards a stale response from
@@ -481,6 +502,9 @@ function InboxApp(): React.JSX.Element {
     if (selected === 'scheduled') reload()
   })
 
+  // #43: resolved rather than asserted — a stale id (an integration that went away) simply shows
+  // no panel instead of throwing.
+  const activeIntegration = integrations.find((i) => i.id === openIntegration) ?? null
   const inDrafts = selected === 'drafts'
   const inSnoozed = selected === 'snoozed'
   const inScheduled = selected === 'scheduled'
@@ -669,13 +693,22 @@ function InboxApp(): React.JSX.Element {
         onManageRules={() => setManagingRules(true)}
         onManageSignatures={() => setManagingSignatures(true)}
         onManageContacts={() => setManagingContacts(true)}
+        integrations={integrations}
+        openIntegration={openIntegration}
+        onOpenIntegration={setOpenIntegration}
       />
       <main
         className={`inbox-main${
           openMessageId != null || previewAttachment != null ? ' inbox-main--split' : ''
         }`}
       >
-        {inAttachments ? (
+        {activeIntegration ? (
+          <IntegrationPanel
+            key={activeIntegration.id}
+            integration={activeIntegration}
+            onClose={() => setOpenIntegration(null)}
+          />
+        ) : inAttachments ? (
           <AttachmentsFeed
             accounts={accounts}
             now={now}

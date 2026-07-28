@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Integration framework (#43). Third-party web apps can now be embedded beside the mail UI, each
+  in its own **persistent session partition** — a Slack login survives a restart and is invisible
+  to Telegram, and neither can see the session the mail accounts use. Embedded pages run with
+  `sandbox`, `contextIsolation`, no `nodeIntegration` and **no preload at all**, so none of the
+  app's API surface exists inside them. Permissions are **default-deny**: a request is granted only
+  if the integration declared it _and_ it's on a short host allow-list, which excludes camera and
+  microphone entirely. Only `https:` URLs may be embedded or navigated to, and `window.open` goes
+  to the OS browser rather than an Electron window the app would then have to secure. Views load
+  lazily on first use, stay loaded when hidden (switching apps shouldn't reload a chat client) and
+  the least recently used is unloaded once more than three are live. Built on `WebContentsView`;
+  `BrowserView`, named in the original issue, has been deprecated since Electron 30. A user-editable
+  catalog is the next issue; four built-ins ship to prove the framework.
+
 - Configurable keyboard shortcuts (#42). The keystroke-to-action mapping introduced in #41 is now
   data rather than code: a scheme covering navigation, open, reply / reply-all / forward, archive,
   delete, read and star toggles, compose, search, account switching and help. `?` opens a

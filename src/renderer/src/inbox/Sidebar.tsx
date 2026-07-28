@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { AccountSummary } from '@shared/ipc'
+import type { AccountSummary, IntegrationSummary } from '@shared/ipc'
 import { accountColor, accountLabel, labelColour, totalUnread } from './util'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
@@ -27,6 +27,11 @@ export interface SidebarProps {
   onManageSignatures?: () => void
   /** Open the contact manager (#40). A modal, for the same reason. */
   onManageContacts?: () => void
+  /** Integrations available to embed (#43); each is a button that opens its panel. */
+  integrations?: IntegrationSummary[]
+  /** Which integration's panel is open, if any. */
+  openIntegration?: string | null
+  onOpenIntegration?: (id: string) => void
 }
 
 function Badge({ count, muted }: { count: number; muted?: boolean }): React.JSX.Element | null {
@@ -84,7 +89,10 @@ function Sidebar({
   onFoldersChanged,
   onManageRules,
   onManageSignatures,
-  onManageContacts
+  onManageContacts,
+  integrations,
+  openIntegration,
+  onOpenIntegration
 }: SidebarProps): React.JSX.Element {
   // The folder currently under a message drag (#35.1), highlighted as the drop target; null when none.
   const [dragOverId, setDragOverId] = useState<number | null>(null)
@@ -368,6 +376,28 @@ function Sidebar({
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Signatures…</span>
         </button>
+      ) : null}
+
+      {/* Integrations (#43): each embeds a third-party web app beside the mail UI, in its own
+          isolated session. Their own group, above the configuration entries. */}
+      {integrations && integrations.length > 0 ? (
+        <>
+          <div className="sidebar__title sidebar__title--section">Apps</div>
+          {integrations.map((integration) => (
+            <button
+              key={integration.id}
+              type="button"
+              className={`sidebar__item${openIntegration === integration.id ? ' sidebar__item--active' : ''}`}
+              aria-current={openIntegration === integration.id ? 'true' : undefined}
+              onClick={() => onOpenIntegration?.(integration.id)}
+            >
+              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
+                {integration.icon}
+              </span>
+              <span className="sidebar__label">{integration.name}</span>
+            </button>
+          ))}
+        </>
       ) : null}
 
       {/* Contacts (#40): configuration alongside Rules and Signatures. */}

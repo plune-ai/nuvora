@@ -137,6 +137,66 @@
   white-space: pre-wrap;
 }
 
+/* Integration panel (#43): a reserved box the main process layers a native view over. */
+.integration {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.integration__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.integration__icon {
+  font-size: 16px;
+}
+
+.integration__name {
+  font-weight: 600;
+}
+
+.integration__permissions {
+  color: var(--nv-text-muted);
+  font-size: 11px;
+}
+
+.integration__unload {
+  margin-left: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Stays empty on purpose — the embedded view is positioned over it, outside the React tree. */
+.integration__surface {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--nv-surface);
+}
+
+.sidebar__title--section {
+  margin-top: 8px;
+}
+
+.sidebar__square--app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  font-size: 14px;
+}
+
 /* Shortcut cheat-sheet + editor (#42). */
 .shortcuts__presets {
   display: flex;

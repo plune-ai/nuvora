@@ -9,6 +9,7 @@ import type {
   ConnectionTestResult,
   DownloadResult,
   InboxMessage,
+  IntegrationSummary,
   IpcEventMap,
   MailContact,
   MailContactGroup,
@@ -25,6 +26,7 @@ import type {
   MessageFlagChanges,
   NetworkChangedResult,
   OAuthAccountResult,
+  PanelBounds,
   PickedAttachment,
   ReplyContext,
   AttachmentSearchFilters,
@@ -119,6 +121,16 @@ export interface NuvoraApi {
   deleteRule: (id: number) => Promise<void>
   /** Run the rules over existing inbox mail — all accounts, or one (#38). */
   runRules: (accountId?: number) => Promise<MailRuleRunResult>
+  /** The integrations available to embed beside the mail UI (#43). */
+  listIntegrations: () => Promise<IntegrationSummary[]>
+  /** Show an integration in the given panel bounds, loading it on first use (#43). */
+  showIntegration: (id: string, bounds: PanelBounds) => Promise<void>
+  /** Hide the visible integration without unloading it (#43). */
+  hideIntegration: () => Promise<void>
+  /** Move/resize the visible integration as its panel changes (#43). */
+  setIntegrationBounds: (bounds: PanelBounds) => Promise<void>
+  /** Unload an integration completely, freeing its process (#43). */
+  unloadIntegration: (id: string) => Promise<void>
   /** Every contact with its correspondence stats and group membership (#40). */
   listContacts: () => Promise<MailContact[]>
   /** Create or update a contact by hand (#40); resolves null when the address is blank. */

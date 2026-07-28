@@ -80,6 +80,16 @@ export const IpcChannel = {
   RulesDelete: 'rules:delete',
   /** Request/response: run the rules over existing inbox mail, on demand (#38). */
   RulesRun: 'rules:run',
+  /** Request/response: the integrations available to embed in the sidebar (#43). */
+  IntegrationsList: 'integration:list',
+  /** Request/response: show an integration in the given panel bounds, loading it on first use (#43). */
+  IntegrationsShow: 'integration:show',
+  /** Request/response: hide the visible integration without unloading it (#43). */
+  IntegrationsHide: 'integration:hide',
+  /** Request/response: move/resize the visible integration as its panel changes (#43). */
+  IntegrationsSetBounds: 'integration:setBounds',
+  /** Request/response: unload an integration completely, freeing its process (#43). */
+  IntegrationsUnload: 'integration:unload',
   /** Request/response: every contact with its correspondence stats and groups (#40). */
   ContactsList: 'contact:list',
   /** Request/response: create or update a contact by hand (#40). */
@@ -636,6 +646,27 @@ export interface MailRule extends MailRuleInput {
 }
 
 /**
+ * An integration the sidebar can offer (#43). The URL isn't sent: the renderer never navigates to
+ * it — the embedded view lives in the main process, so the page a panel shows is main's decision.
+ */
+export interface IntegrationSummary {
+  id: string
+  name: string
+  /** Emoji for the sidebar button; no remote image is fetched to render one. */
+  icon: string
+  /** What it may be granted, for a "this app can…" line in the UI. */
+  permissions: string[]
+}
+
+/** Where the integration panel sits, in renderer CSS pixels (#43). */
+export interface PanelBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
  * A contact (#40). `messageCount` and `lastSeen` are **derived from stored mail**, not tracked
  * counters — so they can't disagree with the mailbox, and re-syncing a message can't inflate them.
  */
@@ -815,6 +846,11 @@ export interface IpcRequestMap {
   }
   'rules:delete': { request: { id: number }; response: void }
   'rules:run': { request: { accountId?: number }; response: MailRuleRunResult }
+  'integration:list': { request: void; response: IntegrationSummary[] }
+  'integration:show': { request: { id: string; bounds: PanelBounds }; response: void }
+  'integration:hide': { request: void; response: void }
+  'integration:setBounds': { request: { bounds: PanelBounds }; response: void }
+  'integration:unload': { request: { id: string }; response: void }
   'contact:list': { request: void; response: MailContact[] }
   'contact:save': { request: { contact: MailContactInput }; response: MailContact | null }
   'contact:delete': { request: { id: number }; response: void }
