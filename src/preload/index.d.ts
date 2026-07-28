@@ -30,7 +30,7 @@ import type {
 } from '@shared/ipc'
 
 /** Public bridge exposed on `window.mailAPI` by the preload process. */
-export interface MailbirdApi {
+export interface NuvoraApi {
   /** Request/response: fetch static app/runtime facts from main. */
   getInfo: () => Promise<AppInfo>
   /** Guess IMAP/SMTP settings for an email domain (#90). */
@@ -106,6 +106,6 @@ export interface MailbirdApi {
 declare global {
   interface Window {
     electron: ElectronAPI
-    mailAPI: MailbirdApi
+    mailAPI: NuvoraApi
   }
 }

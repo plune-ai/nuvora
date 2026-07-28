@@ -1,10 +1,10 @@
 {
-  "name": "mailbird",
+  "name": "nuvora",
   "version": "1.0.0",
-  "description": "Cross-platform desktop email client (Mailbird-style)",
+  "description": "Email without noise. All your accounts, calendar, and replies in one calm workspace.",
   "main": "./out/main/index.js",
   "author": "plune-ai",
-  "homepage": "https://github.com/plune-ai/mailbird",
+  "homepage": "https://github.com/plune-ai/nuvora",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
