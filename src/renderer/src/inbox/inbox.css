@@ -137,6 +137,61 @@
   white-space: pre-wrap;
 }
 
+/* Inline reply (#41): a compact reply box under the expanded message. */
+.inline-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-selected);
+}
+
+.inline-reply__text {
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.inline-reply__templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inline-reply__template {
+  padding: 3px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.inline-reply__template:hover:not(:disabled) {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+.inline-reply__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-reply__hint {
+  margin-left: auto;
+  color: var(--nv-text-muted);
+  font-size: 11px;
+}
+
 /* Contact completion (#40): a floating list under a recipient field. */
 .recipients {
   position: relative;
