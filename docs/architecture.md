@@ -290,6 +290,29 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
 
+### Signatures (#39)
+
+Several signatures per account, one of them the account's default (migration v12). Both body forms
+are **stored, not derived**: a signed message is multipart, so a plain-text reader gets `body_text`
+rather than stripped tags, and deriving one from the other at send time would either lose the
+author's line breaks or leave markup in the text part. The "at most one default per account"
+invariant spans two rows, so `dao.signatures.setDefault` applies it in one transaction rather than
+leaving callers to do two updates and hope.
+
+This is the shape the feature took because the composer is deliberately **plain-text** — rich-text
+body and inline images are a deferred follow-up of #30. So the HTML lives _only_ in the signature:
+`toHtmlBody` escapes the typed body, converts its newlines to `<br>`, and appends the signature's
+markup. Nothing a user types can reach the HTML part unescaped, and a message with no signature has
+no HTML part at all — it stays plain text, exactly as before.
+
+In the composer the signature sits below the body, read-only, with its own picker. Keeping it out
+of the textarea is the point: switching signatures can't disturb what was typed, and the HTML form
+survives to make the message multipart. Which signature applies is **derived**, not stored by an
+effect — `draft.signature` is `undefined` until the user picks one, and that gap is what the
+account's default fills; `null` means "no signature", which is a decision and is honoured. A pick
+belonging to another account is treated as stale when the sender changes, so a message is never
+signed with the wrong identity.
+
 ### Inbox rules (#38)
 
 A rule is "when a message matches these conditions, do these things to it". The `rules` table

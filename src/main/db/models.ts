@@ -255,6 +255,29 @@ export type NewRule = {
   position?: number
 }
 
+/**
+ * A mail signature (#39). Both forms are stored rather than derived: a message goes out as
+ * multipart, so a plain-text reader gets `body_text` instead of stripped markup.
+ */
+export interface Signature {
+  id: number
+  account_id: number
+  name: string
+  body_html: string
+  body_text: string
+  is_default: number
+  created_at: string
+  updated_at: string
+}
+
+export type NewSignature = {
+  account_id: number
+  name: string
+  body_html?: string
+  body_text?: string
+  is_default?: number
+}
+
 export interface AccountSecret {
   account_id: number
   ciphertext: Uint8Array

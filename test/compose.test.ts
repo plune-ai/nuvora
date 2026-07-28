@@ -165,3 +165,61 @@ describe('draftFromComposed (#37)', () => {
     })
   })
 })
+
+describe('signature bodies (#39)', () => {
+  const signature = {
+    id: 1,
+    accountId: 1,
+    name: 'Work',
+    bodyText: 'Ada Lovelace\nAnalytical Engines Ltd',
+    bodyHtml: '<b>Ada Lovelace</b><br>Analytical Engines Ltd',
+    isDefault: true
+  }
+
+  it('leaves a message without a signature as plain text only', () => {
+    const msg = toComposedMessage(draft({ body: 'hello' }))
+    expect(msg.text).toBe('hello')
+    expect(msg.html).toBeUndefined() // no signature → nothing to make it multipart
+  })
+
+  it('appends the text form after the RFC 3676 delimiter', () => {
+    const msg = toComposedMessage(draft({ body: 'hello', signature }))
+    expect(msg.text).toBe('hello\n\n-- \nAda Lovelace\nAnalytical Engines Ltd')
+  })
+
+  it('builds an HTML part from the escaped body plus the signature markup', () => {
+    const msg = toComposedMessage(draft({ body: 'line one\nline two', signature }))
+    expect(msg.html).toBe(
+      '<div>line one<br>line two</div><br><b>Ada Lovelace</b><br>Analytical Engines Ltd'
+    )
+  })
+
+  it('escapes the body so typed markup can never reach the HTML part', () => {
+    // The whole safety story of "HTML signature over a plain-text composer": only the signature
+    // contributes markup, and the body is escaped on the way in.
+    const msg = toComposedMessage(
+      draft({ body: '<script>alert(1)</script> & "quotes"', signature })
+    )
+    expect(msg.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;')
+    expect(msg.html).not.toContain('<script>')
+  })
+
+  it('stays plain text when the signature has no HTML form', () => {
+    const msg = toComposedMessage(
+      draft({ body: 'hi', signature: { ...signature, bodyHtml: '  ' } })
+    )
+    expect(msg.html).toBeUndefined()
+    expect(msg.text).toContain('Ada Lovelace') // the text form still applies
+  })
+
+  it('leaves the body alone when the signature has no text form', () => {
+    const msg = toComposedMessage(draft({ body: 'hi', signature: { ...signature, bodyText: '' } }))
+    expect(msg.text).toBe('hi')
+  })
+
+  it('treats an explicitly cleared signature as none', () => {
+    const msg = toComposedMessage(draft({ body: 'hi', signature: null }))
+    expect(msg.text).toBe('hi')
+    expect(msg.html).toBeUndefined()
+  })
+})

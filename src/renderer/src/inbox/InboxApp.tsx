@@ -15,6 +15,7 @@ import AttachmentPreview from './AttachmentPreview'
 import ThreadView from './ThreadView'
 import Composer from './Composer'
 import RulesManager from './RulesManager'
+import SignatureManager from './SignatureManager'
 import ContextMenu, { type ContextMenuItem } from './ContextMenu'
 import { draftFromComposed, type ComposeDraft } from './compose'
 import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from './reply'
@@ -84,6 +85,8 @@ function InboxApp(): React.JSX.Element {
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([])
   // The rule builder (#38) — a modal over the inbox, open while true.
   const [managingRules, setManagingRules] = useState(false)
+  // The signature manager (#39) — a modal, like the rule builder.
+  const [managingSignatures, setManagingSignatures] = useState(false)
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -557,6 +560,7 @@ function InboxApp(): React.JSX.Element {
         onDropToFolder={dropToFolder}
         onFoldersChanged={reload}
         onManageRules={() => setManagingRules(true)}
+        onManageSignatures={() => setManagingSignatures(true)}
       />
       <main
         className={`inbox-main${
@@ -866,6 +870,9 @@ function InboxApp(): React.JSX.Element {
             reload()
           }}
         />
+      ) : null}
+      {managingSignatures ? (
+        <SignatureManager accounts={accounts} onClose={() => setManagingSignatures(false)} />
       ) : null}
       {menu}
     </div>

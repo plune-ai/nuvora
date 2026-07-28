@@ -15,6 +15,7 @@ import { registerSendHandlers } from '@main/mail/send-ipc'
 import { registerFolderHandlers } from '@main/mail/folder-ipc'
 import { registerRuleHandlers } from '@main/mail/rules-ipc'
 import { createRuleRunner } from '@main/mail/rules-runner'
+import { registerSignatureHandlers } from '@main/mail/signature-ipc'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
@@ -267,6 +268,9 @@ app.whenReady().then(() => {
   // Rule CRUD (#38): the filter builder's surface. Pure DAO + JSON shaping — applying a rule to
   // mail is a separate slice, and reuses the flag/move/label services rather than adding actions.
   registerRuleHandlers(ipcMain, { dao, runOverInbox: mailRules.runOverInbox })
+  // Signature CRUD (#39): pure DAO shaping. The composer assembles the multipart body itself —
+  // the signature's HTML is the only markup a message carries.
+  registerSignatureHandlers(ipcMain, { dao })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

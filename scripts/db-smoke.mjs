@@ -97,7 +97,8 @@ try {
     '008_gmail_labels.sql',
     '009_message_snooze.sql',
     '010_outbox_schedule.sql',
-    '011_rules.sql'
+    '011_rules.sql',
+    '012_signatures.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -127,7 +128,8 @@ try {
     'account_secrets',
     'labels',
     'message_labels',
-    'rules'
+    'rules',
+    'signatures'
   ]
   const tables = new Set(
     db
