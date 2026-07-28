@@ -25,6 +25,7 @@ import type {
   SearchFilters,
   SearchResultMessage,
   SendMessageResult,
+  SnoozedMessage,
   SyncCancelResult,
   ThreadView
 } from '@shared/ipc'
@@ -80,6 +81,10 @@ export interface NuvoraApi {
   setFlags: (messageId: number, changes: MessageFlagChanges) => Promise<void>
   /** Add/remove a Gmail label on a message (#35); optimistic — resolves once main has queued the STORE. */
   setLabel: (messageId: number, name: string, op: 'add' | 'remove') => Promise<void>
+  /** Hide a message from the inbox until `until` (epoch ms), or bring it back now with `null` (#36). */
+  snooze: (messageId: number, until: number | null) => Promise<void>
+  /** The snoozed feed — messages waiting to return, soonest first (#36). */
+  listSnoozed: () => Promise<SnoozedMessage[]>
   /** Delete (→ Trash) or archive a message (#32); optimistic — resolves once main has queued the move. */
   move: (messageId: number, target: MailMoveTarget) => Promise<void>
   /** Move a message to any folder — same account or cross-account (#32); optimistic, resolves once queued. */

@@ -94,7 +94,8 @@ try {
     '005_message_flags.sql',
     '006_messages_fts.sql',
     '007_attachments_fts.sql',
-    '008_gmail_labels.sql'
+    '008_gmail_labels.sql',
+    '009_message_snooze.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -102,6 +103,11 @@ try {
   for (const col of ['answered', 'deleted']) {
     assert.ok(messageCols.has(col), `missing messages.${col} after applying schema v5`)
   }
+  // #36: the snooze column plus its partial index — this is the only place the partial-index
+  // DDL (`WHERE snooze_until IS NOT NULL`) runs against the real engine.
+  assert.ok(messageCols.has('snooze_until'), 'missing messages.snooze_until after schema v9')
+  const indexes = new Set(db.pragma('index_list(messages)').map((i) => i.name))
+  assert.ok(indexes.has('idx_messages_snooze_until'), 'missing the v9 snooze partial index')
 
   const expectedTables = [
     'accounts',

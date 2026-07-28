@@ -215,7 +215,9 @@ On startup `initDatabase()` calls `runMigrations()`, which:
    with the schema change. Never edit a shipped migration or `001_init.sql`.
 2. Import it (`?raw`) in `src/main/db/migrations.ts` and append an entry to the
    `MIGRATIONS` array with the next version number and a short `name`.
-3. If it adds a table, extend `expectedTables` in `scripts/db-smoke.mjs`.
+3. Add the filename to the migration list in `scripts/db-smoke.mjs` — that loop is the only
+   place the DDL runs against the real (better-sqlite3) engine. If it adds a table, extend
+   `expectedTables` there too.
 
 The runner is unit-tested in `test/migrations.test.ts` (ordering, skip-applied,
 rollback); the real DDL is applied against the engine by `npm run smoke:db`.
@@ -287,6 +289,30 @@ parts, or bytes that couldn't be fetched — shows a metadata card, and every ca
   data URL (`src/main/security/csp.ts`). `previewKind` gates by MIME + size so only images and text are
   requested, capped at 25 MB (mirrored in the handler as `PREVIEW_MAX_BYTES`). Inline PDF preview is
   blocked by the CSP (`object-src`/`frame-src 'none'`) and would need a CSP change — a follow-up.
+
+### Message snooze (#36)
+
+Snooze is the one mail action with **no IMAP counterpart** — the protocol cannot express "hide
+this until Tuesday". So unlike flags, moves and labels, it never touches the offline outbox and
+is never reconciled against a server sweep: the single `messages.snooze_until` column (epoch ms,
+migration v9) is the whole state machine. Non-NULL = hidden; NULL = visible. The partial index
+`WHERE snooze_until IS NOT NULL` keeps it proportional to the snoozed set rather than the mailbox.
+
+`dao.messages.listInbox()` filters on `snooze_until IS NULL`, and so do both unread tallies — a
+message the user can't see must not keep lighting up a badge. `listSnoozed()` drives the Snoozed
+view, ordered by return time (soonest first) rather than by date, and is not folder-scoped: the
+row stays wherever it lives, only the inbox feed hides it.
+
+`src/main/mail/snooze.ts` owns the semantics. Snoozing writes the return time and pushes
+`mail:removed` — the same push a delete/archive uses, because from the feed's point of view the
+outcome is identical. `sweep()` clears every return time that has come due, pushes `mail:unsnoozed`
+(a refetch cue: rows can be dropped from a feed in place but not re-inserted in sorted position)
+and raises one OS notification for the batch. The clock and the notifier are injected, so the
+scheduler unit-tests against a frozen time with no timers and no Electron.
+
+The scheduler itself is a flat 30-second poll in `src/main/index.ts`, plus a sweep at startup
+(catching everything that came due while the app was closed) and one on `powerMonitor` resume
+(a slept machine doesn't run the interval). Worst case a message returns 30 s late.
 
 ### Secret storage (#24)
 

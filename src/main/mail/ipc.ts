@@ -5,6 +5,7 @@ import {
   type AttachmentSearchResult,
   type InboxMessage,
   type SearchResultMessage,
+  type SnoozedMessage,
   type ThreadView
 } from '@shared/ipc'
 import { handleIpc } from '@main/ipc'
@@ -80,6 +81,17 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.MailListByLabel, (req): InboxMessage[] =>
     withLabels(dao.messages.listByLabel(req.labelId))
   )
+
+  // #36: the snoozed feed — messages waiting to return, soonest first. Same lean projection +
+  // label fold as the inbox, plus the return time each row is sorted by.
+  handleIpc(ipcMain, IpcChannel.MailListSnoozed, (): SnoozedMessage[] => {
+    const rows = dao.messages.listSnoozed()
+    const byMsg = dao.messageLabels.listForMessages(rows.map((r) => r.id))
+    return rows.map((r) => ({
+      ...toInboxMessage(r, byMsg.get(r.id) ?? []),
+      snoozeUntil: r.snooze_until
+    }))
+  })
 
   // #33: full-text search over all stored mail. buildMatchQuery sanitises the raw text into
   // a safe FTS5 MATCH expression (empty → no results, not an error); the DAO ranks by bm25 and

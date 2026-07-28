@@ -56,6 +56,14 @@ export type InboxListRow = Pick<
   | 'snippet'
 >
 
+/**
+ * A snoozed message (#36): the lean inbox row plus the moment it comes back. Drives both the
+ * "Snoozed" view (ordered by when they return) and the sweep that wakes the due ones.
+ */
+export interface SnoozedListRow extends InboxListRow {
+  snooze_until: number
+}
+
 /** An `(id, unread)` count row — `id` is an account or folder id depending on the finder (#28). */
 export interface UnreadTally {
   id: number
@@ -164,6 +172,19 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    * per-label feed-mode; excludes locally-deleted rows.
    */
   listByLabel(labelId: number): InboxListRow[]
+  /**
+   * Snoozed feed (#36): every message with a pending return time, soonest first — the "Snoozed"
+   * view. Cross-account and cross-folder (snooze hides a row wherever it lives); excludes
+   * locally-deleted rows.
+   */
+  listSnoozed(): SnoozedListRow[]
+  /**
+   * Set (or clear, with `null`) a message's snooze time (#36); returns true if a row matched.
+   * Local-only — no IMAP counterpart, so nothing is queued for the server.
+   */
+  setSnooze(messageId: number, until: number | null): boolean
+  /** Snoozed messages whose return time has passed — the sweep's input (#36). */
+  dueSnoozed(now: number): SnoozedListRow[]
   /** Per-account unread INBOX count for the sidebar badges (#28). Accounts with none are absent. */
   inboxUnreadByAccount(): UnreadTally[]
   /** Per-folder unread count for the sidebar folder badges (#28). Folders with none are absent. */
@@ -327,7 +348,7 @@ export function createDao(db: Database): Dao {
           `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
                   m.date, m.seen, m.flagged, m.has_attachments, m.snippet
            FROM messages m JOIN folders f ON f.id = m.folder_id
-           WHERE f.name = 'INBOX' AND m.deleted = 0${filter}
+           WHERE f.name = 'INBOX' AND m.deleted = 0 AND m.snooze_until IS NULL${filter}
            ORDER BY m.date DESC, m.id DESC`,
           ...params
         )
@@ -353,17 +374,44 @@ export function createDao(db: Database): Dao {
            ORDER BY m.date DESC, m.id DESC`,
           labelId
         ),
+      listSnoozed: (): SnoozedListRow[] =>
+        // #36: ordered by when they come back (soonest first), not by date — the view answers
+        // "what's waiting for me and when". Not folder-scoped: snooze hides a row from the inbox
+        // feed, but the row itself stays wherever it lives, so the view follows `snooze_until`.
+        all<SnoozedListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet, m.snooze_until
+           FROM messages m
+           WHERE m.snooze_until IS NOT NULL AND m.deleted = 0
+           ORDER BY m.snooze_until ASC, m.id ASC`
+        ),
+      setSnooze: (messageId: number, until: number | null): boolean =>
+        db.prepare('UPDATE messages SET snooze_until = ? WHERE id = ?').run(until, messageId)
+          .changes > 0,
+      dueSnoozed: (now: number): SnoozedListRow[] =>
+        // The sweep's input (#36). Deleted rows are excluded — a message the user trashed while
+        // it was snoozed must not pop back with a notification.
+        all<SnoozedListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet, m.snooze_until
+           FROM messages m
+           WHERE m.snooze_until IS NOT NULL AND m.snooze_until <= ? AND m.deleted = 0
+           ORDER BY m.snooze_until ASC, m.id ASC`,
+          now
+        ),
       inboxUnreadByAccount: (): UnreadTally[] =>
         all<UnreadTally>(
+          // #36: a snoozed message is out of sight, so it must be out of the badge too — else the
+          // sidebar keeps advertising unread mail the feed refuses to show.
           `SELECT m.account_id AS id, COUNT(*) AS unread
            FROM messages m JOIN folders f ON f.id = m.folder_id
-           WHERE f.name = 'INBOX' AND m.seen = 0 AND m.deleted = 0
+           WHERE f.name = 'INBOX' AND m.seen = 0 AND m.deleted = 0 AND m.snooze_until IS NULL
            GROUP BY m.account_id`
         ),
       unreadByFolder: (): UnreadTally[] =>
         all<UnreadTally>(
           `SELECT folder_id AS id, COUNT(*) AS unread
-           FROM messages WHERE seen = 0 AND deleted = 0
+           FROM messages WHERE seen = 0 AND deleted = 0 AND snooze_until IS NULL
            GROUP BY folder_id`
         ),
       uidsByFolder: (folderId: number): number[] =>

@@ -1,4 +1,4 @@
-import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor, Notification } from 'electron'
 import type { OpenDialogOptions } from 'electron'
 import { join, basename } from 'path'
 import { copyFile, readFile, stat } from 'node:fs/promises'
@@ -17,6 +17,7 @@ import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
 import { createMailMoves } from '@main/mail/moves'
+import { createMailSnooze } from '@main/mail/snooze'
 import { createMailFolders } from '@main/mail/folders'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
@@ -146,6 +147,26 @@ app.whenReady().then(() => {
   // this service owns the server-first ordering + local mirror. No push — the renderer refetches
   // `mail:accounts` to pick up the changed folder list.
   const mailFolders = createMailFolders({ dao, manager: syncManager })
+  // Snooze (#36): hide a message from the inbox until a chosen time, then bring it back. Local-only
+  // — IMAP has no snooze, so this is the one mail action that never touches the outbox. A snooze
+  // reuses the `mail:removed` push (the row leaves the feed exactly as a delete/archive would); the
+  // return pushes `mail:unsnoozed` and raises an OS notification.
+  const mailSnooze = createMailSnooze({
+    dao,
+    emitRemoved: (event) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.MailRemoved, event)
+    },
+    emitUnsnoozed: (event) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.MailUnsnoozed, event)
+    },
+    // Injected so the service stays Electron-free; silently skipped where the OS has no
+    // notification support rather than failing the return.
+    notify: (title, body) => {
+      if (Notification.isSupported()) new Notification({ title, body }).show()
+    }
+  })
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -186,6 +207,8 @@ app.whenReady().then(() => {
     setLabel: mailLabels.setLabel,
     move: mailMoves.moveToRole,
     moveToFolder: mailMoves.moveToFolder,
+    snooze: (messageId, until) =>
+      until == null ? mailSnooze.unsnooze(messageId) : mailSnooze.snooze(messageId, until),
     saveAttachment,
     readAttachment
   })
@@ -232,9 +255,12 @@ app.whenReady().then(() => {
   // reconnect is aborted and superseded). Coalesce on a short timer only if that ever churns.
   // #31: connectivity restored also replays the outbox — a queued send retries at once (backoff
   // reset) instead of waiting out its exponential wait, mirroring the push re-arm above.
+  // #36: a slept machine doesn't run the snooze interval, so mail due during sleep returns on
+  // wake instead of waiting out the next tick.
   powerMonitor.on('resume', () => {
     syncManager.rearmWatchers()
     void outbox.drain({ resetBackoff: true })
+    mailSnooze.sweep()
   })
   handleIpc(ipcMain, IpcChannel.NetworkChanged, ({ online }) => {
     if (online) {
@@ -245,6 +271,13 @@ app.whenReady().then(() => {
   })
   // Replay any mail left queued from a previous session (#31) once the app is up.
   void outbox.drain()
+  // Snooze scheduler (#36). The first sweep catches everything that came due while the app was
+  // closed — the inbox feed hides a row until its `snooze_until` is cleared, so a message with no
+  // sweep behind it would stay hidden past its time.
+  // ponytail: a flat 30s poll instead of a timer armed at the next due moment — one line, and the
+  // worst case is a message returning up to 30s late. Arm a per-due timer only if that ever matters.
+  mailSnooze.sweep()
+  setInterval(() => mailSnooze.sweep(), 30_000)
   // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
   // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
   // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on
