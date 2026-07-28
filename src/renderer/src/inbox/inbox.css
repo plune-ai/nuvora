@@ -93,6 +93,11 @@
   background: linear-gradient(135deg, #a071e8 0%, #7b8794 100%);
 }
 
+/* Scheduled feed (#37) — outbound counterpart of snoozed, warmed toward the send action. */
+.sidebar__square--scheduled {
+  background: linear-gradient(135deg, #4c8dff 0%, #a071e8 100%);
+}
+
 .sidebar__label {
   flex: 1 1 auto;
   overflow: hidden;
@@ -1291,6 +1296,87 @@
   gap: 8px;
   color: var(--nv-text-muted);
   font-size: 13px;
+}
+
+/* Scheduled feed (#37): a plain list — a handful of queued sends, so no virtualization. */
+.scheduled-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.scheduled-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px 12px 24px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.scheduled-row__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scheduled-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.scheduled-row__to {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.scheduled-row__when {
+  flex: 0 0 auto;
+  color: var(--nv-text);
+  font-size: 12px;
+}
+
+.scheduled-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.scheduled-row__from {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.scheduled-row__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+
+/* Send-later picker in the composer footer (#37). */
+.compose__schedule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compose__schedule input {
+  padding: 4px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 6px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
 }
 
 .inbox-snoozebar__label input {

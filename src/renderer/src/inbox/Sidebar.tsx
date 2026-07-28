@@ -6,12 +6,12 @@ import ContextMenu from './ContextMenu'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
- * (#159), the snoozed messages waiting to return (#36), the attachments search across all mail
- * (#34.2), or one Gmail label's feed (#35 — `{ label }` carries the label id so it can't collide
- * with an account id).
+ * (#159), the snoozed messages waiting to return (#36), the messages queued to send later (#37),
+ * the attachments search across all mail (#34.2), or one Gmail label's feed (#35 — `{ label }`
+ * carries the label id so it can't collide with an account id).
  */
 export type InboxSelection =
-  number | 'all' | 'drafts' | 'snoozed' | 'attachments' | { label: number }
+  number | 'all' | 'drafts' | 'snoozed' | 'scheduled' | 'attachments' | { label: number }
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -140,6 +140,18 @@ function Sidebar({
       >
         <span className="sidebar__square sidebar__square--snoozed" aria-hidden="true" />
         <span className="sidebar__label">Snoozed</span>
+      </button>
+
+      {/* Scheduled feed (#37): messages queued for a chosen moment. Cross-account and unbadged
+          like Drafts and Snoozed — outbound mail waiting on a clock isn't unread mail. */}
+      <button
+        type="button"
+        className={`sidebar__item${selected === 'scheduled' ? ' sidebar__item--active' : ''}`}
+        aria-current={selected === 'scheduled' ? 'true' : undefined}
+        onClick={() => onSelect('scheduled')}
+      >
+        <span className="sidebar__square sidebar__square--scheduled" aria-hidden="true" />
+        <span className="sidebar__label">Scheduled</span>
       </button>
 
       {/* Attachments search (#34.2): a global entry that searches attachment names/types across

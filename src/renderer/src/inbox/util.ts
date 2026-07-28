@@ -76,6 +76,26 @@ export function errorText(e: unknown): string {
   return String(e)
 }
 
+/**
+ * Turn the value of an `<input type="datetime-local">` into an epoch ms, or null when it is blank,
+ * unparseable, or already past — the three cases where there is nothing to schedule. The input
+ * carries no timezone, so `new Date(value)` reads it as local time, which is what the user picked.
+ *
+ * Shared by snooze (#36) and send-later (#37): both ask the same question of the same input.
+ */
+export function parseFutureLocalTime(value: string, now: number = Date.now()): number | null {
+  const at = new Date(value).getTime()
+  if (!Number.isFinite(at) || at <= now) return null
+  return at
+}
+
+/** `YYYY-MM-DDTHH:MM` in local time — the `min` attribute / initial value of a datetime picker. */
+export function toDateTimeLocal(at: number): string {
+  const d = new Date(at)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 const MONTHS = [
   'Jan',
   'Feb',
@@ -90,6 +110,31 @@ const MONTHS = [
   'Nov',
   'Dec'
 ] as const
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+/**
+ * A moment in the future, phrased for a row: `Today 18:00` / `Tomorrow 08:00` for the near cases,
+ * a weekday within the coming week, then a date. Mirrors the shape of {@link formatMessageTime} —
+ * short enough to sit in a row without wrapping.
+ *
+ * Shared by the snoozed feed's return time (#36) and the scheduled feed's send time (#37).
+ */
+export function formatFutureTime(at: number, now: number = Date.now()): string {
+  const d = new Date(at)
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  // Compare calendar days, not elapsed hours: 23:00 → 01:00 is "tomorrow" even though it's 2h out.
+  const startOfToday = new Date(now)
+  startOfToday.setHours(0, 0, 0, 0)
+  const startOfThatDay = new Date(at)
+  startOfThatDay.setHours(0, 0, 0, 0)
+  const days = Math.floor((startOfThatDay.getTime() - startOfToday.getTime()) / 86_400_000)
+
+  if (days <= 0) return `Today ${time}`
+  if (days === 1) return `Tomorrow ${time}`
+  if (days < 7) return `${WEEKDAYS[d.getDay()]} ${time}`
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`
+}
 
 /**
  * Compact, mailbox-style timestamp: `HH:MM` for today, `d Mon` within this year, and
