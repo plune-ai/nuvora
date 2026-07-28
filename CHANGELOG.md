@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Contact manager (#40). Contacts are collected automatically from the mail itself — every stored
+  envelope's sender and recipients — and the `contacts` table needed no new columns for it: how
+  often someone has written and when they last did are derived from stored mail at read time, so
+  they can't drift the way a counter would when sync re-upserts a message. Migration v13 adds only
+  what isn't derivable (groups), plus an expression index that keeps the derivation a lookup rather
+  than a scan. A sidebar "Contacts…" modal lists everyone with their stats, an initials avatar and
+  toggleable group chips, and supports hand-editing. Recipient fields in the composer now complete
+  from the contact store, ranked by how often someone has written, replacing only the address being
+  typed. Avatars are initials rather than Gravatar deliberately: fetching one would send a hash of
+  every correspondent's address to a third party whenever the list opens.
+
 - Mail signatures (#39, store + plain-text slice). Several signatures per account, one of them
   the default a new message starts with (migration v12). Both body forms are stored rather than
   derived — a sent message goes out as multipart, so a plain-text reader gets the text form

@@ -137,6 +137,113 @@
   white-space: pre-wrap;
 }
 
+/* Contact completion (#40): a floating list under a recipient field. */
+.recipients {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.recipients > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recipients__list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 2px 0 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.recipients__option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nv-text);
+  font: inherit;
+  text-align: left;
+}
+
+.recipients__option:hover,
+.recipients__option:focus {
+  background: var(--nv-hover);
+}
+
+.recipients__email {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+/* Contact manager (#40): initials avatars and group chips. */
+.contacts__filter {
+  padding: 8px 20px;
+}
+
+.contacts__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.contacts__groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.contacts__group {
+  padding: 1px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 11px;
+}
+
+.contacts__group--on {
+  border-color: transparent;
+  background: var(--nv-selected);
+  color: var(--nv-text);
+}
+
+.contacts__new-group {
+  flex: 0 1 160px;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
 /* HTML signature editor (#39): a contenteditable surface with a formatting toolbar. */
 .sig-editor__toolbar {
   display: flex;

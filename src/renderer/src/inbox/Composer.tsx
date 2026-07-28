@@ -9,6 +9,7 @@ import {
   toDateTimeLocal
 } from './util'
 import { formatBytes } from './reading'
+import RecipientField from './RecipientField'
 
 export interface ComposerProps {
   /** Accounts available as the sender ("From"); reused from InboxApp so there's no second fetch. */
@@ -326,41 +327,46 @@ function Composer({
               </select>
             </label>
 
-            <label className="compose__field">
-              <span className="compose__label">To</span>
-              {/* Autofocus seeds focus inside the modal, so Escape-to-close and Tab work at once. */}
-              <input
+            {/* #40: each recipient field completes from the contact store. A `label` wrapping the
+                field would steal clicks meant for the suggestion list, so these use `htmlFor`. */}
+            <div className="compose__field">
+              <label className="compose__label" htmlFor="compose-to">
+                To
+              </label>
+              <RecipientField
+                id="compose-to"
                 className="compose__input"
-                type="text"
                 value={draft.to}
                 disabled={busy}
-                autoFocus
-                placeholder="name@example.com, another@example.com"
-                onChange={(e) => update('to', e.target.value)}
+                onChange={(v) => update('to', v)}
               />
-            </label>
+            </div>
 
-            <label className="compose__field">
-              <span className="compose__label">Cc</span>
-              <input
+            <div className="compose__field">
+              <label className="compose__label" htmlFor="compose-cc">
+                Cc
+              </label>
+              <RecipientField
+                id="compose-cc"
                 className="compose__input"
-                type="text"
                 value={draft.cc}
                 disabled={busy}
-                onChange={(e) => update('cc', e.target.value)}
+                onChange={(v) => update('cc', v)}
               />
-            </label>
+            </div>
 
-            <label className="compose__field">
-              <span className="compose__label">Bcc</span>
-              <input
+            <div className="compose__field">
+              <label className="compose__label" htmlFor="compose-bcc">
+                Bcc
+              </label>
+              <RecipientField
+                id="compose-bcc"
                 className="compose__input"
-                type="text"
                 value={draft.bcc}
                 disabled={busy}
-                onChange={(e) => update('bcc', e.target.value)}
+                onChange={(v) => update('bcc', v)}
               />
-            </label>
+            </div>
 
             <label className="compose__field">
               <span className="compose__label">Subject</span>
