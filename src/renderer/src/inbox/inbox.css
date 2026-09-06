@@ -2778,3 +2778,41 @@
   background: var(--nv-selected);
   font-weight: 600;
 }
+
+/* Undo send (#225): the countdown snackbar. */
+
+.undo-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: 10px;
+  background: var(--nv-surface);
+  box-shadow: 0 8px 24px rgba(20, 24, 31, 0.16);
+}
+
+.undo-bar__label {
+  font-size: 13px;
+  color: var(--nv-text);
+}
+
+.undo-bar__btn {
+  padding: 4px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: 999px;
+  background: var(--nv-surface);
+  color: var(--nv-accent, #4a7dff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.undo-bar__btn:hover {
+  background: var(--nv-hover);
+}

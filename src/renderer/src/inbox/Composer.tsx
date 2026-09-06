@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AccountSummary, MailSignature, SendErrorKind } from '@shared/ipc'
 import { emptyDraft, toComposedMessage, validateDraft, type ComposeDraft } from './compose'
+import { undoDeadline } from './undo-send'
 import {
   accountLabel,
   errorText,
@@ -27,6 +28,13 @@ export interface ComposerProps {
    */
   originDraftId?: number
   onClose: () => void
+  /**
+   * Undo send (#225): when provided, Send parks the message in the outbox for the grace
+   * window instead of sending at once, and calls this with the snackbar deadline. The parent
+   * closes the composer and shows the countdown; its Undo cancels and reopens prefilled.
+   * A scheduling failure degrades to the ordinary immediate send.
+   */
+  onUndoScheduled?: (scheduledId: number, deadline: number) => void
 }
 
 type SendStatus =
@@ -64,7 +72,8 @@ function Composer({
   initialDraft,
   title = 'New message',
   originDraftId,
-  onClose
+  onClose,
+  onUndoScheduled
 }: ComposerProps): React.JSX.Element {
   const [draft, setDraft] = useState<ComposeDraft>(
     () => initialDraft ?? emptyDraft(defaultAccountId)
@@ -156,6 +165,28 @@ function Composer({
       }
       const accountId = draft.accountId
       if (accountId == null) return // unreachable — validateDraft guarantees it; narrows the type
+      // #225: with undo-send wired, "Send" schedules the message for the grace window instead
+      // of sending at once; the snackbar's Undo cancels and reopens it prefilled. The origin
+      // draft stays as the safety net until delivery, exactly like a queued send (#31).
+      if (onUndoScheduled) {
+        setStatus({ kind: 'sending' })
+        try {
+          const message = toComposedMessage({ ...draft, signature: activeSignature })
+          const scheduled = await window.mailAPI.scheduleSend(
+            accountId,
+            message,
+            undoDeadline(Date.now())
+          )
+          if (scheduled.ok) {
+            onUndoScheduled(scheduled.id, undoDeadline(Date.now()))
+            return
+          }
+          // Scheduling refused (unknown account, past time) — fall through and send now rather
+          // than losing the send to a snackbar that can never appear.
+        } catch (err) {
+          console.error('[compose] undo-send scheduling failed; sending immediately:', err)
+        }
+      }
       setStatus({ kind: 'sending' })
       try {
         const result = await window.mailAPI.sendMessage(
@@ -180,7 +211,7 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, busy, originDraftId, activeSignature]
+    [draft, busy, originDraftId, activeSignature, onUndoScheduled]
   )
 
   // Schedule the message for a chosen moment (#37) instead of sending now. It goes through the
@@ -219,7 +250,7 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, busy, originDraftId, activeSignature]
+    [draft, busy, originDraftId, activeSignature, onUndoScheduled]
   )
 
   // Save the current draft to the server's Drafts folder (#159). Unlike Send, a draft needn't be
