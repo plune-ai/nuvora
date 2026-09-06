@@ -149,3 +149,19 @@ describe('the slack built-in (#46 acceptance)', () => {
     expect(slack?.permissions).toContain('notifications')
   })
 })
+
+describe('the productivity built-ins (#49)', () => {
+  it('embeds Asana, Todoist and Trello over https, each in its own persistent session', () => {
+    const ids = ['asana', 'todoist', 'trello']
+    for (const id of ids) {
+      const integration = BUILT_IN_INTEGRATIONS.find((i) => i.id === id)
+      expect(integration, id).toBeTruthy()
+      expect(integration!.url).toMatch(/^https:\/\//)
+      expect(partitionFor(integration!.id)).toBe(`persist:integration-${id}`)
+      expect(integration!.permissions).toContain('notifications')
+    }
+    // Partitions stay pairwise distinct across the whole catalog.
+    const partitions = BUILT_IN_INTEGRATIONS.map((i) => partitionFor(i.id))
+    expect(new Set(partitions).size).toBe(partitions.length)
+  })
+})

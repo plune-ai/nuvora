@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Asana, Todoist and Trello as embeddable apps (#49). The three task trackers join the built-in
+  catalog beside Slack, Telegram and WhatsApp — each in its own persistent session partition
+  (a login survives a restart; cookies never cross apps), with unread badges read off their page
+  titles like every embedded app. They appear in the sidebar's Apps section on the next launch;
+  the catalog seeds idempotently, and a user who never opens one never loads it.
 - Unread badges for embedded apps (#46). A sidebar app button now shows how much is waiting inside
   it — Slack's unread count, WhatsApp's, Telegram's. The count crosses the embedded page's isolation
   boundary the only way it honestly can: through its tab title, the one channel a web app already
