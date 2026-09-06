@@ -64,6 +64,27 @@ export const BUILT_IN_INTEGRATIONS: Integration[] = [
     url: 'https://calendar.google.com/',
     icon: '📅',
     permissions: ['notifications']
+  },
+  {
+    id: 'asana',
+    name: 'Asana',
+    url: 'https://app.asana.com/',
+    icon: '🔺',
+    permissions: ['notifications']
+  },
+  {
+    id: 'todoist',
+    name: 'Todoist',
+    url: 'https://app.todoist.com/',
+    icon: '✅',
+    permissions: ['notifications']
+  },
+  {
+    id: 'trello',
+    name: 'Trello',
+    url: 'https://trello.com/',
+    icon: '📋',
+    permissions: ['notifications']
   }
 ]
 
