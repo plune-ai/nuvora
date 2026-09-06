@@ -172,9 +172,12 @@ function InboxApp(): React.JSX.Element {
           : // #34.2 / #37: both scopes render their own feed, so the message list stays empty here.
             selected === 'attachments' || selected === 'scheduled'
             ? Promise.resolve<ListMessage[]>([])
-            : // #35: a label selection ({ label }) reads that label's cross-folder feed.
+            : // #35: a label selection ({ label }) reads that label's cross-folder feed; a folder
+              // selection ({ folder }) reads that folder's contents (#217).
               typeof selected === 'object'
-              ? window.mailAPI.listByLabel(selected.label)
+              ? 'label' in selected
+                ? window.mailAPI.listByLabel(selected.label)
+                : window.mailAPI.listFolder(selected.folder)
               : window.mailAPI.listInbox(selected === 'all' ? undefined : selected),
       // #37: only the Scheduled scope needs the queued sends; every other scope skips the query.
       selected === 'scheduled'
@@ -535,23 +538,32 @@ function InboxApp(): React.JSX.Element {
   const inSnoozed = selected === 'snoozed'
   const inScheduled = selected === 'scheduled'
   const inAttachments = selected === 'attachments'
-  const inLabel = typeof selected === 'object'
+  const inLabel = typeof selected === 'object' && 'label' in selected
+  // #217: a folder selection ({ folder }) — a real feed with full triage, like an account's.
+  const inFolder = typeof selected === 'object' && 'folder' in selected
   const selectedAccount =
     typeof selected === 'number' ? accounts.find((a) => a.id === selected) : null
   // The active label's display name (#35), looked up across every account's catalog for the header.
   const labelName =
-    typeof selected === 'object'
+    typeof selected === 'object' && 'label' in selected
       ? (accounts.flatMap((a) => a.labels).find((l) => l.id === selected.label)?.name ?? 'Label')
+      : ''
+  // The active folder's display name (#217), looked up across every account's folder list.
+  const folderName =
+    typeof selected === 'object' && 'folder' in selected
+      ? (accounts.flatMap((a) => a.folders).find((f) => f.id === selected.folder)?.name ?? 'Folder')
       : ''
   const scopeLabel = selectedAccount
     ? accountLabel(selectedAccount)
     : inLabel
       ? labelName
-      : inDrafts
+      : inFolder
         ? ''
-        : inSnoozed
-          ? 'Snoozed'
-          : 'All accounts'
+        : inDrafts
+          ? ''
+          : inSnoozed
+            ? 'Snoozed'
+            : 'All accounts'
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
   // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
@@ -768,15 +780,17 @@ function InboxApp(): React.JSX.Element {
                       ? 'Snoozed'
                       : inScheduled
                         ? 'Scheduled'
-                        : inLabel
-                          ? labelName
-                          : 'Inbox'}
+                        : inFolder
+                          ? folderName
+                          : inLabel
+                            ? labelName
+                            : 'Inbox'}
               </span>
               {searching ? (
                 searchState === 'ready' ? (
                   <span className="inbox-header__count">{results.length}</span>
                 ) : null
-              ) : !inDrafts && !inLabel && unread > 0 ? (
+              ) : !inDrafts && !inLabel && !inFolder && unread > 0 ? (
                 <span className="inbox-header__count">{unread}</span>
               ) : null}
               <input

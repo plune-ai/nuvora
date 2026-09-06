@@ -7,11 +7,19 @@ import ContextMenu from './ContextMenu'
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
  * (#159), the snoozed messages waiting to return (#36), the messages queued to send later (#37),
- * the attachments search across all mail (#34.2), or one Gmail label's feed (#35 — `{ label }`
- * carries the label id so it can't collide with an account id).
+ * the attachments search across all mail (#34.2), one Gmail label's feed (#35 — `{ label }`
+ * carries the label id so it can't collide with an account id), or one folder's contents
+ * (#217 — `{ folder }` carries the folder id; ids are unique across accounts).
  */
 export type InboxSelection =
-  number | 'all' | 'drafts' | 'snoozed' | 'scheduled' | 'attachments' | { label: number }
+  | number
+  | 'all'
+  | 'drafts'
+  | 'snoozed'
+  | 'scheduled'
+  | 'attachments'
+  | { label: number }
+  | { folder: number }
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -217,7 +225,9 @@ function Sidebar({
           {/* Expanded while the account is selected OR one of its labels is (a label feed is open),
               so picking a label doesn't collapse the label list out from under the next click. */}
           {selected === account.id ||
-          (typeof selected === 'object' && account.labels.some((l) => l.id === selected.label)) ? (
+          (typeof selected === 'object' &&
+            'label' in selected &&
+            account.labels.some((l) => l.id === selected.label)) ? (
             <div className="sidebar__folders">
               {account.folders.map((folder) =>
                 edit?.kind === 'rename' && edit.folderId === folder.id ? (
@@ -262,7 +272,29 @@ function Sidebar({
                     key={folder.id}
                     className={`sidebar__folder${
                       dragOverId === folder.id ? ' sidebar__folder--drag-over' : ''
+                    }${
+                      typeof selected === 'object' &&
+                      'folder' in selected &&
+                      selected.folder === folder.id
+                        ? ' sidebar__folder--active'
+                        : ''
                     }`}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={
+                      typeof selected === 'object' &&
+                      'folder' in selected &&
+                      selected.folder === folder.id
+                    }
+                    // #217: click a folder to open its contents — the same feed behavior as the
+                    // inbox scopes. Context menu and drag-drop are untouched.
+                    onClick={() => onSelect({ folder: folder.id })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        onSelect({ folder: folder.id })
+                      }
+                    }}
                     // Right-click → rename/delete menu (#35.2), the same surface as the message rows.
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -350,7 +382,10 @@ function Sidebar({
                 <div className="sidebar__labels">
                   <div className="sidebar__labels-title">Labels</div>
                   {account.labels.map((label) => {
-                    const active = typeof selected === 'object' && selected.label === label.id
+                    const active =
+                      typeof selected === 'object' &&
+                      'label' in selected &&
+                      selected.label === label.id
                     return (
                       <button
                         key={label.id}

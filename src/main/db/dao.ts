@@ -220,7 +220,12 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    * view. Cross-account and cross-folder (snooze hides a row wherever it lives); excludes
    * locally-deleted rows.
    */
-  listSnoozed(): SnoozedListRow[]
+  listSnoozed(): SnoozedListRow[] /**
+   * Folder feed (#217): one folder's messages, newest first, in the lean inbox projection.
+   * Excludes locally-deleted rows. Snoozed rows stay visible here — snooze hides a row from
+   * the *inbox feed*, but the row still lives in its folder.
+   */
+  listFolder(folderId: number): InboxListRow[]
   /**
    * Set (or clear, with `null`) a message's snooze time (#36); returns true if a row matched.
    * Local-only — no IMAP counterpart, so nothing is queued for the server.
@@ -527,6 +532,18 @@ export function createDao(db: Database): Dao {
            FROM messages m
            WHERE m.snooze_until IS NOT NULL AND m.deleted = 0
            ORDER BY m.snooze_until ASC, m.id ASC`
+        ),
+      listFolder: (folderId: number): InboxListRow[] =>
+        // #217: the sidebar's per-folder feed. No INBOX/snooze filtering here — a folder shows
+        // what lives in it (snooze hides from the inbox feed, not from the folder); deleted rows
+        // are dropped. Same lean projection + ordering as the other feeds.
+        all<InboxListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet
+           FROM messages m
+           WHERE m.folder_id = ? AND m.deleted = 0
+           ORDER BY m.date DESC, m.id DESC`,
+          folderId
         ),
       setSnooze: (messageId: number, until: number | null): boolean =>
         db.prepare('UPDATE messages SET snooze_until = ? WHERE id = ?').run(until, messageId)

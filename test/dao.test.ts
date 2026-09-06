@@ -343,3 +343,39 @@ describe('crud guards', () => {
     expect(dao.folders.update(folder, {})).toBe(false)
   })
 })
+
+describe('folder feed (#217)', () => {
+  it('lists one folder newest-first, excluding deleted rows, keeping snoozed ones', () => {
+    const acc = makeAccount()
+    const keep = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const other = dao.folders.create({ account_id: acc, name: 'Archive' })
+    const older = dao.messages.create({
+      account_id: acc,
+      folder_id: keep,
+      uid: 1,
+      subject: 'older',
+      date: 100
+    })
+    dao.messages.create({ account_id: acc, folder_id: keep, uid: 2, subject: 'newer', date: 200 })
+    dao.messages.create({
+      account_id: acc,
+      folder_id: keep,
+      uid: 3,
+      subject: 'deleted',
+      date: 300,
+      deleted: 1
+    })
+    dao.messages.create({
+      account_id: acc,
+      folder_id: other,
+      uid: 4,
+      subject: 'elsewhere',
+      date: 400
+    })
+    // Snooze hides from the inbox feed only — the folder still shows what lives in it.
+    dao.messages.setSnooze(older, 999_999_999_999)
+
+    const rows = dao.messages.listFolder(keep)
+    expect(rows.map((r) => r.subject)).toEqual(['newer', 'older'])
+  })
+})

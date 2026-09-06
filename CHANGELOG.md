@@ -287,6 +287,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Clicking a folder in the sidebar did nothing (#217). Folder rows were display-only — the feed
+  supported every scope except the folders it was listing. A folder now opens its contents,
+  newest first, with the same row behavior as the inbox (read/star, archive/delete, move,
+  multi-select, the reading pane), and the folder name titles the feed. Snoozed rows stay visible
+  in their folder: snooze hides a message from the inbox feed, not from where it lives.
+
 - A dead Google refresh token surfaced as a raw token-endpoint dump
   (`Google token endpoint returned 400: {"error": "invalid_grant"…}`) in the composer or wherever
   a token was needed, and there was no way in the UI to recover (#214). `invalid_grant` — a revoked
