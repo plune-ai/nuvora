@@ -170,6 +170,8 @@ export const IpcChannel = {
   SyncConnection: 'sync:connection',
   /** Push (main → renderer): the outbox queue changed — counts of unsent/sending/failed mail (#31). */
   OutboxChanged: 'outbox:changed',
+  /** Push (main → renderer): an embedded integration's unread badge changed (#46). */
+  IntegrationBadge: 'integration:badge',
   /** Request/response: cancel an account's in-flight initial sync (#82). */
   SyncCancel: 'sync:cancel',
   /** Request/response: renderer reports a network online/offline transition so main can
@@ -323,6 +325,19 @@ export interface OutboxCounts {
   sending: number
   /** Messages that exhausted retries or hit a hard reject and need attention — the "error" state. */
   failed: number
+}
+
+/**
+ * Payload for {@link IpcChannel.IntegrationBadge}: an embedded app's unread count changed (#46).
+ * `count` is read off the page's tab title — the one signal the host gets from outside the
+ * isolation boundary — and `null` clears the badge (the view was unloaded, its process gone).
+ * Only changes cross the wire, and a title with no count pushes nothing at all.
+ */
+export interface IntegrationBadgeEvent {
+  /** The integration's catalog id (the session-partition namespace). */
+  id: string
+  /** The unread count from the page title; null = clear the badge. */
+  count: number | null
 }
 
 /**
@@ -1177,6 +1192,7 @@ export interface IpcEventMap {
   'sync:progress': SyncProgressEvent
   'sync:connection': ConnectionStateEvent
   'outbox:changed': OutboxCounts
+  'integration:badge': IntegrationBadgeEvent
 }
 
 /**
@@ -1288,5 +1304,6 @@ export const IpcEventChannels = [
   IpcChannel.MailUnsnoozed,
   IpcChannel.SyncProgress,
   IpcChannel.SyncConnection,
-  IpcChannel.OutboxChanged
+  IpcChannel.OutboxChanged,
+  IpcChannel.IntegrationBadge
 ] as const satisfies readonly (keyof IpcEventMap)[]

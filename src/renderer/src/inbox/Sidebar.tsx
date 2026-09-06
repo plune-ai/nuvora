@@ -32,6 +32,8 @@ export interface SidebarProps {
   /** Which integration's panel is open, if any. */
   openIntegration?: string | null
   onOpenIntegration?: (id: string) => void
+  /** Unread counts per integration id, pushed from the embedded page titles (#46). */
+  integrationBadges?: Record<string, number | null>
   /** Open the app catalog (#44) — enable, disable, or add your own. */
   onManageIntegrations?: () => void
   /** Open the Google Calendar panel (#45), which reads the API with the account's own tokens. */
@@ -98,6 +100,7 @@ function Sidebar({
   integrations,
   openIntegration,
   onOpenIntegration,
+  integrationBadges,
   onManageIntegrations,
   onOpenCalendar,
   calendarOpen
@@ -406,20 +409,31 @@ function Sidebar({
               <span className="sidebar__label">Calendar</span>
             </button>
           ) : null}
-          {(integrations ?? []).map((integration) => (
-            <button
-              key={integration.id}
-              type="button"
-              className={`sidebar__item${openIntegration === integration.id ? ' sidebar__item--active' : ''}`}
-              aria-current={openIntegration === integration.id ? 'true' : undefined}
-              onClick={() => onOpenIntegration?.(integration.id)}
-            >
-              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                {integration.icon}
-              </span>
-              <span className="sidebar__label">{integration.name}</span>
-            </button>
-          ))}
+          {(integrations ?? []).map((integration) => {
+            // #46: the app's own unread count, read off its page title in main. Hidden while the
+            // app is open on screen — you're looking at it — and for a null (no information).
+            const unread = integrationBadges?.[integration.id]
+            const showBadge =
+              typeof unread === 'number' && unread > 0 && openIntegration !== integration.id
+            return (
+              <button
+                key={integration.id}
+                type="button"
+                className={`sidebar__item${openIntegration === integration.id ? ' sidebar__item--active' : ''}`}
+                aria-current={openIntegration === integration.id ? 'true' : undefined}
+                aria-label={showBadge ? `${integration.name}, ${unread} unread` : integration.name}
+                onClick={() => onOpenIntegration?.(integration.id)}
+              >
+                <span className="sidebar__square sidebar__square--app" aria-hidden="true">
+                  {integration.icon}
+                </span>
+                <span className="sidebar__label">{integration.name}</span>
+                {showBadge ? (
+                  <span className="sidebar__badge">{unread > 99 ? '99+' : unread}</span>
+                ) : null}
+              </button>
+            )
+          })}
           {onManageIntegrations ? (
             <button type="button" className="sidebar__item" onClick={onManageIntegrations}>
               <span className="sidebar__square sidebar__square--app" aria-hidden="true">

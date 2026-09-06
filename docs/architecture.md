@@ -327,6 +327,17 @@ live. `webContents.close()` is what frees the process — dropping the reference
 running. Views are children of the window but not owned by it, so `window-all-closed` tears them
 down explicitly, on macOS too.
 
+**Unread badges (#46).** The sidebar shows each embedded app's unread count, and it crosses the
+isolation boundary the only way it can: through the page's **tab title**. Slack (and the other
+chat web apps) maintain `(N) Title` for the browser tab they assume they live in; the host listens
+to `page-title-updated`, and `parseUnreadBadge` (in `contract.ts`, pure) reads the leading count.
+No preload exists inside the page — that is the point of the module — so there is no richer channel
+without giving up the isolation. The contract: only _changes_ push (`integration:badge`), a title
+with no count carries no information and leaves the last known badge alone, `0` is a real answer
+that clears the chip, and unloading the view (close, evict, disable) clears it — the process whose
+title said it is gone. The sidebar hides the badge while that app is open on screen: you're
+looking at it.
+
 ### Google services (#45)
 
 Calendar (and later Drive) are **not** embedded web apps: they read Google's API with the account's

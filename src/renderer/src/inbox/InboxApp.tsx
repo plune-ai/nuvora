@@ -109,6 +109,8 @@ function InboxApp(): React.JSX.Element {
   // replaces the mail feed rather than sitting beside it — an embedded app wants the room.
   const [integrations, setIntegrations] = useState<IntegrationSummary[]>([])
   const [openIntegration, setOpenIntegration] = useState<string | null>(null)
+  // #46: unread counts per integration id, pushed from main as the embedded pages' titles change.
+  const [integrationBadges, setIntegrationBadges] = useState<Record<string, number | null>>({})
   // #44: the app catalog modal — enable/disable and add custom apps.
   const [managingIntegrations, setManagingIntegrations] = useState(false)
   // #45: the calendar panel. First-party, so it isn't an integration id — just open or not.
@@ -506,6 +508,12 @@ function InboxApp(): React.JSX.Element {
     if (selected === 'scheduled') reload()
   })
 
+  // #46: an embedded app's unread count changed — patch that app's badge in place. A null count
+  // (the view was unloaded) records as null, which the sidebar treats as "no badge".
+  useIpcEvent(IpcChannel.IntegrationBadge, (evt) => {
+    setIntegrationBadges((badges) => ({ ...badges, [evt.id]: evt.count }))
+  })
+
   // #43: resolved rather than asserted — a stale id (an integration that went away) simply shows
   // no panel instead of throwing.
   const activeIntegration = integrations.find((i) => i.id === openIntegration) ?? null
@@ -699,6 +707,7 @@ function InboxApp(): React.JSX.Element {
         onManageContacts={() => setManagingContacts(true)}
         integrations={integrations}
         openIntegration={openIntegration}
+        integrationBadges={integrationBadges}
         onOpenIntegration={(id) => {
           setOpenIntegration(id)
           setCalendarOpen(false)

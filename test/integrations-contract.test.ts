@@ -5,6 +5,7 @@ import {
   GRANTABLE_PERMISSIONS,
   isEmbeddableUrl,
   isPermissionGranted,
+  parseUnreadBadge,
   partitionFor,
   validateIntegration,
   type Integration
@@ -111,5 +112,40 @@ describe('the built-in catalog', () => {
     expect(new Set(ids).size).toBe(ids.length)
     const partitions = ids.map(partitionFor)
     expect(new Set(partitions).size).toBe(partitions.length)
+  })
+})
+
+describe('parseUnreadBadge (#46)', () => {
+  it('reads the leading (N) count chat apps put in their tab title', () => {
+    expect(parseUnreadBadge('(3) Slack | #general')).toBe(3)
+    expect(parseUnreadBadge('(12) Alice, Bob | Slack')).toBe(12)
+    expect(parseUnreadBadge('  (7) Telegram Web')).toBe(7)
+  })
+
+  it('treats (0) as a real answer — nothing unread — that clears the badge', () => {
+    expect(parseUnreadBadge('(0) Slack')).toBe(0)
+  })
+
+  it('returns null when the title carries no count, keeping the last known badge', () => {
+    expect(parseUnreadBadge('Slack | #general')).toBeNull()
+    expect(parseUnreadBadge('')).toBeNull()
+    expect(parseUnreadBadge('(-2) Slack')).toBeNull()
+    expect(parseUnreadBadge('(abc) Slack')).toBeNull()
+  })
+
+  it('ignores counts deeper in the title — only the leading position is a badge', () => {
+    expect(parseUnreadBadge('Results (5 of 20)')).toBeNull()
+  })
+})
+
+describe('the slack built-in (#46 acceptance)', () => {
+  it('embeds the real Slack web app over https, in its own persistent session', () => {
+    const slack = BUILT_IN_INTEGRATIONS.find((i) => i.id === 'slack')
+    expect(slack).toBeTruthy()
+    expect(slack?.url).toBe('https://app.slack.com/client')
+    // persist: is what makes the login survive a restart; the per-integration slug is
+    // what keeps Slack's cookies invisible to Telegram and to the mail accounts.
+    expect(partitionFor(slack!.id)).toBe('persist:integration-slack')
+    expect(slack?.permissions).toContain('notifications')
   })
 })
