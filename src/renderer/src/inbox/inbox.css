@@ -2758,3 +2758,9 @@
   margin-left: 8px;
   white-space: nowrap;
 }
+
+/* Add-account wizard in a modal (#214): the onboarding content adapts to the composer shell. */
+.add-account-modal__body {
+  overflow-y: auto;
+  padding: 18px;
+}

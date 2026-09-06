@@ -27,6 +27,7 @@ import { buildReplyDraft, draftFromContext, replyTitle, type ReplyMode } from '.
 import { withReplyText } from './quick-reply'
 import { isTypingTarget, moveFocus } from './keyboard'
 import ShortcutHelp from './ShortcutHelp'
+import AddAccount from '../onboarding/AddAccount'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
@@ -98,6 +99,9 @@ function InboxApp(): React.JSX.Element {
   const [managingSignatures, setManagingSignatures] = useState(false)
   // The contact manager (#40) — likewise.
   const [managingContacts, setManagingContacts] = useState(false)
+  // #214: the add-account wizard, reachable with accounts present — re-running the OAuth flow
+  // for a known email refreshes that account's tokens in place, so this doubles as reconnect.
+  const [addingAccount, setAddingAccount] = useState(false)
   // #41: the message whose thread should open with its inline reply box already up. Cleared once
   // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
   const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
@@ -715,6 +719,7 @@ function InboxApp(): React.JSX.Element {
         onManageRules={() => setManagingRules(true)}
         onManageSignatures={() => setManagingSignatures(true)}
         onManageContacts={() => setManagingContacts(true)}
+        onAddAccount={() => setAddingAccount(true)}
         integrations={integrations}
         openIntegration={openIntegration}
         integrationBadges={integrationBadges}
@@ -1069,6 +1074,26 @@ function InboxApp(): React.JSX.Element {
       ) : null}
       {managingContacts ? (
         <ContactManager accounts={accounts} now={now} onClose={() => setManagingContacts(false)} />
+      ) : null}
+      {addingAccount ? (
+        <div className="compose-overlay" role="dialog" aria-modal="true" aria-label="Add account">
+          <div className="compose add-account-modal">
+            <header className="compose__header">
+              <span className="compose__title">Add account</span>
+              <button
+                type="button"
+                className="compose__close"
+                aria-label="Close"
+                onClick={() => setAddingAccount(false)}
+              >
+                ✕
+              </button>
+            </header>
+            <div className="add-account-modal__body">
+              <AddAccount />
+            </div>
+          </div>
+        </div>
       ) : null}
       {managingSignatures ? (
         <SignatureManager accounts={accounts} onClose={() => setManagingSignatures(false)} />

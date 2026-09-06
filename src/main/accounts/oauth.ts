@@ -136,6 +136,16 @@ async function requestGoogleToken(
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
+    // `invalid_grant` is Google's verdict that the durable grant itself is dead — a revoked
+    // approval, or a refresh token expired by Google (consent screens in Testing status issue
+    // 7-day tokens). Retrying can never fix it; only an interactive sign-in can (#214). Say
+    // that instead of dumping the endpoint body into a composer error line.
+    if (detail.includes('invalid_grant')) {
+      throw new OAuthError(
+        'NEEDS_REAUTH',
+        'Your Google sign-in has expired or was revoked — reconnect the account to continue.'
+      )
+    }
     throw new OAuthError(
       failCode,
       `Google token endpoint returned ${res.status}: ${detail.slice(0, 200)}`

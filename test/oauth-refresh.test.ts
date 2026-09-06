@@ -64,9 +64,21 @@ describe('refreshGoogleTokens', () => {
     await expect(
       refreshGoogleTokens(
         { refreshToken: 'rt', clientId: 'cid' },
-        fakeTokenFetch(400, 'invalid_grant')
+        fakeTokenFetch(400, 'unsupported_grant_type')
       )
     ).rejects.toMatchObject({ code: 'TOKEN_REFRESH_FAILED' })
+  })
+
+  it('maps invalid_grant to NEEDS_REAUTH — a dead grant needs a sign-in, not a retry (#214)', async () => {
+    await expect(
+      refreshGoogleTokens(
+        { refreshToken: 'rt', clientId: 'cid' },
+        fakeTokenFetch(400, '{"error": "invalid_grant", "error_description": "Bad Request"}')
+      )
+    ).rejects.toMatchObject({
+      code: 'NEEDS_REAUTH',
+      message: expect.stringContaining('reconnect')
+    })
   })
 
   it('throws NETWORK when the endpoint cannot be reached', async () => {

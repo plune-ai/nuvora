@@ -11,6 +11,7 @@ import {
   generateState,
   buildGoogleAuthUrl,
   exchangeCodeForTokens,
+  refreshGoogleTokens,
   decodeIdTokenEmail,
   loadGoogleOAuthConfig,
   runLoopbackAuth,
@@ -131,9 +132,32 @@ describe('exchangeCodeForTokens', () => {
     await expect(
       exchangeCodeForTokens(
         { code: 'c', verifier: 'v', clientId: 'cid', redirectUri: 'http://127.0.0.1:5' },
-        fakeTokenFetch(400, 'invalid_grant')
+        fakeTokenFetch(400, 'unsupported_grant_type')
       )
     ).rejects.toMatchObject({ code: 'TOKEN_EXCHANGE_FAILED' })
+  })
+
+  it('maps invalid_grant to NEEDS_REAUTH with guidance, not a raw dump (#214)', async () => {
+    // invalid_grant means the durable grant is dead (revoked, or expired by a Testing-status
+    // consent screen) — only an interactive sign-in can fix it, so say that.
+    await expect(
+      exchangeCodeForTokens(
+        { code: 'c', verifier: 'v', clientId: 'cid', redirectUri: 'http://127.0.0.1:5' },
+        fakeTokenFetch(400, '{"error": "invalid_grant", "error_description": "Bad Request"}')
+      )
+    ).rejects.toMatchObject({
+      code: 'NEEDS_REAUTH',
+      message: expect.stringContaining('reconnect')
+    })
+    await expect(
+      refreshGoogleTokens(
+        { refreshToken: 'rt', clientId: 'cid' },
+        fakeTokenFetch(400, 'invalid_grant')
+      )
+    ).rejects.toMatchObject({
+      code: 'NEEDS_REAUTH',
+      message: expect.stringContaining('reconnect')
+    })
   })
 })
 
