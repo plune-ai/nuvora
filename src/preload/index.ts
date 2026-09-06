@@ -10,6 +10,7 @@ import {
   type IpcRequestMap,
   type MailNewEvent
 } from '@shared/ipc'
+import type { NuvoraApi } from './index.d'
 
 /**
  * Typed `invoke`: sends a request on `channel` and awaits its response, both typed
@@ -53,7 +54,10 @@ function subscribe<C extends keyof IpcEventMap>(
 // the shared IPC contract. Request/response goes through `invokeIpc`; push events are
 // exposed as subscriptions that hand back an unsubscribe fn, so the renderer never
 // leaks `ipcRenderer` listeners.
-const mailAPI = {
+// Typed as the public surface the renderer compiles against (src/preload/index.d.ts): a method
+// added to the bridge without its declaration — or the reverse — is now a compile error, not a
+// silent d.ts drift that surfaces as `window.mailAPI.x is not a function` in production.
+const mailAPI: NuvoraApi = {
   /** Request/response: fetch static app/runtime facts from main. */
   getInfo: (): Promise<AppInfo> => invokeIpc(IpcChannel.GetInfo, undefined),
 
