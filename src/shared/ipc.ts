@@ -160,6 +160,8 @@ export const IpcChannel = {
   BackupRun: 'backup:run',
   /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
   MailExportMessage: 'mail:exportMessage',
+  /** Request/response: import .eml files (picked natively) into an account (#95/#234). */
+  MailImportEml: 'mail:importEml',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -959,6 +961,18 @@ export interface InvitePreview {
  */
 export type BackupResult = { ok: true; path: string } | { ok: false; message: string }
 
+/**
+ * Result of an .eml import (#95/#234): how many files became messages, how many were
+ * skipped (malformed or already imported — a cancel also lands here with zeros), and
+ * which folder received them.
+ */
+export interface ImportEmlResult {
+  ok: true
+  imported: number
+  skipped: number
+  folderId: number
+}
+
 /** Result of creating a calendar event (#50) — a refusal (blank title, backwards window) is data. */
 export type CalendarCreateResult =
   { ok: true; event: CalendarEventDto } | { ok: false; message: string }
@@ -1189,6 +1203,7 @@ export interface IpcRequestMap {
   }
   'backup:run': { request: void; response: BackupResult }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
+  'mail:importEml': { request: { accountId: number }; response: ImportEmlResult }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

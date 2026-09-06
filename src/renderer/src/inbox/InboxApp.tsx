@@ -30,6 +30,7 @@ import ShortcutHelp from './ShortcutHelp'
 import AddAccount from '../onboarding/AddAccount'
 import UndoSendBar from './UndoSendBar'
 import BackupModal from './BackupModal'
+import ImportMailModal from './ImportMailModal'
 import { UNDO_SEND_SECONDS } from './undo-send'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
@@ -111,6 +112,8 @@ function InboxApp(): React.JSX.Element {
   const [pendingUndo, setPendingUndo] = useState<{ id: number; deadline: number } | null>(null)
   // #94: the backup modal — explain, then copy the local store to a chosen folder.
   const [backingUp, setBackingUp] = useState(false)
+  // #95: the .eml import modal — choose an account, pick files, main parses and stores.
+  const [importingMail, setImportingMail] = useState(false)
   // #41: the message whose thread should open with its inline reply box already up. Cleared once
   // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
   const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
@@ -783,6 +786,7 @@ function InboxApp(): React.JSX.Element {
         onManageContacts={() => setManagingContacts(true)}
         onAddAccount={() => setAddingAccount(true)}
         onBackup={() => setBackingUp(true)}
+        onImportMail={() => setImportingMail(true)}
         integrations={integrations}
         openIntegration={activeIntegration ? activeIntegration.id : null}
         integrationBadges={integrationBadges}
@@ -1154,6 +1158,9 @@ function InboxApp(): React.JSX.Element {
         <UndoSendBar deadline={pendingUndo.deadline} onUndo={() => undoSend(pendingUndo.id)} />
       ) : null}
       {backingUp ? <BackupModal onClose={() => setBackingUp(false)} /> : null}
+      {importingMail ? (
+        <ImportMailModal accounts={accounts} onClose={() => setImportingMail(false)} />
+      ) : null}
       {addingAccount ? (
         <div className="compose-overlay" role="dialog" aria-modal="true" aria-label="Add account">
           <div className="compose add-account-modal">

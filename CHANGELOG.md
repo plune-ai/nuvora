@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Import .eml files (#234, the .eml slice of #95). A sidebar "Import mail…" modal picks a target
+  account and any number of .eml files — the format every client exports — and each becomes a real
+  stored message: envelope, body, snippet, real attachments on disk, reply chains threaded together,
+  all inside a per-account **Imported** folder. Already-imported Message-IDs are skipped, a
+  malformed file is skipped and counted rather than losing the rest of the batch, and imported mail
+  is marked read (it came from an archive the user already handled). `.mbox` and `.vcf` remain
+  follow-ups on #95.
 - Export a message as .eml (#230, another slice of #97). An "Export" action in the reading pane
   fetches the message's raw RFC 822 source straight from the server (on demand, whether or not the
   body was ever opened) and saves it under the subject's name through the usual save dialog —
