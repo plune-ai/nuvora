@@ -42,6 +42,17 @@ export function attachmentName(filename: string | null): string {
   return filename?.trim() || '(unnamed attachment)'
 }
 
+/**
+ * Is this attachment a calendar invitation (#50)? MIME `text/calendar` (with or
+ * without a method parameter) or an .ics/.ical filename — senders disagree on
+ * which they set, so both count. Drives the invite card in the reading pane.
+ */
+export function isCalendarInvite(mimeType: string | null, filename: string | null): boolean {
+  const mime = (mimeType ?? '').split(';')[0].trim().toLowerCase()
+  if (mime === 'text/calendar' || mime === 'application/ics') return true
+  return /\.(ics|ical)$/i.test((filename ?? '').trim())
+}
+
 /** What can be previewed inline (#34). Only images and text render in-app under the app CSP
  *  (`img-src data:`, no `blob:`/`object-src`/`frame-src`) — everything else gets a metadata card. */
 export type PreviewKind = 'image' | 'text' | 'none'

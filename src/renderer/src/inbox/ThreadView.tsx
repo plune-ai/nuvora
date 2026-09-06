@@ -12,6 +12,8 @@ import { formatBytes } from './reading'
 import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
 import InlineReply from './InlineReply'
+import InviteCard from './InviteCard'
+import { isCalendarInvite } from './attachments'
 
 type BodyState =
   | { status: 'loading' }
@@ -264,6 +266,7 @@ function MessageContent({
   }
 
   const { body } = state
+  const invites = body.attachments.filter((a) => isCalendarInvite(a.mimeType, a.filename))
   const download = (id: number): void => {
     setBusy(id)
     window.mailAPI
@@ -313,6 +316,16 @@ function MessageContent({
         />
       ) : null}
       <BodyFrame html={body.bodyHtml} text={body.bodyText} />
+      {/* #50: an .ics / text-calendar attachment is an invitation — parsed and offered
+          as RSVP buttons (or a plain "Add to calendar") above the file list. The file
+          itself stays downloadable below either way. */}
+      {invites.length > 0 ? (
+        <div className="invite-cards">
+          {invites.map((a) => (
+            <InviteCard key={a.id} attachmentId={a.id} />
+          ))}
+        </div>
+      ) : null}
       {body.attachments.length > 0 ? (
         <ul className="attach-list">
           {body.attachments.map((a) => (

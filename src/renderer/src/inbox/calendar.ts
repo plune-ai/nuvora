@@ -62,15 +62,21 @@ function clock(at: number): string {
 /**
  * An event's time, as a row shows it: `All day` when it is, a range when it ends later, and a
  * single time when start and end coincide (which is how a zero-length event arrives).
+ *
+ * Structural on purpose: it renders both Google events (#45) and the local calendar's
+ * display events (#50), which share only these three fields.
  */
-export function formatEventTime(event: GoogleCalendarEvent): string {
+export function formatEventTime(event: { allDay: boolean; start: number; end: number }): string {
   if (event.allDay) return 'All day'
   if (event.end > event.start) return `${clock(event.start)} – ${clock(event.end)}`
   return clock(event.start)
 }
 
 /** Is this event over? Used to dim what's already passed rather than hiding it mid-day. */
-export function isPast(event: GoogleCalendarEvent, now: number = Date.now()): boolean {
+export function isPast(
+  event: { allDay: boolean; start: number; end: number },
+  now: number = Date.now()
+): boolean {
   // An all-day event counts as past only once the day itself has ended.
   if (event.allDay) return startOfDay(now) > startOfDay(event.start)
   return Math.max(event.end, event.start) < now

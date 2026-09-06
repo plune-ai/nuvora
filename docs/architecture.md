@@ -374,6 +374,44 @@ The Drive button appears only for Google accounts, identified by `AccountSummary
 than an `@gmail.com` address — a Workspace account has its own domain, and offering the button
 elsewhere would lead to a consent prompt that cannot succeed.
 
+### The local calendar (#50)
+
+The calendar panel is no longer only a window into Google: `calendar_events` (migration v15) is
+Nuvora's **own** event store, and the panel's day/week/month views render it with a Google
+account's read-only events merged beside it (#45's API path is unchanged; Google events carry no
+local row and no editor). The store is deliberately native-only — no provider mirrors into it —
+which is what makes it writable without writing through someone's server.
+
+**iCal parsing** (`src/main/calendar/ical.ts`) is a hand-rolled RFC 5545 subset, not a library: an
+email invitation is one VCALENDAR with one VEVENT, and what the importer needs is the event's
+facts plus its participants — not recurrence (a recurring invite imports its first occurrence;
+RRULE expansion is a conscious follow-up) or alarms. Everything not understood is skipped, the
+way a parser facing the open internet must be. Four date shapes are handled: `VALUE=DATE`
+(all-day, local midnight, **exclusive** end — the next midnight), UTC (`Z`), zoned
+(`TZID=…` converted through `Intl`, the platform's own IANA database — two offset passes to land
+the right side of a DST edge) and floating (no zone — the user's local time, the only guess that
+doesn't move someone else's meeting onto the wrong wall). An all-punctuation or backwards file
+yields "no readable event" — a data result, and the attachment stays downloadable.
+
+**Invite import** upserts by `(account_id, uid)` — the UNIQUE index is the whole mechanism; SQLite
+treats NULLs as distinct, so a UID-less import always inserts. The update path rewrites the
+event's _facts_ and never touches `my_rsvp`, `remind_at` or `reminded`: an organizer's SEQUENCE
+bump must not erase what the user already answered or scheduled. `message_id` (FK to `messages`,
+SET NULL on mail delete) keeps the "open the invitation" link.
+
+**RSVP** records the answer locally and queues an ordinary outbox message to the organizer — no
+new send machinery — whose `text/calendar; method=REPLY` attachment carries the invite's UID +
+SEQUENCE and the responder's `PARTSTAT` on their own ATTENDEE line; that is what makes the reply
+machine-readable to the organizer's client rather than just a mail that looks like an answer.
+Answering your own event is refused with an explanation (the REPLY would loop back to its own
+sender), and an invite with no organizer still records the answer locally — "nobody to send to"
+is success, not failure.
+
+**Reminders** are snooze's calendar twin (#36): `remind_at` + a `reminded` flag is the state
+machine, the sweep rides the shared 30-second tick (startup catch-up + `powerMonitor` resume),
+and the notifier is injected so the module tests against a frozen clock. One notification per
+_batch_, not per event; a cancelled or already-over event consumes its reminder silently.
+
 ### The integration catalog (#44)
 
 #43 declared its integrations in code. The catalog moves that into a table (migration v14) and
