@@ -127,7 +127,18 @@ export async function fetchEvents(
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   })
   if (!res.ok) {
-    throw new Error(`Calendar request failed (${res.status})`)
+    // Google's error body names the actual cause — an API not enabled on the OAuth client's
+    // project, a workspace admin block, a missing scope — which is the difference between "fix
+    // the project config" and "try again later". Surface it; the bare status alone turned every
+    // failure into an endless, unexplainable Retry (#210).
+    let detail: string | null = null
+    try {
+      const body = (await res.json()) as { error?: { message?: unknown } }
+      if (typeof body?.error?.message === 'string') detail = body.error.message
+    } catch {
+      // No body or not JSON — the status alone is still reported.
+    }
+    throw new Error(`Calendar request failed (${res.status})${detail ? `: ${detail}` : ''}`)
   }
   return parseEvents(await res.json())
 }

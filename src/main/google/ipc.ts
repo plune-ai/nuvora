@@ -72,8 +72,11 @@ export function registerGoogleHandlers(ipcMain: IpcMain, deps: GoogleHandlerDeps
         return { ok: true, events }
       } catch (e) {
         // A network or API failure is an error the panel can retry — distinct from the
-        // consent-required state above, which needs a different button.
-        return { ok: false, reason: 'error', message: e instanceof Error ? e.message : String(e) }
+        // consent-required state above, which needs a different button. Log the reason: the
+        // message crosses to the panel, but it's also the one trace a dev session has (#210).
+        const message = e instanceof Error ? e.message : String(e)
+        console.error('[google] calendar fetch failed:', message)
+        return { ok: false, reason: 'error', message }
       }
     }
   )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AccountSummary,
   CalendarEventDto,
@@ -54,6 +54,13 @@ interface GoogleFetch {
   result: GoogleCalendarResult
 }
 
+/** The narrowed error outcome — the only shape the error footer reads. */
+interface GoogleFetchError {
+  accountId: number
+  email: string
+  result: { ok: false; reason: 'error'; message: string }
+}
+
 const MODES: { value: CalendarViewMode; label: string }[] = [
   { value: 'day', label: 'Day' },
   { value: 'week', label: 'Week' },
@@ -76,7 +83,8 @@ function CalendarPanel({ accounts, onClose }: CalendarPanelProps): React.JSX.Ele
   const [events, setEvents] = useState<DisplayEvent[]>([])
   const [state, setState] = useState<LoadState>('loading')
   const [googleHints, setGoogleHints] = useState<GoogleHint[]>([])
-  const [googleFailed, setGoogleFailed] = useState(false)
+  /** Google fetch failures with their actual reason — a bare "retry" hid the cause (#210). */
+  const [googleErrors, setGoogleErrors] = useState<GoogleFetchError[]>([])
   const [editor, setEditor] = useState<
     { kind: 'create'; start: number } | { kind: 'edit'; event: CalendarEventDto } | null
   >(null)
@@ -102,7 +110,7 @@ function CalendarPanel({ accounts, onClose }: CalendarPanelProps): React.JSX.Ele
       .then(([localEvents, googleResults]) => {
         const mergedGoogle: Parameters<typeof toDisplayEvents>[1] = []
         const hints: GoogleHint[] = []
-        let failed = false
+        const errors: GoogleFetchError[] = []
         for (const g of googleResults) {
           if (g.result.ok) {
             for (const e of g.result.events) {
@@ -111,13 +119,15 @@ function CalendarPanel({ accounts, onClose }: CalendarPanelProps): React.JSX.Ele
           } else if (g.result.reason === 'consent-required') {
             hints.push({ accountId: g.accountId, email: g.email })
           } else {
-            failed = true // a network/API miss — surfaced as one footer line, not a dead panel
+            // A network/API miss carries Google's own reason in the message — shown, not
+            // swallowed: a disabled Calendar API and a flaky network need different fixes (#210).
+            errors.push({ accountId: g.accountId, email: g.email, result: g.result })
           }
         }
         setLocalEvents(localEvents)
         setEvents(toDisplayEvents(localEvents, mergedGoogle))
         setGoogleHints(hints)
-        setGoogleFailed(failed)
+        setGoogleErrors(errors)
         setState('ready')
       })
       .catch((e) => {
@@ -218,19 +228,44 @@ function CalendarPanel({ accounts, onClose }: CalendarPanelProps): React.JSX.Ele
           <DayView anchor={anchor} now={now} events={events} onOpenEvent={setDetailsId} />
         ) : null}
 
-        {googleHints.length > 0 || googleFailed ? (
+        {googleHints.length > 0 || googleErrors.length > 0 ? (
           <div className="cal-footer">
             {googleHints.map((h) => (
               <ConnectHint key={h.accountId} hint={h} onConnected={load} />
             ))}
-            {googleFailed ? (
-              <p className="cal-footer__note">
-                A Google calendar couldn’t be loaded — its events may be missing.{' '}
-                <button type="button" onClick={load}>
-                  Retry
-                </button>
+            {googleErrors.map((g) => (
+              <p
+                key={g.accountId}
+                className="cal-footer__note cal-footer__note--error"
+                role="alert"
+              >
+                {g.email}’s calendar couldn’t be loaded: {g.result.message}
+                <span className="cal-footer__actions">
+                  <button type="button" onClick={load}>
+                    Retry
+                  </button>
+                  {/* The escape hatch (#210): a broken grant — revoked, wrong scopes, a moved
+                      project — can't be fixed by retrying. Drop it and start the consent over. */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.mailAPI
+                        .disconnectGoogle(g.accountId, 'calendar')
+                        .then(() => {
+                          setGoogleErrors((errs) => errs.filter((e) => e.accountId !== g.accountId))
+                          setGoogleHints((hints) => [
+                            ...hints,
+                            { accountId: g.accountId, email: g.email }
+                          ])
+                        })
+                        .catch((e) => console.error('[calendar] disconnect failed:', e))
+                    }}
+                  >
+                    Reconnect
+                  </button>
+                </span>
               </p>
-            ) : null}
+            ))}
           </div>
         ) : null}
       </div>
@@ -457,25 +492,48 @@ function ConnectHint({
   onConnected: () => void
 }): React.JSX.Element {
   const [connecting, setConnecting] = useState(false)
+  // The consent flow runs in the system browser and can outlive the user's patience (its own
+  // timeout is three minutes). "Cancel" stops *waiting* — the late promise result is ignored,
+  // so a consent completed after cancelling does nothing here until the next load (#210).
+  const ignoreResult = useRef(false)
+
+  const connect = useCallback((): void => {
+    ignoreResult.current = false
+    setConnecting(true)
+    window.mailAPI
+      .connectGoogle(hint.accountId, 'calendar')
+      .then((result) => {
+        if (ignoreResult.current) return
+        setConnecting(false)
+        if (result.ok) onConnected()
+      })
+      .catch(() => {
+        if (!ignoreResult.current) setConnecting(false)
+      })
+  }, [hint.accountId, onConnected])
+
+  const cancel = useCallback((): void => {
+    ignoreResult.current = true
+    setConnecting(false)
+  }, [])
+
   return (
     <p className="cal-footer__note">
       {hint.email}’s calendar isn’t connected.{' '}
-      <button
-        type="button"
-        disabled={connecting}
-        onClick={() => {
-          setConnecting(true)
-          window.mailAPI
-            .connectGoogle(hint.accountId, 'calendar')
-            .then((result) => {
-              setConnecting(false)
-              if (result.ok) onConnected()
-            })
-            .catch(() => setConnecting(false))
-        }}
-      >
-        {connecting ? 'Waiting for Google…' : 'Connect'}
-      </button>
+      {connecting ? (
+        <>
+          <button type="button" disabled>
+            Waiting for Google…
+          </button>{' '}
+          <button type="button" onClick={cancel}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={connect}>
+          Connect
+        </button>
+      )}
     </p>
   )
 }
