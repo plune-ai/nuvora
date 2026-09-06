@@ -328,6 +328,9 @@ const mailAPI: NuvoraApi = {
   /** Export a message's raw RFC 822 source as .eml to a user-chosen path (#230). */
   exportMessage: (messageId: number) => invokeIpc(IpcChannel.MailExportMessage, { messageId }),
 
+  /** Import .eml files (picked natively) into the given account (#95/#234). */
+  importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

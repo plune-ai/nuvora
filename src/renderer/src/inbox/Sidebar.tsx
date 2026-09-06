@@ -39,6 +39,8 @@ export interface SidebarProps {
   onAddAccount?: () => void
   /** Open the backup modal (#94): copy the local store to a chosen folder. */
   onBackup?: () => void
+  /** Open the .eml import modal (#95): parse exported messages into an account. */
+  onImportMail?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
   integrations?: IntegrationSummary[]
   /** Which integration's panel is open, if any. */
@@ -111,6 +113,7 @@ function Sidebar({
   onManageContacts,
   onAddAccount,
   onBackup,
+  onImportMail,
   integrations,
   openIntegration,
   onOpenIntegration,
@@ -509,6 +512,14 @@ function Sidebar({
         <button type="button" className="sidebar__item" onClick={onBackup}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Backup…</span>
+        </button>
+      ) : null}
+
+      {/* #95: import .eml exports from another client into an account. */}
+      {onImportMail ? (
+        <button type="button" className="sidebar__item" onClick={onImportMail}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Import mail…</span>
         </button>
       ) : null}
 

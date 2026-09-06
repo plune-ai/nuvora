@@ -27,6 +27,7 @@ import { createCalendarReminders } from '@main/calendar/reminders'
 import { registerCalendarHandlers } from '@main/calendar/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
+import { importEmlFiles } from '@main/mail/import'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
 import { createMailMoves } from '@main/mail/moves'
@@ -373,6 +374,29 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
   }))
+  // .eml import (#95/#234): the file picking + reading live here (the dialog seam, like every
+  // other filesystem boundary); the import service owns parsing, storage and threading.
+  handleIpc(ipcMain, IpcChannel.MailImportEml, async (req) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const options: OpenDialogOptions = {
+      title: 'Choose .eml files to import',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Email messages', extensions: ['eml'] }]
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { ok: true, imported: 0, skipped: 0, folderId: 0 }
+    }
+    const files = await Promise.all(
+      picked.filePaths.map(async (path) => ({
+        name: basename(path),
+        bytes: await readFile(path)
+      }))
+    )
+    return importEmlFiles({ dao, attachmentStore }, req.accountId, files)
+  })
   // Local backup (#94): copy the DB + the attachment tree into a folder the user picks. The
   // dialog is the injected bit (like every other filesystem seam); failures are data (#227).
   handleIpc(ipcMain, IpcChannel.BackupRun, async () => {

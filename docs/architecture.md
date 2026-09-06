@@ -385,6 +385,16 @@ The Drive button appears only for Google accounts, identified by `AccountSummary
 than an `@gmail.com` address — a Workspace account has its own domain, and offering the button
 elsewhere would lead to a consent prompt that cannot succeed.
 
+### Importing .eml (#95/#234)
+
+The migration door from other clients: a sidebar modal picks a target account and any number of
+`.eml` files, and `src/main/mail/import.ts` turns each into an ordinary stored message — envelope,
+body through the #80 store path (with attachment metadata rows created first so `storeBody` can
+link the bytes), inside a per-account **Imported** folder. Dedupe is by RFC 822 Message-ID within
+the folder; a malformed file is skipped and counted, never fatal. Threading rebuilds once at the
+end, so an exported reply chain lands together. Imported rows are marked read and are ordinary
+messages to every other feature — search, rules, export.
+
 ### The local calendar (#50)
 
 The calendar panel is no longer only a window into Google: `calendar_events` (migration v15) is
