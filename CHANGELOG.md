@@ -287,6 +287,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- The calendar's Google connect flow was a dead end when something failed (#210). While the system
+  browser sat on Google's consent page, the panel showed "Waiting for Google…" for up to three
+  minutes (the flow's internal timeout) with **no cancel** — and after granting access, any failing
+  events fetch landed in a Retry loop that couldn't ever succeed or explain itself: the thrown
+  error was just `Calendar request failed (403)`, with Google's actual reason (a Calendar API not
+  enabled on the OAuth client's project, a workspace admin block, a revoked grant) thrown away.
+  Google's error message now reaches the panel verbatim, the failure is logged, "Waiting for
+  Google…" has a **Cancel** that stops waiting, and the error line gains **Reconnect** — drop the
+  grant and start the consent over — so a broken grant no longer requires restarting the app.
+
 - Google OAuth sign-in was impossible in a **packaged build** (#131). A shipped app can't read
   `.env` — it's excluded from the bundle — so `loadGoogleOAuthConfig` never saw
   `GOOGLE_OAUTH_CLIENT_ID` and Google sign-in stayed `OAUTH_NOT_CONFIGURED` outside `npm run dev`.

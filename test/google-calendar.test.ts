@@ -159,4 +159,31 @@ describe('fetchEvents', () => {
       })) as never)
     ).rejects.toThrow('403')
   })
+
+  it('carries Google’s own error message into the thrown error (#210)', async () => {
+    // The body names the actual cause — a disabled API, a blocked account — which is the
+    // difference between "fix the project config" and "try again later".
+    const fail = (body: unknown): Response =>
+      ({ ok: false, status: 403, json: async () => body }) as Response
+    await expect(
+      fetchEvents({ accessToken: 'tok', timeMin: 0, timeMax: 1 }, (async () =>
+        fail({
+          error: {
+            code: 403,
+            message:
+              'Google Calendar API has not been used in project 123 before or it is disabled.'
+          }
+        })) as never)
+    ).rejects.toThrow('Google Calendar API has not been used in project')
+  })
+
+  it('survives an unreadable error body and still reports the status (#210)', async () => {
+    await expect(
+      fetchEvents({ accessToken: 'tok', timeMin: 0, timeMax: 1 }, (async () => ({
+        ok: false,
+        status: 500,
+        json: () => Promise.reject(new Error('not json'))
+      })) as never)
+    ).rejects.toThrow('Calendar request failed (500)')
+  })
 })
