@@ -27,7 +27,7 @@ import { createCalendarReminders } from '@main/calendar/reminders'
 import { registerCalendarHandlers } from '@main/calendar/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
-import { importEmlFiles } from '@main/mail/import'
+import { importEmlFiles, splitMbox } from '@main/mail/import'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
 import { createMailMoves } from '@main/mail/moves'
@@ -379,9 +379,9 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.MailImportEml, async (req) => {
     const win = BrowserWindow.getAllWindows()[0]
     const options: OpenDialogOptions = {
-      title: 'Choose .eml files to import',
+      title: 'Choose .eml or .mbox files to import',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Email messages', extensions: ['eml'] }]
+      filters: [{ name: 'Email messages', extensions: ['eml', 'mbox'] }]
     }
     const picked = win
       ? await dialog.showOpenDialog(win, options)
@@ -389,11 +389,15 @@ app.whenReady().then(() => {
     if (picked.canceled || picked.filePaths.length === 0) {
       return { ok: true, imported: 0, skipped: 0, folderId: 0 }
     }
-    const files = await Promise.all(
+    // An .mbox holds many messages in one file — split it into .eml chunks first (#95).
+    const raw = await Promise.all(
       picked.filePaths.map(async (path) => ({
         name: basename(path),
         bytes: await readFile(path)
       }))
+    )
+    const files = raw.flatMap((f) =>
+      f.name.toLowerCase().endsWith('.mbox') ? splitMbox(f.bytes) : [f]
     )
     return importEmlFiles({ dao, attachmentStore }, req.accountId, files)
   })
