@@ -71,6 +71,61 @@ export function splitMbox(bytes: Buffer): ImportedFile[] {
   return out
 }
 
+export interface VcfImportResult {
+  imported: number
+  skipped: number
+}
+
+/**
+ * Import vCard (.vcf) contacts (#95): FN/N names plus the first EMAIL per card,
+ * upserted through the contacts DAO — idempotent by (account, email), so a
+ * re-import or a contact already auto-collected from mail just refreshes the
+ * name. Cards without an email are skipped; they cannot be a contact.
+ */
+export function importVcfContacts(dao: Dao, accountId: number, bytes: Buffer): VcfImportResult {
+  const text = bytes.toString('utf8')
+  const cards = text.split(/BEGIN:VCARD/i).slice(1)
+
+  let imported = 0
+  let skipped = 0
+  for (const card of cards) {
+    const body = card.split(/END:VCARD/i)[0]
+    const lines = body.split(/\r?\n/).filter((l) => l.includes(':'))
+    const fn = lines.find((l) => /^\s*FN:/i.test(l))
+    const n = lines.find((l) => /^\s*N:/i.test(l))
+    const email = lines.find((l) => /^\s*EMAIL/i.test(l))
+
+    const emailValue = email?.split(':').slice(1).join(':').trim()
+    if (!emailValue) {
+      skipped += 1
+      continue
+    }
+
+    let name: string | null = fn?.split(':').slice(1).join(':').trim() || null
+    if (!name && n) {
+      // N is Family;Given;Additional;Prefix;Suffix — render Given Family.
+      const parts = n
+        .split(':')
+        .slice(1)
+        .join(':')
+        .split(';')
+        .map((p) => p.trim())
+      name = [parts[1], parts[0]].filter(Boolean).join(' ') || null
+    }
+    const known = dao.contacts
+      .listByAccount(accountId)
+      .find((c) => c.email.toLowerCase() === emailValue.toLowerCase())
+    if (known) {
+      if (name && known.name !== name) dao.contacts.update(known.id, { name })
+      skipped += 1 // already present — a refresh, not a new contact
+      continue
+    }
+    dao.contacts.create({ account_id: accountId, email: emailValue, name })
+    imported += 1
+  }
+  return { imported, skipped }
+}
+
 /**
  * Import the given .eml files into `accountId`. The Imported folder is created on
  * first use. Dedupe is by RFC 822 Message-ID within the folder where one is present
