@@ -165,7 +165,7 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
     const msg = dao.messages.get(req.messageId)
     const name = `${
       (msg?.subject ?? 'message')
-        .replace(/[:*?"<>|]/g, '_')
+        .replace(/[:*?"<>|/]/g, '_')
         .trim()
         .slice(0, 80) || 'message'
     }.eml`
