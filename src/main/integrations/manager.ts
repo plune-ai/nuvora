@@ -1,5 +1,11 @@
 import { session, shell, WebContentsView, type BrowserWindow, type Rectangle } from 'electron'
-import { isEmbeddableUrl, isPermissionGranted, partitionFor, type Integration } from './contract'
+import {
+  isEmbeddableUrl,
+  isPermissionGranted,
+  parseUnreadBadge,
+  partitionFor,
+  type Integration
+} from './contract'
 
 /**
  * The integration host (#43): embeds a third-party web app beside the mail UI, isolated from it and
@@ -51,6 +57,12 @@ export interface IntegrationHostDeps {
    * runtime, so a snapshot taken at construction would go stale the moment one is added.
    */
   getIntegrations: () => Integration[]
+  /**
+   * An integration's unread badge changed (#46): a count read off the page's title, or null when
+   * the view was unloaded and the badge must clear. Injected so the host stays Electron-window-free
+   * beyond the views themselves and the push pipe stays the caller's business.
+   */
+  onBadge?: (integrationId: string, count: number | null) => void
   /** Injected for tests. Defaults to a monotonic counter, not a clock. */
   now?: () => number
 }
@@ -102,6 +114,18 @@ export function createIntegrationHost(deps: IntegrationHostDeps): IntegrationHos
       return { action: 'deny' }
     })
 
+    // Unread badge (#46): the page's tab title is the one channel an embedded app gives the host
+    // from outside its isolation boundary — Slack & co. put the unread count there for the browser
+    // tab. Only changes are pushed, so a chatty title doesn't spam the renderer; a title with no
+    // count carries no information and leaves the last known badge alone.
+    let lastBadge: number | null = null
+    contents.on('page-title-updated', (_event, title) => {
+      const count = parseUnreadBadge(title)
+      if (count == null || count === lastBadge) return
+      lastBadge = count
+      deps.onBadge?.(integration.id, count)
+    })
+
     void contents.loadURL(integration.url)
     return view
   }
@@ -128,6 +152,8 @@ export function createIntegrationHost(deps: IntegrationHostDeps): IntegrationHos
     entry.view.webContents.close()
     loaded.delete(integrationId)
     if (showing === integrationId) showing = null
+    // The app's process is gone — whatever its title said is no longer information (#46).
+    deps.onBadge?.(integrationId, null)
   }
 
   const hide = (): void => {

@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Unread badges for embedded apps (#46). A sidebar app button now shows how much is waiting inside
+  it — Slack's unread count, WhatsApp's, Telegram's. The count crosses the embedded page's isolation
+  boundary the only way it honestly can: through its tab title, the one channel a web app already
+  maintains for the browser tab it assumes it lives in, with no preload inside the page to invent a
+  richer one. Only changes are pushed; a title without a count changes nothing; zero clears the
+  badge; closing or evicting the app clears it too, since the process whose title said so is gone.
+  The badge hides while that app is open on screen — you're looking at it. Slack itself is a
+  built-in of the integration framework (#43), which already gives it its own persistent session
+  (a login survives a restart; cookies never cross to other apps or the mail accounts).
 - Local calendar with invitations (#50). The sidebar "Calendar" panel is now Nuvora's own calendar —
   day, week and month views over a writable event store (migration v15), with a Google account's
   events merged in read-only when its calendar grant exists. Events can be created, edited, deleted

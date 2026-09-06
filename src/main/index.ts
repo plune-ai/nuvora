@@ -318,7 +318,12 @@ app.whenReady().then(() => {
   const catalog = createCatalog(dao)
   integrationHost = createIntegrationHost({
     getWindow: () => BrowserWindow.getAllWindows()[0] ?? null,
-    getIntegrations: () => catalog.enabled()
+    getIntegrations: () => catalog.enabled(),
+    // #46: an embedded app's unread badge (read off its page title) pushes to the sidebar.
+    onBadge: (id, count) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) emitToWindow(win, IpcChannel.IntegrationBadge, { id, count })
+    }
   })
   registerIntegrationHandlers(ipcMain, {
     host: integrationHost,

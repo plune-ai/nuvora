@@ -124,3 +124,20 @@ export function validateIntegration(integration: Integration): string | null {
   if (unknown) return `Unknown permission: ${unknown}`
   return null
 }
+
+/**
+ * Extract an unread count from an embedded page's title, or null when the title carries none.
+ *
+ * A chat web app (Slack web, Telegram web, WhatsApp web) surfaces unread counts in the document
+ * title — `(3) Slack | …` — and the title is the one signal an embedded view gives the host from
+ * the outside: the host has no preload inside the page (that is the isolation contract), so the
+ * badge rides the one channel every web app already maintains for its browser tab. `null` means
+ * "no information" — the caller keeps whatever badge it last knew rather than clearing it.
+ *
+ * `0` is a real answer ("nothing unread") and clears the chip.
+ */
+export function parseUnreadBadge(title: string): number | null {
+  const match = /^\((\d{1,4})\)/.exec(title.trim())
+  if (!match) return null
+  return Number(match[1])
+}
