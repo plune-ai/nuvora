@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type {
   AccountSummary,
   MailRule,
@@ -42,6 +43,7 @@ export interface RulesManagerProps {
 }
 
 function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [rules, setRules] = useState<MailRule[]>([])
   const [draft, setDraft] = useState<MailRuleInput | null>(null)
   /** The rule being edited, or null when the draft is a new one. */

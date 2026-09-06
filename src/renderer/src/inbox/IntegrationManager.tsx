@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { CatalogIntegration } from '@shared/ipc'
 import { errorText } from './util'
 
@@ -28,6 +29,7 @@ export interface IntegrationManagerProps {
 }
 
 function IntegrationManager({ onChanged, onClose }: IntegrationManagerProps): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [entries, setEntries] = useState<CatalogIntegration[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [query, setQuery] = useState('')

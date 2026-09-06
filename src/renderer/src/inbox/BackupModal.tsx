@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { errorText } from './util'
 
 /**
@@ -8,6 +9,7 @@ import { errorText } from './util'
  * The outcome is data: success names the folder, failure shows the reason.
  */
 function BackupModal({ onClose }: { onClose: () => void }): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<
     { ok: true; path: string } | { ok: false; message: string } | null

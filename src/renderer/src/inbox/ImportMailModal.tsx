@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, ImportEmlResult } from '@shared/ipc'
 import { accountLabel, errorText } from './util'
 
@@ -14,6 +15,7 @@ function ImportMailModal({
   accounts: AccountSummary[]
   onClose: () => void
 }): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [accountId, setAccountId] = useState<number>(accounts[0]?.id ?? 0)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<ImportEmlResult | null>(null)

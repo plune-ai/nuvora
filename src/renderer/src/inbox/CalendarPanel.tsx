@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type {
   AccountSummary,
   CalendarEventDto,
@@ -570,6 +571,7 @@ function EventDetails({
   onChanged: () => void
   onEdit: (event: CalendarEventDto) => void
 }): React.JSX.Element {
+  useEscapeToClose(onClose)
   // The panel's snapshot is the starting point; an RSVP made here replaces it from
   // the service's response so the chips reflect what was actually recorded.
   const [event, setEvent] = useState<CalendarEventDto>(initial)
@@ -701,6 +703,7 @@ function EventEditor({
   onClose: () => void
   onSaved: () => void
 }): React.JSX.Element {
+  useEscapeToClose(onClose)
   const editing = target.kind === 'edit' ? target.event : null
   // The form's initial window: the event being edited, or the hour the editor was
   // opened from — read once at mount via the lazy initializers (never per render).

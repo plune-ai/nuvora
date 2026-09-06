@@ -2839,3 +2839,9 @@
   flex-direction: column;
   gap: 6px;
 }
+
+/* #96: keyboard focus is always visible — a calm ring, never removed. */
+:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
