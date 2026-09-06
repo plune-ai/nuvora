@@ -55,8 +55,8 @@ describe('runBackup', () => {
       if (later.ok) expect(later.path).not.toBe(folder)
       expect(readdirSync(target)).toHaveLength(2)
     } finally {
-      rm(userData, { recursive: true, force: true })
-      rm(target, { recursive: true, force: true })
+      await rm(userData, { recursive: true, force: true })
+      await rm(target, { recursive: true, force: true })
     }
   })
 
@@ -77,8 +77,8 @@ describe('runBackup', () => {
         expect(existsSync(join(result.path, 'attachments'))).toBe(false)
       }
     } finally {
-      rm(userData, { recursive: true, force: true })
-      rm(target, { recursive: true, force: true })
+      await rm(userData, { recursive: true, force: true })
+      await rm(target, { recursive: true, force: true })
     }
   })
 
