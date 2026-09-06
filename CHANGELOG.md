@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format is based on
   value block, not a fork: layered blue-graphite surfaces rather than true black, text lifted
   off pure white, accents lifted to keep contrast. The design prompts (`prompts/01-dark-theme.md`)
   remain valid — a designer retunes token values, nothing else changes.
+- Import .vcf contacts (#246, closing #95). The import modal also accepts vCard exports: FN/N
+  names plus the first email per card merge into the account's address book — idempotent by
+  account+email, so a re-import or a contact already auto-collected from mail just refreshes the
+  name, and cards without an email are skipped. One picker now covers mail (.eml/.mbox) and
+  contacts (.vcf).
 - Import .mbox files (#244, another slice of #95). Thunderbird's export format joins .eml in the
   same "Import mail…" modal: an .mbox is split into its messages (the classic `From <sender>`
   separators, with delivery-escaped `>From ` body lines unescaped) and each flows through the

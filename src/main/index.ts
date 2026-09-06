@@ -27,7 +27,7 @@ import { createCalendarReminders } from '@main/calendar/reminders'
 import { registerCalendarHandlers } from '@main/calendar/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
-import { importEmlFiles, splitMbox } from '@main/mail/import'
+import { importEmlFiles, importVcfContacts, splitMbox } from '@main/mail/import'
 import { createMailFlags } from '@main/mail/flags'
 import { createMailLabels } from '@main/mail/labels'
 import { createMailMoves } from '@main/mail/moves'
@@ -379,9 +379,9 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.MailImportEml, async (req) => {
     const win = BrowserWindow.getAllWindows()[0]
     const options: OpenDialogOptions = {
-      title: 'Choose .eml or .mbox files to import',
+      title: 'Choose .eml, .mbox or .vcf files to import',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Email messages', extensions: ['eml', 'mbox'] }]
+      filters: [{ name: 'Mail and contacts', extensions: ['eml', 'mbox', 'vcf'] }]
     }
     const picked = win
       ? await dialog.showOpenDialog(win, options)
@@ -396,10 +396,18 @@ app.whenReady().then(() => {
         bytes: await readFile(path)
       }))
     )
-    const files = raw.flatMap((f) =>
-      f.name.toLowerCase().endsWith('.mbox') ? splitMbox(f.bytes) : [f]
-    )
-    return importEmlFiles({ dao, attachmentStore }, req.accountId, files)
+    // .vcf files are contacts, not mail: they upsert into the account's address book
+    // and ride the same result shape (#95).
+    const mailFiles = raw
+      .filter((f) => !f.name.toLowerCase().endsWith('.vcf'))
+      .flatMap((f) => (f.name.toLowerCase().endsWith('.mbox') ? splitMbox(f.bytes) : [f]))
+    const vcfFiles = raw.filter((f) => f.name.toLowerCase().endsWith('.vcf'))
+    const mailResult = importEmlFiles({ dao, attachmentStore }, req.accountId, mailFiles)
+    let importedContacts = 0
+    for (const f of vcfFiles) {
+      importedContacts += importVcfContacts(dao, req.accountId, f.bytes).imported
+    }
+    return { ...mailResult, importedContacts: vcfFiles.length > 0 ? importedContacts : undefined }
   })
   // Local backup (#94): copy the DB + the attachment tree into a folder the user picks. The
   // dialog is the injected bit (like every other filesystem seam); failures are data (#227).

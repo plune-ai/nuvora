@@ -971,6 +971,8 @@ export interface ImportEmlResult {
   imported: number
   skipped: number
   folderId: number
+  /** Contacts imported from .vcf files in the same pick (#95); 0 when none were picked. */
+  importedContacts?: number
 }
 
 /** Result of creating a calendar event (#50) — a refusal (blank title, backwards window) is data. */
