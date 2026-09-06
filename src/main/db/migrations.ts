@@ -14,6 +14,7 @@ import schema012 from './migrations/012_signatures.sql?raw'
 import schema013 from './migrations/013_contact_groups.sql?raw'
 import schema014 from './migrations/014_integrations.sql?raw'
 import schema015 from './migrations/015_calendar_events.sql?raw'
+import schema016 from './migrations/016_remove_google_calendar_builtin.sql?raw'
 
 /**
  * Versioned schema migrations (#17).
@@ -48,7 +49,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 12, name: 'signatures', sql: schema012 },
   { version: 13, name: 'contact_groups', sql: schema013 },
   { version: 14, name: 'integrations', sql: schema014 },
-  { version: 15, name: 'calendar_events', sql: schema015 }
+  { version: 15, name: 'calendar_events', sql: schema015 },
+  { version: 16, name: 'remove_google_calendar_builtin', sql: schema016 }
 ]
 
 /** Runner-owned bookkeeping table; created before any migration runs. */

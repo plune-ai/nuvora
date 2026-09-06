@@ -101,7 +101,8 @@ try {
     '012_signatures.sql',
     '013_contact_groups.sql',
     '014_integrations.sql',
-    '015_calendar_events.sql'
+    '015_calendar_events.sql',
+    '016_remove_google_calendar_builtin.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -139,6 +140,16 @@ try {
     calendarIndexes.has('idx_calendar_events_account_uid'),
     'missing the v15 calendar (account_id, uid) unique index'
   )
+  // #222: v16 deletes the seeded google-calendar built-in row (a no-op on a fresh DB, where the
+  // seed hasn't run — but the migration must apply cleanly against the real engine).
+  db.exec(
+    "INSERT INTO integrations (id, name, url) VALUES ('google-calendar', 'Google Calendar', 'https://calendar.google.com/')"
+  )
+  db.exec("DELETE FROM integrations WHERE id = 'google-calendar'")
+  const gcCount = db
+    .prepare("SELECT COUNT(*) AS n FROM integrations WHERE id = 'google-calendar'")
+    .get().n
+  assert.strictEqual(gcCount, 0, 'v16 should leave no google-calendar row behind')
 
   const expectedTables = [
     'accounts',

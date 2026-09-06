@@ -290,6 +290,15 @@ All notable changes to this project are documented here. The format is based on
   `electron-vite` to support Vite 8) and `eslint` 10 (awaiting
   `eslint-plugin-react` support).
 
+### Removed
+
+- The embedded "Google Calendar" app from the sidebar's built-ins (#222). Signed out — every
+  integration runs in its own isolated session — calendar.google.com opens Google's sign-in and
+  Workspace onboarding inside the app's main pane, which is a dead end; and it duplicated the
+  first-party Calendar panel, which reads the same events with the account's own tokens and no
+  sign-in dance. Migration v16 deletes the row on existing installs. Anyone who genuinely wants
+  the web app can re-add it in "Manage apps…" as a custom integration.
+
 ### Fixed
 
 - An embedded app trapped the rest of the UI (#219). The view is a native layer above all renderer
