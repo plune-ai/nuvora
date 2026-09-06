@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  loadThemePreference,
+  nextPreference,
+  resolveTheme,
+  saveThemePreference,
+  themeLabel
+} from '../src/renderer/src/inbox/theme'
+
+/** A localStorage-shaped fake over a Map. */
+function fakeStorage(): {
+  getItem: (k: string) => string | null
+  setItem: (k: string, v: string) => void
+  removeItem: (k: string) => void
+} {
+  const data = new Map<string, string>()
+  return {
+    getItem: (k: string): string | null => data.get(k) ?? null,
+    setItem: (k: string, v: string): void => void data.set(k, v),
+    removeItem: (k: string): void => void data.delete(k)
+  }
+}
+
+describe('theme preference (#56)', () => {
+  it('cycles system → light → dark → system', () => {
+    expect(nextPreference('auto')).toBe('light')
+    expect(nextPreference('light')).toBe('dark')
+    expect(nextPreference('dark')).toBe('auto')
+  })
+
+  it('resolves auto against the OS; light/dark pin it', () => {
+    expect(resolveTheme('auto', true)).toBe('dark')
+    expect(resolveTheme('auto', false)).toBe('light')
+    expect(resolveTheme('dark', false)).toBe('dark')
+    expect(resolveTheme('light', true)).toBe('light')
+  })
+
+  it('persists the preference and falls back to system for unknown values', () => {
+    const storage = fakeStorage()
+    saveThemePreference(storage, 'dark')
+    expect(loadThemePreference(storage)).toBe('dark')
+    saveThemePreference(storage, 'auto')
+    expect(loadThemePreference(storage)).toBe('auto') // removed — the system default
+    storage.setItem('nv-theme', 'hot-pink')
+    expect(loadThemePreference(storage)).toBe('auto') // unknown value → system
+  })
+
+  it('labels the toggle in sentence case', () => {
+    expect(themeLabel('auto')).toBe('Theme: system')
+    expect(themeLabel('light')).toBe('Theme: light')
+    expect(themeLabel('dark')).toBe('Theme: dark')
+  })
+})
