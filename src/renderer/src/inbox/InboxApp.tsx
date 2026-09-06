@@ -213,6 +213,16 @@ function InboxApp(): React.JSX.Element {
     reloadIntegrations()
   }, [reloadIntegrations])
 
+  // #212: a renderer reload (dev HMR, Ctrl+R) resets this component's state to "no integration
+  // open" — but the main-process host keeps whatever view was showing, and the teardown that
+  // would hide it (IntegrationPanel's unmount cleanup) never ran. Reconcile on mount: a freshly
+  // booted renderer always starts with no integration open, so any lingering view must detach.
+  useEffect(() => {
+    window.mailAPI
+      .hideIntegration()
+      .catch((e) => console.error('[inbox] startup integration hide failed:', e))
+  }, [])
+
   // Load on mount and whenever the selection changes; `active` guards a stale response from
   // clobbering a newer selection. A background refresh keeps the current rows (MessageList
   // only spins when empty), so there's no "set loading" flash here.

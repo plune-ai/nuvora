@@ -287,6 +287,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- An embedded app's view could **outlive the panel that opened it** (#212). A renderer reload
+  (dev hot reload, Ctrl+R) resets the React state to "no integration open" and the inbox renders
+  again — but the main-process host kept the view attached: the third-party page floated over the
+  mail UI with no header and no ✕, and the only escapes were disabling the app or restarting.
+  The renderer now reconciles on mount — a freshly booted renderer always starts with no
+  integration open, so any lingering view detaches immediately.
+
 - The calendar's Google connect flow was a dead end when something failed (#210). While the system
   browser sat on Google's consent page, the panel showed "Waiting for Google…" for up to three
   minutes (the flow's internal timeout) with **no cancel** — and after granting access, any failing
