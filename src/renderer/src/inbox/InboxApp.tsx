@@ -28,6 +28,8 @@ import { withReplyText } from './quick-reply'
 import { isTypingTarget, moveFocus } from './keyboard'
 import ShortcutHelp from './ShortcutHelp'
 import AddAccount from '../onboarding/AddAccount'
+import UndoSendBar from './UndoSendBar'
+import { UNDO_SEND_SECONDS } from './undo-send'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
@@ -102,6 +104,10 @@ function InboxApp(): React.JSX.Element {
   // #214: the add-account wizard, reachable with accounts present — re-running the OAuth flow
   // for a known email refreshes that account's tokens in place, so this doubles as reconnect.
   const [addingAccount, setAddingAccount] = useState(false)
+  // #225: a send in its undo window — the outbox row id + the moment the grace ends. Undo
+  // cancels the row and reopens the composer prefilled (the #37 edit-scheduled path); expiry
+  // clears the bar and the ordinary outbox indicator takes over.
+  const [pendingUndo, setPendingUndo] = useState<{ id: number; deadline: number } | null>(null)
   // #41: the message whose thread should open with its inline reply box already up. Cleared once
   // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
   const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
@@ -438,6 +444,26 @@ function InboxApp(): React.JSX.Element {
     },
     [reload]
   )
+
+  // Undo send (#225): cancel the parked row and reopen it in the composer — the same
+  // cancel-then-reopen path as editing a scheduled send (#37). If the window already passed
+  // and the sweep released the row, cancel is refused and the message is simply going out;
+  // the bar is already gone, so there's nothing to show.
+  const undoSend = useCallback((id: number): void => {
+    setPendingUndo(null)
+    window.mailAPI
+      .cancelScheduled(id)
+      .then((cancelled) => {
+        if (cancelled) {
+          setComposing({
+            kind: 'prefilled',
+            draft: draftFromComposed(cancelled.accountId, cancelled.message),
+            title: 'Edit scheduled message'
+          })
+        }
+      })
+      .catch((e) => console.error('[inbox] undo send failed:', e))
+  }, [])
 
   // Add/remove a Gmail label from the reading pane (#35). Fire-and-forget like toggleFlag: main
   // applies the optimistic write and pushes `mail:labels`, which patches the chips in feed + pane.
@@ -1075,6 +1101,16 @@ function InboxApp(): React.JSX.Element {
           }
           originDraftId={composing.kind === 'draft' ? composing.originDraftId : undefined}
           onClose={closeComposer}
+          onUndoScheduled={(id, deadline) => {
+            // #225: the composer scheduled the send and hands back the queue row id + deadline.
+            // A timer clears the bar just after the window — until then Undo can pull it back.
+            setComposing(null)
+            setPendingUndo({ id, deadline })
+            window.setTimeout(
+              () => setPendingUndo((cur) => (cur && cur.id === id ? null : cur)),
+              UNDO_SEND_SECONDS * 1000 + 500
+            )
+          }}
         />
       ) : null}
       {/* #38: closing refreshes the feed — a manual run may have moved or marked mail underneath it. */}
@@ -1109,6 +1145,9 @@ function InboxApp(): React.JSX.Element {
       ) : null}
       {managingContacts ? (
         <ContactManager accounts={accounts} now={now} onClose={() => setManagingContacts(false)} />
+      ) : null}
+      {pendingUndo ? (
+        <UndoSendBar deadline={pendingUndo.deadline} onUndo={() => undoSend(pendingUndo.id)} />
       ) : null}
       {addingAccount ? (
         <div className="compose-overlay" role="dialog" aria-modal="true" aria-label="Add account">

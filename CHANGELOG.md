@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Undo send (#225, the first slice of #97). Every send now parks in the outbox for a ten-second
+  grace window with a visible countdown and an **Undo** button — mechanically send-later with a
+  tiny delay, riding the existing offline outbox: nothing new is queued or swept. Undo cancels the
+  parked row and reopens it in the composer prefilled; after the window the message goes out and
+  the ordinary outbox indicator takes over. If scheduling ever fails, the send degrades to the old
+  immediate path rather than losing the message. A duration picker is a conscious follow-up.
 - Asana, Todoist and Trello as embeddable apps (#49). The three task trackers join the built-in
   catalog beside Slack, Telegram and WhatsApp — each in its own persistent session partition
   (a login survives a restart; cookies never cross apps), with unread badges read off their page
