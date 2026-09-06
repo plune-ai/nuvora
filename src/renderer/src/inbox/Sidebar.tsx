@@ -27,6 +27,8 @@ export interface SidebarProps {
   onManageSignatures?: () => void
   /** Open the contact manager (#40). A modal, for the same reason. */
   onManageContacts?: () => void
+  /** Open the add-account wizard (#214) — also the reconnect path for an expired OAuth grant. */
+  onAddAccount?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
   integrations?: IntegrationSummary[]
   /** Which integration's panel is open, if any. */
@@ -97,6 +99,7 @@ function Sidebar({
   onManageRules,
   onManageSignatures,
   onManageContacts,
+  onAddAccount,
   integrations,
   openIntegration,
   onOpenIntegration,
@@ -450,6 +453,16 @@ function Sidebar({
         <button type="button" className="sidebar__item" onClick={onManageContacts}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Contacts…</span>
+        </button>
+      ) : null}
+
+      {/* #214: re-running the OAuth flow for a known email refreshes that account's tokens in
+          place (accounts/ipc.ts), so "Add account…" doubles as the reconnect path — reachable
+          with accounts present, which the onboarding-only picker never allowed. */}
+      {onAddAccount ? (
+        <button type="button" className="sidebar__item" onClick={onAddAccount}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Add account…</span>
         </button>
       ) : null}
 

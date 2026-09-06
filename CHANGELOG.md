@@ -287,6 +287,15 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- A dead Google refresh token surfaced as a raw token-endpoint dump
+  (`Google token endpoint returned 400: {"error": "invalid_grant"…}`) in the composer or wherever
+  a token was needed, and there was no way in the UI to recover (#214). `invalid_grant` — a revoked
+  approval, or Google expiring the token (consent screens in Testing status issue 7-day ones) — now
+  reads "Your Google sign-in has expired or was revoked — reconnect the account to continue."
+  Reconnecting is reachable again: a sidebar "Add account…" entry opens the provider wizard even
+  when accounts exist, and re-running the OAuth flow for a known email refreshes that account's
+  tokens in place (the mechanism already existed; no UI could reach it).
+
 - An embedded app's view could **outlive the panel that opened it** (#212). A renderer reload
   (dev hot reload, Ctrl+R) resets the React state to "no integration open" and the inbox renders
   again — but the main-process host kept the view attached: the third-party page floated over the
