@@ -228,12 +228,16 @@ function Sidebar({
             <Badge count={account.unread} />
           </button>
 
-          {/* Expanded while the account is selected OR one of its labels is (a label feed is open),
-              so picking a label doesn't collapse the label list out from under the next click. */}
+          {/* Expanded while the account is selected OR one of its labels (#35) or folders (#217)
+              is — so picking a label or folder doesn't collapse the section out from under the
+              next click, exactly the trap the label case closed originally. */}
           {selected === account.id ||
           (typeof selected === 'object' &&
             'label' in selected &&
-            account.labels.some((l) => l.id === selected.label)) ? (
+            account.labels.some((l) => l.id === selected.label)) ||
+          (typeof selected === 'object' &&
+            'folder' in selected &&
+            account.folders.some((f) => f.id === selected.folder)) ? (
             <div className="sidebar__folders">
               {account.folders.map((folder) =>
                 edit?.kind === 'rename' && edit.folderId === folder.id ? (
