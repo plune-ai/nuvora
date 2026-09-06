@@ -325,6 +325,9 @@ const mailAPI: NuvoraApi = {
   /** Copy the local store (DB + attachments) into a user-chosen folder (#94). */
   runBackup: () => invokeIpc(IpcChannel.BackupRun, undefined),
 
+  /** Export a message's raw RFC 822 source as .eml to a user-chosen path (#230). */
+  exportMessage: (messageId: number) => invokeIpc(IpcChannel.MailExportMessage, { messageId }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

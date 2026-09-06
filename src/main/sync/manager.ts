@@ -200,6 +200,8 @@ export interface SyncManager {
    * throws to the caller (the IPC handler logs it) and leaves the body un-cached to retry later.
    */
   fetchBody(messageId: number): Promise<void>
+  /** #230: the raw RFC 822 source of a message, for .eml export; null when un-fetchable. */
+  fetchRawSource(messageId: number): Promise<Buffer | null>
   /**
    * Resolve a message's reply/forward addressing context (#158) for the composer. The local row
    * keeps only `from` + a `to` snapshot, so this dofetches the original's ENVELOPE (cc + reply-to)
@@ -491,6 +493,43 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         }
       }
       release() // free the account's connection permit
+    }
+  }
+
+  // #230: the raw RFC 822 source for .eml export. Same connection choreography as fetchBody
+  // (short-lived, read-only, under the per-account cap) but always fetching — the cached parsed
+  // body is not the bytes we want, and export must work whether or not the body was ever opened.
+  const fetchRawSource = async (messageId: number): Promise<Buffer | null> => {
+    const message = deps.dao.messages.get(messageId)
+    if (!message || message.uid == null) return null // drafts / never-synced rows have no server bytes
+    const account = deps.dao.accounts.get(message.account_id)
+    const folder = deps.dao.folders.get(message.folder_id)
+    if (!account || !folder) return null
+
+    const release = await connLimiter.acquire(account.id, NEVER_ABORT)
+    if (!release) return null
+    let client: Awaited<ReturnType<typeof openImap>> | undefined
+    try {
+      client = await openConn(account, deps.store)
+      await client.mailboxOpen(folder.name, { readOnly: true })
+      try {
+        const fetched = await client.fetchOne(message.uid, { source: true }, { uid: true })
+        return (fetched && 'source' in fetched ? fetched.source : null) ?? null
+      } finally {
+        await client.mailboxClose()
+      }
+    } catch (error) {
+      console.error(`[sync] raw fetch for message ${messageId} failed:`, error)
+      return null
+    } finally {
+      if (client) {
+        try {
+          await client.logout()
+        } catch {
+          client.close()
+        }
+      }
+      release()
     }
   }
 
@@ -828,6 +867,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     unwatch: stopWatch,
     rearmWatchers,
     fetchBody,
+    fetchRawSource,
     fetchReplyContext,
     saveDraft,
     deleteDraft,

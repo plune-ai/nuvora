@@ -219,6 +219,8 @@ export interface NuvoraApi {
   setCalendarRsvp: (id: number, reply: CalendarRsvp) => Promise<CalendarRsvpResult>
   /** Copy the local store (DB + attachments) into a user-chosen folder (#94). */
   runBackup: () => Promise<BackupResult>
+  /** Export a message's raw RFC 822 source as .eml to a user-chosen path (#230). */
+  exportMessage: (messageId: number) => Promise<DownloadResult>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

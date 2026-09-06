@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Export a message as .eml (#230, another slice of #97). An "Export" action in the reading pane
+  fetches the message's raw RFC 822 source straight from the server (on demand, whether or not the
+  body was ever opened) and saves it under the subject's name through the usual save dialog —
+  a faithful archive any other client can open. Drafts and offline fetches save nothing rather
+  than writing a broken file.
 - Local backup (#227, the backup slice of #94). A sidebar "Backup…" modal copies the mail
   database and the attachment tree into a timestamped folder you choose — for a local-first
   product, that copy is the whole history, and nothing made one. The modal states the two honest
