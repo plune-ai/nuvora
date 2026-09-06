@@ -42,6 +42,36 @@ export interface ImportDeps {
 }
 
 /**
+ * Split an mbox file into individual messages (#95).
+ *
+ * A message begins at a `From <sender> <date>` line that starts the file or follows a blank
+ * line — the classic mbox rule, which is why delivery escapes body lines as `>From `. Unescape
+ * those on the way out. Non-message junk before the first separator is dropped; a trailing
+ * message without a following separator is kept.
+ */
+export function splitMbox(bytes: Buffer): ImportedFile[] {
+  const lines = bytes.toString('utf8').split(/\r?\n/)
+  const out: ImportedFile[] = []
+  let current: string[] | null = null
+  let previousBlank = true
+  for (const line of lines) {
+    if (previousBlank && /^From \S+/.test(line)) {
+      if (current) {
+        out.push({ name: `mbox-${out.length + 1}.eml`, bytes: Buffer.from(current.join('\r\n')) })
+      }
+      current = []
+    } else if (current) {
+      current.push(line.replace(/^>(>*From )/, '$1'))
+    }
+    previousBlank = line.trim() === ''
+  }
+  if (current) {
+    out.push({ name: `mbox-${out.length + 1}.eml`, bytes: Buffer.from(current.join('\r\n')) })
+  }
+  return out
+}
+
+/**
  * Import the given .eml files into `accountId`. The Imported folder is created on
  * first use. Dedupe is by RFC 822 Message-ID within the folder where one is present
  * (an empty Message-ID imports every time); threading is rebuilt once at the end.

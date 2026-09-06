@@ -95,7 +95,7 @@ function ImportMailModal({
             disabled={running || accounts.length === 0}
             onClick={run}
           >
-            {running ? 'Importing…' : 'Choose .eml files…'}
+            {running ? 'Importing…' : 'Choose files…'}
           </button>
         </footer>
       </div>

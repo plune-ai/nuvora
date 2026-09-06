@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format is based on
   value block, not a fork: layered blue-graphite surfaces rather than true black, text lifted
   off pure white, accents lifted to keep contrast. The design prompts (`prompts/01-dark-theme.md`)
   remain valid — a designer retunes token values, nothing else changes.
+- Import .mbox files (#244, another slice of #95). Thunderbird's export format joins .eml in the
+  same "Import mail…" modal: an .mbox is split into its messages (the classic `From <sender>`
+  separators, with delivery-escaped `>From ` body lines unescaped) and each flows through the
+  existing import pipeline. The splitter follows the mbox rule strictly — a `From ` line only
+  counts at a message boundary — which is exactly why senders escape, and the tests pin both.
 - Import .eml files (#234, the .eml slice of #95). A sidebar "Import mail…" modal picks a target
   account and any number of .eml files — the format every client exports — and each becomes a real
   stored message: envelope, body, snippet, real attachments on disk, reply chains threaded together,
