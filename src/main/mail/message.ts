@@ -56,6 +56,10 @@ export interface MessageHandlerDeps {
   saveAttachment: SaveAttachment
   /** Read a stored attachment's bytes for inline preview (#34); injected so the handler stays fs-free. */
   readAttachment: ReadAttachment
+  /** The raw RFC 822 source for .eml export (#230); null when there's nothing to fetch. */
+  fetchRawSource: (messageId: number) => Promise<Buffer | null>
+  /** Save raw bytes under a user-chosen path (#230); the dialog lives in the entry point. */
+  saveRaw: (name: string, bytes: Buffer) => Promise<DownloadResult>
 }
 
 function toAttachmentMeta(a: Attachment): AttachmentMeta {
@@ -152,6 +156,22 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // after a body fetch (#80) — but returns them inline instead of copying to a chosen path. Returns
   // null when there's nothing to preview (no file even after the fetch, unreadable, or over the
   // cap), and the renderer falls back to a metadata card + download.
+  // #230: export a message as .eml — the raw source fetched on demand (works whether or not the
+  // parsed body is cached) and saved through the same user-chosen-path dialog as attachments.
+  // The filename is the subject, sanitised; a subjectless message exports as message.eml.
+  handleIpc(ipcMain, IpcChannel.MailExportMessage, async (req): Promise<DownloadResult> => {
+    const source = await deps.fetchRawSource(req.messageId)
+    if (!source) return { saved: false }
+    const msg = dao.messages.get(req.messageId)
+    const name = `${
+      (msg?.subject ?? 'message')
+        .replace(/[:*?"<>|]/g, '_')
+        .trim()
+        .slice(0, 80) || 'message'
+    }.eml`
+    return deps.saveRaw(name, source)
+  })
+
   handleIpc(
     ipcMain,
     IpcChannel.MailAttachmentBytes,

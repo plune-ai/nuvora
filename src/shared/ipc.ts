@@ -158,6 +158,8 @@ export const IpcChannel = {
   CalendarSetRsvp: 'calendar:setRsvp',
   /** Request/response: copy the local store (DB + attachments) into a chosen folder (#94). */
   BackupRun: 'backup:run',
+  /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
+  MailExportMessage: 'mail:exportMessage',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -1186,6 +1188,7 @@ export interface IpcRequestMap {
     response: CalendarRsvpResult
   }
   'backup:run': { request: void; response: BackupResult }
+  'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

@@ -46,6 +46,8 @@ let move: ReturnType<typeof vi.fn>
 let moveToFolder: ReturnType<typeof vi.fn>
 let saveAttachment: ReturnType<typeof vi.fn>
 let readAttachment: ReturnType<typeof vi.fn>
+let fetchRawSource: ReturnType<typeof vi.fn>
+let saveRaw: ReturnType<typeof vi.fn>
 let accountId: number
 let folderId: number
 
@@ -67,6 +69,8 @@ beforeEach(() => {
   saveAttachment = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen' }))
   // Default: return some bytes for the preview path; individual tests override per case.
   readAttachment = vi.fn(async (): Promise<Buffer | null> => Buffer.from('bytes'))
+  fetchRawSource = vi.fn(async (): Promise<Buffer | null> => null)
+  saveRaw = vi.fn(async (): Promise<DownloadResult> => ({ saved: true, path: '/chosen/x.eml' }))
   ipcMain = createFakeIpcMain()
   registerMessageHandlers(ipcMain as never, {
     dao,
@@ -76,7 +80,9 @@ beforeEach(() => {
     move,
     moveToFolder,
     saveAttachment: saveAttachment as unknown as SaveAttachment,
-    readAttachment: readAttachment as unknown as ReadAttachment
+    readAttachment: readAttachment as unknown as ReadAttachment,
+    fetchRawSource: fetchRawSource as unknown as (id: number) => Promise<Buffer | null>,
+    saveRaw: saveRaw as unknown as (name: string, bytes: Buffer) => Promise<DownloadResult>
   })
 })
 
@@ -348,5 +354,50 @@ describe('mail:attachmentBytes', () => {
     const attId = dao.attachments.create({ message_id: id, storage_path: '/store/big' })
     readAttachment.mockResolvedValueOnce(Buffer.alloc(25 * 1024 * 1024 + 1)) // over 25 MB
     expect(await attachmentBytes(attId)).toBeNull()
+  })
+})
+
+describe('mail:exportMessage (#230)', () => {
+  const exportMessage = (id: number): Promise<DownloadResult> =>
+    ipcMain.handlers[IpcChannel.MailExportMessage]({}, { messageId: id }) as Promise<DownloadResult>
+
+  it('saves the raw source under the subject-based name and reports the path', async () => {
+    const id = dao.messages.create({
+      account_id: accountId,
+      folder_id: folderId,
+      subject: 'Quarterly report: Q3'
+    })
+    fetchRawSource.mockResolvedValue(Buffer.from('RAW RFC822 BYTES'))
+    saveRaw.mockResolvedValue({ saved: true, path: '/chosen/Quarterly report_ Q3.eml' })
+
+    const res = await exportMessage(id)
+
+    expect(res).toEqual({ saved: true, path: '/chosen/Quarterly report_ Q3.eml' })
+    const [name, bytes] = (saveRaw as unknown as { mock: { calls: [string, Buffer][] } }).mock
+      .calls[0]
+    expect(name).toBe('Quarterly report_ Q3.eml')
+    expect(bytes.toString()).toBe('RAW RFC822 BYTES')
+  })
+
+  it('sanitises filesystem-hostile characters out of the subject', async () => {
+    const id = dao.messages.create({
+      account_id: accountId,
+      folder_id: folderId,
+      subject: 'Re: a/b<c>d?e*f"g'
+    })
+    fetchRawSource.mockResolvedValue(Buffer.from('x'))
+    saveRaw.mockResolvedValue({ saved: false })
+    await exportMessage(id)
+    const [name] = (saveRaw as unknown as { mock: { calls: [string, Buffer][] } }).mock.calls[0]
+    expect(name).not.toMatch(/[/<>?*"]/)
+    expect(name.endsWith('.eml')).toBe(true)
+  })
+
+  it('saves nothing when there is no raw source (draft, offline)', async () => {
+    const id = dao.messages.create({ account_id: accountId, folder_id: folderId })
+    fetchRawSource.mockResolvedValue(null)
+    const res = await exportMessage(id)
+    expect(res).toEqual({ saved: false })
+    expect(saveRaw).not.toHaveBeenCalled()
   })
 })

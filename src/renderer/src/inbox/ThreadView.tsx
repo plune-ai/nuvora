@@ -267,6 +267,15 @@ function MessageContent({
 
   const { body } = state
   const invites = body.attachments.filter((a) => isCalendarInvite(a.mimeType, a.filename))
+  // #230: export the raw message as .eml. Fire-and-forget like download: main opens the save
+  // dialog; a no-UID row (draft) or an offline fetch simply saves nothing.
+  const exportEml = (id: number): void => {
+    setBusy(id)
+    window.mailAPI
+      .exportMessage(id)
+      .catch((e) => console.error('[inbox] message export failed:', e))
+      .finally(() => setBusy((cur) => (cur === id ? null : cur)))
+  }
   const download = (id: number): void => {
     setBusy(id)
     window.mailAPI
@@ -293,6 +302,14 @@ function MessageContent({
           onClick={() => onReply(messageId, 'replyAll')}
         >
           Reply all
+        </button>
+        <button
+          type="button"
+          className="thread-msg__action"
+          disabled={busy === messageId}
+          onClick={() => exportEml(messageId)}
+        >
+          {busy === messageId ? 'Exporting…' : 'Export'}
         </button>
         <button
           type="button"

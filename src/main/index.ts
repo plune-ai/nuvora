@@ -35,7 +35,7 @@ import { createMailFolders } from '@main/mail/folders'
 import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
-import { IpcChannel, type PickedAttachment } from '@shared/ipc'
+import { IpcChannel, type DownloadResult, type PickedAttachment } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -233,9 +233,21 @@ app.whenReady().then(() => {
       return null
     }
   }
+  // #230: the export dialog — same shape as the attachment save, but the bytes come from the
+  // manager's raw fetch, so they're written out directly instead of copied from a stored file.
+  const saveRaw = async (name: string, bytes: Buffer): Promise<DownloadResult> => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const result = win
+      ? await dialog.showSaveDialog(win, { defaultPath: name })
+      : await dialog.showSaveDialog({ defaultPath: name })
+    if (result.canceled || !result.filePath) return { saved: false }
+    await writeFile(result.filePath, bytes)
+    return { saved: true, path: result.filePath }
+  }
   registerMessageHandlers(ipcMain, {
     dao,
     fetchBody: syncManager.fetchBody,
+    fetchRawSource: syncManager.fetchRawSource,
     fetchReplyContext: syncManager.fetchReplyContext,
     setFlags: mailFlags.setFlags,
     setLabel: mailLabels.setLabel,
@@ -244,7 +256,8 @@ app.whenReady().then(() => {
     snooze: (messageId, until) =>
       until == null ? mailSnooze.unsnooze(messageId) : mailSnooze.snooze(messageId, until),
     saveAttachment,
-    readAttachment
+    readAttachment,
+    saveRaw
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.
   // The picker is the one bit that needs Electron's dialog + fs, injected so the handler stays
