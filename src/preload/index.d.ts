@@ -107,6 +107,8 @@ export interface NuvoraApi {
   listDrafts: () => Promise<InboxMessage[]>
   /** The label feed (messages carrying a Gmail label, across folders) for a sidebar label entry (#35). */
   listByLabel: (labelId: number) => Promise<InboxMessage[]>
+  /** One folder's contents, newest first, for a sidebar folder entry (#217). */
+  listFolder: (folderId: number) => Promise<InboxMessage[]>
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: SearchFilters) => Promise<SearchResultMessage[]>
   /** Full-text search over attachment filename + MIME type, with optional filters (FTS5, #34). */

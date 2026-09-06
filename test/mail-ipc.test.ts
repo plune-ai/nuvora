@@ -60,6 +60,8 @@ const getThread = (messageId: number): ThreadView =>
   ipcMain.handlers[IpcChannel.MailThread]({}, { messageId }) as ThreadView
 const listByLabel = (labelId: number): InboxMessage[] =>
   ipcMain.handlers[IpcChannel.MailListByLabel]({}, { labelId }) as InboxMessage[]
+const listFolder = (folderId: number): InboxMessage[] =>
+  ipcMain.handlers[IpcChannel.MailListFolder]({}, { folderId }) as InboxMessage[]
 const listSnoozed = (): SnoozedMessage[] =>
   ipcMain.handlers[IpcChannel.MailListSnoozed]({}, undefined) as SnoozedMessage[]
 
@@ -272,5 +274,25 @@ describe('registerMailHandlers — mail:accounts', () => {
       'Work' // dao.labels.listByAccount is name-ordered
     ])
     expect(accounts.find((x) => x.email === 'b@x.com')?.labels).toEqual([]) // none captured → empty
+  })
+})
+
+describe('registerMailHandlers — mail:listFolder (#217)', () => {
+  it('returns one folder contents, newest-first, in the wire shape', () => {
+    const acc = makeAccount('f@x.com')
+    const inbox = dao.folders.create({ account_id: acc, name: 'INBOX' })
+    const archive = dao.folders.create({ account_id: acc, name: 'Archive' })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 1000, subject: 'old' })
+    dao.messages.create({ account_id: acc, folder_id: inbox, date: 2000, subject: 'new' })
+    dao.messages.create({ account_id: acc, folder_id: archive, date: 3000, subject: 'elsewhere' })
+    dao.messages.create({
+      account_id: acc,
+      folder_id: inbox,
+      date: 4000,
+      subject: 'deleted',
+      deleted: 1
+    })
+
+    expect(listFolder(inbox).map((m) => m.subject)).toEqual(['new', 'old'])
   })
 })

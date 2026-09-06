@@ -2764,3 +2764,17 @@
   overflow-y: auto;
   padding: 18px;
 }
+
+/* #217: folders open their contents — pointer + the active-scope treatment. */
+.sidebar__folder {
+  cursor: pointer;
+}
+
+.sidebar__folder:hover {
+  background: var(--nv-hover);
+}
+
+.sidebar__folder--active {
+  background: var(--nv-selected);
+  font-weight: 600;
+}

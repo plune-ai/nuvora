@@ -82,6 +82,12 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
     withLabels(dao.messages.listByLabel(req.labelId))
   )
 
+  // #217: the folder feed behind a sidebar folder row — that folder's contents, newest first.
+  // Same lean projection + label fold as the inbox; triage actions ride the same services.
+  handleIpc(ipcMain, IpcChannel.MailListFolder, (req): InboxMessage[] =>
+    withLabels(dao.messages.listFolder(req.folderId))
+  )
+
   // #36: the snoozed feed — messages waiting to return, soonest first. Same lean projection +
   // label fold as the inbox, plus the return time each row is sorted by.
   handleIpc(ipcMain, IpcChannel.MailListSnoozed, (): SnoozedMessage[] => {

@@ -54,6 +54,8 @@ export const IpcChannel = {
   MailListDrafts: 'mail:listDrafts',
   /** Request/response: the label feed — messages carrying a given Gmail label, across folders (#35). */
   MailListByLabel: 'mail:listByLabel',
+  /** Request/response: one folder's contents, newest first — the sidebar's per-folder feed (#217). */
+  MailListFolder: 'mail:listFolder',
   /** Request/response: full-text search across all stored mail (FTS5), with filters (#33). */
   MailSearch: 'mail:search',
   /** Request/response: full-text search over attachment filename + MIME type (FTS5), with filters (#34). */
@@ -1072,6 +1074,7 @@ export interface IpcRequestMap {
   'mail:cancelScheduled': { request: { id: number }; response: ScheduledMessage | null }
   'mail:listDrafts': { request: void; response: InboxMessage[] }
   'mail:listByLabel': { request: { labelId: number }; response: InboxMessage[] }
+  'mail:listFolder': { request: { folderId: number }; response: InboxMessage[] }
   'mail:search': {
     request: { query: string; filters?: SearchFilters }
     response: SearchResultMessage[]
