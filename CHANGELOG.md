@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Local backup (#227, the backup slice of #94). A sidebar "Backup…" modal copies the mail
+  database and the attachment tree into a timestamped folder you choose — for a local-first
+  product, that copy is the whole history, and nothing made one. The modal states the two honest
+  caveats: sign-ins are keychain-encrypted, so a backup restores on this machine (on a new one,
+  sign in again), and restore is manual (quit, replace the files) — an in-app restore would fight
+  the open database handle it is trying to protect. Failures come back as readable reasons.
 - Undo send (#225, the first slice of #97). Every send now parks in the outbox for a ten-second
   grace window with a visible countdown and an **Undo** button — mechanically send-later with a
   tiny delay, riding the existing offline outbox: nothing new is queued or swept. Undo cancels the
