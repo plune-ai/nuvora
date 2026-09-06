@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, existsSync, rm } from 'node:fs'
+import { mkdtempSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
@@ -74,7 +74,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rm(userData, { recursive: true, force: true })
+  // rmSync: the callback-flavoured `rm` from node:fs without a callback throws
+  // asynchronously — an uncaught exception after the summary that turns CI red
+  // even with every test passing (#235 follow-up).
+  rmSync(userData, { recursive: true, force: true })
 })
 
 const deps = (): {
