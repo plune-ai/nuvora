@@ -297,7 +297,7 @@
 }
 
 .shortcuts__key--capturing {
-  border-color: #4c8dff;
+  border-color: var(--nv-action);
   color: var(--nv-text-muted);
 }
 
@@ -785,15 +785,15 @@
   cursor: pointer;
 }
 .sidebar__folder-confirm-btn--danger {
-  border-color: #d14343;
-  color: #d14343;
+  border-color: var(--nv-danger);
+  color: var(--nv-danger);
 }
 
 /* Inline folder-action error (#35.2) — the reason a create/rename/delete was rejected. */
 .sidebar__folder-error {
   padding: 4px 10px;
   font-size: 12px;
-  color: #d14343;
+  color: var(--nv-danger);
 }
 
 /* ---- Message pane ----------------------------------------------------- */
@@ -1374,7 +1374,7 @@
   border: 1px solid var(--nv-border);
   border-radius: 10px;
   overflow: hidden;
-  background: #fff;
+  background: var(--nv-surface);
 }
 
 .msg-body__banner {
@@ -1407,7 +1407,7 @@
   min-height: 0;
   width: 100%;
   border: none;
-  background: #fff;
+  background: var(--nv-surface);
 }
 
 /* ---- Attachments ------------------------------------------------------ */
@@ -1618,7 +1618,7 @@
 
 .compose__error {
   margin: 0;
-  color: #d14343;
+  color: var(--nv-danger);
   font-size: 13px;
   word-break: break-word;
 }
@@ -1716,7 +1716,7 @@
 
 .compose__sent-warn {
   max-width: 46ch;
-  color: #d14343;
+  color: var(--nv-danger);
   font-size: 13px;
   word-break: break-word;
 }
@@ -1786,7 +1786,7 @@
 }
 
 .inbox-bulkbar__btn--danger {
-  color: #d14343;
+  color: var(--nv-danger);
 }
 
 .inbox-bulkbar__clear {
@@ -1934,7 +1934,7 @@
 }
 
 .inbox-ctxmenu__item--danger {
-  color: #d14343;
+  color: var(--nv-danger);
 }
 
 /* ---- Full-text search (#33) ------------------------------------------- */
@@ -1992,7 +1992,7 @@
 .msg-row__snippet mark {
   padding: 0 1px;
   border-radius: 2px;
-  background: #fff2a8;
+  background: var(--nv-highlight);
   color: inherit;
 }
 
@@ -2379,7 +2379,7 @@
   width: 100%;
   padding: 2px 6px;
   border: none;
-  border-left: 3px solid var(--nv-accent, #4a7dff);
+  border-left: 3px solid var(--nv-accent);
   border-radius: 4px;
   background: var(--nv-hover);
   color: var(--nv-text);
@@ -2477,7 +2477,7 @@
   gap: 2px;
   padding: 6px 8px;
   border: 1px solid var(--nv-border);
-  border-left: 3px solid var(--nv-accent, #4a7dff);
+  border-left: 3px solid var(--nv-accent);
   border-radius: 6px;
   background: var(--nv-surface);
   color: var(--nv-text);
@@ -2575,7 +2575,7 @@
 .cal-footer__note button {
   border: none;
   background: none;
-  color: var(--nv-accent, #4a7dff);
+  color: var(--nv-accent);
   cursor: pointer;
   font-size: 12px;
   text-decoration: underline;
@@ -2655,7 +2655,7 @@
 }
 
 .cal-rsvp--active {
-  border-color: var(--nv-accent, #4a7dff);
+  border-color: var(--nv-accent);
   background: var(--nv-hover);
   font-weight: 600;
 }
@@ -2679,7 +2679,7 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--nv-border);
-  border-left: 3px solid var(--nv-accent, #4a7dff);
+  border-left: 3px solid var(--nv-accent);
   border-radius: 8px;
   background: var(--nv-surface);
 }
@@ -2715,7 +2715,7 @@
 
 .invite-card__error {
   font-size: 12px;
-  color: #c0392b;
+  color: var(--nv-danger);
 }
 
 .invite-card__actions {
@@ -2740,7 +2740,7 @@
 }
 
 .invite-card__btn--active {
-  border-color: var(--nv-accent, #4a7dff);
+  border-color: var(--nv-accent);
   background: var(--nv-hover);
   font-weight: 600;
 }
@@ -2751,7 +2751,7 @@
 }
 
 .cal-footer__note--error {
-  color: #c0392b;
+  color: var(--nv-danger);
 }
 
 .cal-footer__actions {
@@ -2807,7 +2807,7 @@
   border: 1px solid var(--nv-border);
   border-radius: 999px;
   background: var(--nv-surface);
-  color: var(--nv-accent, #4a7dff);
+  color: var(--nv-accent);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;

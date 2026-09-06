@@ -32,6 +32,7 @@ import UndoSendBar from './UndoSendBar'
 import BackupModal from './BackupModal'
 import ImportMailModal from './ImportMailModal'
 import { UNDO_SEND_SECONDS } from './undo-send'
+import type { ThemePreference } from './theme'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
@@ -83,7 +84,13 @@ type ComposeState =
  * Extensible for the later reading pane / right panel (MVP2) — those slot in as extra panes
  * beside `.inbox-main` without reshaping this component.
  */
-function InboxApp(): React.JSX.Element {
+export interface InboxAppProps {
+  /** Theme preference + setter (#56), owned by App; the sidebar hosts the toggle. */
+  themePreference?: ThemePreference
+  onThemePreference?: (preference: ThemePreference) => void
+}
+
+function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.JSX.Element {
   const [accounts, setAccounts] = useState<AccountSummary[]>([])
   const [messages, setMessages] = useState<ListMessage[]>([])
   const [selected, setSelected] = useState<InboxSelection>('all')
@@ -787,6 +794,8 @@ function InboxApp(): React.JSX.Element {
         onAddAccount={() => setAddingAccount(true)}
         onBackup={() => setBackingUp(true)}
         onImportMail={() => setImportingMail(true)}
+        themePreference={themePreference}
+        onThemePreference={onThemePreference}
         integrations={integrations}
         openIntegration={activeIntegration ? activeIntegration.id : null}
         integrationBadges={integrationBadges}

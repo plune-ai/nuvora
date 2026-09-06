@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Dark theme (#56). A sidebar toggle cycles **system → light → dark**; `system` follows the OS
+  live, the choice persists in localStorage, and the onboarding screen carries the toggle too —
+  a dark-OS user meets it before any account exists. The whole UI now reads from CSS custom
+  properties (the token set gained accent/danger/on-accent/highlight), so the dark palette is a
+  value block, not a fork: layered blue-graphite surfaces rather than true black, text lifted
+  off pure white, accents lifted to keep contrast. The design prompts (`prompts/01-dark-theme.md`)
+  remain valid — a designer retunes token values, nothing else changes.
 - Import .eml files (#234, the .eml slice of #95). A sidebar "Import mail…" modal picks a target
   account and any number of .eml files — the format every client exports — and each becomes a real
   stored message: envelope, body, snippet, real attachments on disk, reply chains threaded together,

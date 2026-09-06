@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AccountSummary, IntegrationSummary } from '@shared/ipc'
 import { accountColor, accountLabel, labelColour, totalUnread } from './util'
+import { nextPreference, saveThemePreference, themeLabel, type ThemePreference } from './theme'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
 
@@ -39,6 +40,9 @@ export interface SidebarProps {
   onAddAccount?: () => void
   /** Open the backup modal (#94): copy the local store to a chosen folder. */
   onBackup?: () => void
+  /** Theme preference + its setter (#56): the sidebar hosts the cycle toggle. */
+  themePreference?: ThemePreference
+  onThemePreference?: (preference: ThemePreference) => void
   /** Open the .eml import modal (#95): parse exported messages into an account. */
   onImportMail?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
@@ -114,6 +118,8 @@ function Sidebar({
   onAddAccount,
   onBackup,
   onImportMail,
+  themePreference,
+  onThemePreference,
   integrations,
   openIntegration,
   onOpenIntegration,
@@ -524,6 +530,23 @@ function Sidebar({
         <button type="button" className="sidebar__item" onClick={onImportMail}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Import mail…</span>
+        </button>
+      ) : null}
+
+      {/* #56: cycle system → light → dark. Persisted in localStorage; `system` follows the
+          OS live via the matchMedia listener in App. */}
+      {onThemePreference && themePreference ? (
+        <button
+          type="button"
+          className="sidebar__item"
+          onClick={() => {
+            const next = nextPreference(themePreference)
+            saveThemePreference(window.localStorage, next)
+            onThemePreference(next)
+          }}
+        >
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">{themeLabel(themePreference)}</span>
         </button>
       ) : null}
 
