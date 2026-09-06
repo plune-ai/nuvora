@@ -1,5 +1,10 @@
 # Project structure — what lives where
 
+> The _why_ behind the load-bearing decisions is recorded as ADRs in
+> [`docs/adr/`](./adr/) — storage, the IPC boundary, secrets, OAuth, embedded-app
+> isolation, sandboxed HTML, the offline outbox, iCal. This document stays the
+> normative _how-it-works_ map.
+
 Nuvora is an [electron-vite](https://electron-vite.org/) app split into the three
 standard Electron processes plus a shared contract layer. This document defines the
 boundaries each process owns so later work (#10 sandbox hardening, #11 IPC surface,
