@@ -119,6 +119,20 @@ function InboxApp(): React.JSX.Element {
   const [managingIntegrations, setManagingIntegrations] = useState(false)
   // #45: the calendar panel. First-party, so it isn't an integration id — just open or not.
   const [calendarOpen, setCalendarOpen] = useState(false)
+  // #219: a modal renders in the renderer, which sits *under* an attached integration view —
+  // with an app open, "Manage apps…" (or any other dialog) would appear invisibly beneath it and
+  // read as a frozen window. So a modal SUPPRESSES the panels: while it's up, the main pane shows
+  // mail (the IntegrationPanel unmount takes the native view with it); closing the modal lets the
+  // panel come back. Derived at render, not an effect — state stays untouched.
+  const modalOpen =
+    managingRules ||
+    managingSignatures ||
+    managingContacts ||
+    managingIntegrations ||
+    addingAccount ||
+    showShortcuts ||
+    composing != null
+
   // Checkbox multi-select (#32.4): the selected row ids + the shift-range anchor.
   const [selection, setSelection] = useState(emptySelection)
   // The right-clicked row's context menu (#32.4): its target id + viewport click point, or null.
@@ -299,7 +313,9 @@ function InboxApp(): React.JSX.Element {
   }, [reload])
 
   // Switching account scope closes the reading pane — the open thread may not belong to it — and
-  // clears the selection/menu, whose ids belong to the feed we're leaving (#32.4).
+  // clears the selection/menu, whose ids belong to the feed we're leaving (#32.4). It also closes
+  // the calendar/integration panels (#219): the main pane can show mail or an app, never both —
+  // and the app's view would otherwise keep covering the mail the user just switched to.
   const selectScope = useCallback((next: InboxSelection): void => {
     setSelected(next)
     setOpenMessageId(null)
@@ -307,6 +323,8 @@ function InboxApp(): React.JSX.Element {
     setSelection(emptySelection)
     setContextMenu(null)
     setCustomSnooze(null) // its ids belong to the feed we're leaving (#36)
+    setOpenIntegration(null)
+    setCalendarOpen(false)
   }, [])
 
   // #41: open a message's thread with the inline reply box up (quick reply from the feed).
@@ -532,8 +550,11 @@ function InboxApp(): React.JSX.Element {
   })
 
   // #43: resolved rather than asserted — a stale id (an integration that went away) simply shows
-  // no panel instead of throwing.
-  const activeIntegration = integrations.find((i) => i.id === openIntegration) ?? null
+  // no panel instead of throwing. #219: a modal suppresses both panels while it's up.
+  const activeIntegration = modalOpen
+    ? null
+    : (integrations.find((i) => i.id === openIntegration) ?? null)
+  const calendarShown = calendarOpen && !modalOpen
   const inDrafts = selected === 'drafts'
   const inSnoozed = selected === 'snoozed'
   const inScheduled = selected === 'scheduled'
@@ -733,7 +754,7 @@ function InboxApp(): React.JSX.Element {
         onManageContacts={() => setManagingContacts(true)}
         onAddAccount={() => setAddingAccount(true)}
         integrations={integrations}
-        openIntegration={openIntegration}
+        openIntegration={activeIntegration ? activeIntegration.id : null}
         integrationBadges={integrationBadges}
         onOpenIntegration={(id) => {
           setOpenIntegration(id)
@@ -744,14 +765,14 @@ function InboxApp(): React.JSX.Element {
           setCalendarOpen(true)
           setOpenIntegration(null) // one panel at a time — both want the main pane
         }}
-        calendarOpen={calendarOpen}
+        calendarOpen={calendarShown}
       />
       <main
         className={`inbox-main${
           openMessageId != null || previewAttachment != null ? ' inbox-main--split' : ''
         }`}
       >
-        {calendarOpen ? (
+        {calendarShown ? (
           <CalendarPanel accounts={accounts} onClose={() => setCalendarOpen(false)} />
         ) : activeIntegration ? (
           <IntegrationPanel
