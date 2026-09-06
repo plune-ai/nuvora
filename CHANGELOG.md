@@ -28,6 +28,11 @@ All notable changes to this project are documented here. The format is based on
   tell the same story in the same sentence. ~28 Lucide-geometry line icons replace the emoji and
   typed glyphs the design system forbids.
 
+- System tray (#248, the tray slice of #93). Nuvora lives in the tray area with a left-click
+  that shows and focuses the window and a Show/Quit menu. Deliberately conservative: closing the
+  window keeps its existing semantics (quits on Windows/Linux, stays on macOS) — minimize-to-tray
+  would be a settings decision and stays out. (Native notifications themselves already shipped
+  via snooze, reminders and the outbox.)
 - Dark theme (#56). A sidebar toggle cycles **system → light → dark**; `system` follows the OS
   live, the choice persists in localStorage, the resolved theme is stamped before the first render
   so nothing flashes, and the onboarding screen carries the toggle too — a dark-OS user meets it
