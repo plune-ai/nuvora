@@ -318,6 +318,9 @@ const mailAPI = {
   setCalendarRsvp: (id: number, reply: IpcRequestMap['calendar:setRsvp']['request']['reply']) =>
     invokeIpc(IpcChannel.CalendarSetRsvp, { id, reply }),
 
+  /** Copy the local store (DB + attachments) into a user-chosen folder (#94). */
+  runBackup: () => invokeIpc(IpcChannel.BackupRun, undefined),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

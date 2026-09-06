@@ -37,6 +37,8 @@ export interface SidebarProps {
   onManageContacts?: () => void
   /** Open the add-account wizard (#214) — also the reconnect path for an expired OAuth grant. */
   onAddAccount?: () => void
+  /** Open the backup modal (#94): copy the local store to a chosen folder. */
+  onBackup?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
   integrations?: IntegrationSummary[]
   /** Which integration's panel is open, if any. */
@@ -108,6 +110,7 @@ function Sidebar({
   onManageSignatures,
   onManageContacts,
   onAddAccount,
+  onBackup,
   integrations,
   openIntegration,
   onOpenIntegration,
@@ -498,6 +501,14 @@ function Sidebar({
         <button type="button" className="sidebar__item" onClick={onAddAccount}>
           <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
           <span className="sidebar__label">Add account…</span>
+        </button>
+      ) : null}
+
+      {/* #94: copy the local store (DB + attachments) to a chosen folder. */}
+      {onBackup ? (
+        <button type="button" className="sidebar__item" onClick={onBackup}>
+          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+          <span className="sidebar__label">Backup…</span>
         </button>
       ) : null}
 

@@ -156,6 +156,8 @@ export const IpcChannel = {
   CalendarImportInvite: 'calendar:importInvite',
   /** Request/response: answer an invitation — accept / tentative / decline, replying to the organizer (#50). */
   CalendarSetRsvp: 'calendar:setRsvp',
+  /** Request/response: copy the local store (DB + attachments) into a chosen folder (#94). */
+  BackupRun: 'backup:run',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -949,6 +951,12 @@ export interface InvitePreview {
   isAttendee: boolean
 }
 
+/**
+ * Result of running a local backup (#94): the created folder, or why it failed. Failures
+ * (unwritable target, disk full) are data — the modal shows the reason, nothing crashes.
+ */
+export type BackupResult = { ok: true; path: string } | { ok: false; message: string }
+
 /** Result of creating a calendar event (#50) — a refusal (blank title, backwards window) is data. */
 export type CalendarCreateResult =
   { ok: true; event: CalendarEventDto } | { ok: false; message: string }
@@ -1177,6 +1185,7 @@ export interface IpcRequestMap {
     request: { id: number; reply: CalendarRsvp }
     response: CalendarRsvpResult
   }
+  'backup:run': { request: void; response: BackupResult }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

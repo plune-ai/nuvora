@@ -5,6 +5,7 @@ import type {
   AppInfo,
   AttachmentBytes,
   AutoconfigResult,
+  BackupResult,
   CalendarCreateResult,
   CalendarEventDto,
   CalendarEventInput,
@@ -216,6 +217,8 @@ export interface NuvoraApi {
   importInvite: (attachmentId: number, reply?: CalendarRsvp) => Promise<ImportInviteResult>
   /** Answer an already-imported invitation — accept / tentative / decline (#50). */
   setCalendarRsvp: (id: number, reply: CalendarRsvp) => Promise<CalendarRsvpResult>
+  /** Copy the local store (DB + attachments) into a user-chosen folder (#94). */
+  runBackup: () => Promise<BackupResult>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

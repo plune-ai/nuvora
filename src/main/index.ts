@@ -39,7 +39,8 @@ import { IpcChannel, type PickedAttachment } from '@shared/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
-import { initDatabase, closeDatabase } from '@main/db'
+import { initDatabase, closeDatabase, DB_FILENAME } from '@main/db'
+import { runBackup } from '@main/backup'
 import { createDao } from '@main/db/dao'
 import icon from '../../resources/icon.png?asset'
 
@@ -359,6 +360,29 @@ app.whenReady().then(() => {
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
   }))
+  // Local backup (#94): copy the DB + the attachment tree into a folder the user picks. The
+  // dialog is the injected bit (like every other filesystem seam); failures are data (#227).
+  handleIpc(ipcMain, IpcChannel.BackupRun, async () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const options: OpenDialogOptions = {
+      title: 'Choose a folder for the backup',
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { ok: false, message: 'Backup cancelled.' }
+    }
+    const userData = app.getPath('userData')
+    return runBackup({
+      source: {
+        dbPath: join(userData, DB_FILENAME),
+        attachmentsDir: join(userData, 'attachments')
+      },
+      targetDir: picked.filePaths[0]
+    })
+  })
   // #86: re-arm the IMAP-IDLE push watchers when connectivity likely changed under a live
   // socket — OS wake (a slept socket stays half-open with no clean 'close') and network restore
   // (the renderer forwards its 'online' transition). Both just drop the stale IDLE connection and
