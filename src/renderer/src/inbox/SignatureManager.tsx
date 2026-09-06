@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, MailSignature, MailSignatureInput } from '@shared/ipc'
 import { accountLabel, errorText } from './util'
 import SignatureEditor from './SignatureEditor'
@@ -19,6 +20,7 @@ export interface SignatureManagerProps {
 }
 
 function SignatureManager({ accounts, onClose }: SignatureManagerProps): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [signatures, setSignatures] = useState<MailSignature[]>([])
   const [draft, setDraft] = useState<MailSignatureInput | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)

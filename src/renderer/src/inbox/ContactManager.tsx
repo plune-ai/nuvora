@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, MailContact, MailContactGroup } from '@shared/ipc'
 import { accountColor, accountLabel, errorText, formatMessageTime } from './util'
 import { contactInitials, contactLabel, contactStats } from './contacts'
@@ -26,6 +27,7 @@ export interface ContactManagerProps {
 }
 
 function ContactManager({ accounts, now, onClose }: ContactManagerProps): React.JSX.Element {
+  useEscapeToClose(onClose)
   const [contacts, setContacts] = useState<MailContact[]>([])
   const [groups, setGroups] = useState<MailContactGroup[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
