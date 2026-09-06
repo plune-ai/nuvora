@@ -287,6 +287,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- An embedded app trapped the rest of the UI (#219). The view is a native layer above all renderer
+  content, so with an app open, clicking "Manage apps…" (or any other modal) opened the dialog
+  _invisibly beneath it_ — the window read as frozen — and switching mail scope (account, folder,
+  drafts) changed the feed behind the view while it kept covering the pane. The main pane now
+  shows mail or an app, never both: opening any modal, and switching to any mail scope, closes the
+  open panels; reopening an app from the sidebar is one click.
+
 - Clicking a folder in the sidebar did nothing (#217). Folder rows were display-only — the feed
   supported every scope except the folders it was listing. A folder now opens its contents,
   newest first, with the same row behavior as the inbox (read/star, archive/delete, move,
