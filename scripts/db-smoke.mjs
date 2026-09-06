@@ -100,7 +100,8 @@ try {
     '011_rules.sql',
     '012_signatures.sql',
     '013_contact_groups.sql',
-    '014_integrations.sql'
+    '014_integrations.sql',
+    '015_calendar_events.sql'
   ]) {
     db.exec(readFileSync(join(migrationsDir, name), 'utf8'))
   }
@@ -126,6 +127,18 @@ try {
   assert.ok(outboxCols.has('send_at'), 'missing outbox_queue.send_at after schema v10')
   const outboxIndexes = new Set(db.pragma('index_list(outbox_queue)').map((i) => i.name))
   assert.ok(outboxIndexes.has('idx_outbox_send_at'), 'missing the v10 scheduled-send partial index')
+  // #50: the calendar's reminder partial index — same reasoning as v9/v10: partial-index DDL
+  // must be exercised against the real engine, not only node:sqlite. The UNIQUE
+  // (account_id, uid) index is what invite re-imports upsert against.
+  const calendarIndexes = new Set(db.pragma('index_list(calendar_events)').map((i) => i.name))
+  assert.ok(
+    calendarIndexes.has('idx_calendar_events_reminders'),
+    'missing the v15 calendar reminder partial index'
+  )
+  assert.ok(
+    calendarIndexes.has('idx_calendar_events_account_uid'),
+    'missing the v15 calendar (account_id, uid) unique index'
+  )
 
   const expectedTables = [
     'accounts',
@@ -142,7 +155,8 @@ try {
     'signatures',
     'contact_groups',
     'contact_group_members',
-    'integrations'
+    'integrations',
+    'calendar_events'
   ]
   const tables = new Set(
     db

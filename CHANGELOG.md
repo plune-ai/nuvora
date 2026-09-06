@@ -7,6 +7,23 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Local calendar with invitations (#50). The sidebar "Calendar" panel is now Nuvora's own calendar —
+  day, week and month views over a writable event store (migration v15), with a Google account's
+  events merged in read-only when its calendar grant exists. Events can be created, edited, deleted
+  and reminded (one OS notification per event, swept on the shared 30-second tick like snooze —
+  a batch fires one toast, and a cancelled or already-over meeting never nags). An `.ics` attachment
+  in an open message renders as an invitation card: parsed and offered as Accept / Maybe / Decline
+  (or a plain "Add to calendar" when it isn't addressed to you), with nothing written to the
+  calendar merely by opening the mail. Answering records your RSVP and queues an iTIP REPLY —
+  the standard `text/calendar; method=REPLY` attachment carrying the invite's UID and SEQUENCE —
+  to the organizer through the ordinary offline outbox, so an answer written offline still goes
+  out on reconnect; re-answering sends a fresh reply. An organizer's updated invite (same UID)
+  rewrites the event in place without erasing what you already answered or scheduled. The parser
+  is a hand-rolled RFC 5545 subset (UTC, zoned — through the platform's own IANA database —
+  floating and date-only times; folded lines; quoted parameters) with no new dependency; recurring
+  invites import their first occurrence, with RRULE expansion a conscious follow-up. Outlook
+  calendar sync remains future work ("за можливості" in the issue): it needs an MS Graph client,
+  which nothing in the app has yet.
 - Google Calendar (#45, calendar slice). A sidebar "Calendar" panel shows the next week of a Google
   account's events, read from the Calendar API with the account's own tokens rather than by
   embedding the web app. Signing in for mail asks only for the mailbox scope, so calendar access is

@@ -5,6 +5,12 @@ import type {
   AppInfo,
   AttachmentBytes,
   AutoconfigResult,
+  CalendarCreateResult,
+  CalendarEventDto,
+  CalendarEventInput,
+  CalendarEventPatch,
+  CalendarRsvp,
+  CalendarRsvpResult,
   CatalogIntegration,
   CatalogIntegrationInput,
   CatalogSaveResult,
@@ -15,7 +21,9 @@ import type {
   GoogleAttachResult,
   GoogleDriveResult,
   GoogleCalendarResult,
+  ImportInviteResult,
   InboxMessage,
+  InspectInviteResult,
   IntegrationSummary,
   IpcEventMap,
   MailContact,
@@ -192,6 +200,20 @@ export interface NuvoraApi {
   renameFolder: (folderId: number, name: string) => Promise<void>
   /** Delete a folder (by id) on its server + drop the local row and its mail (#35); rejects on failure. */
   deleteFolder: (folderId: number) => Promise<void>
+  /** The local calendar's events overlapping the [from, to) window (#50). */
+  listCalendarEvents: (from: number, to: number, accountId?: number) => Promise<CalendarEventDto[]>
+  /** Create a local calendar event (#50); a refusal (blank title, backwards window) is data. */
+  createCalendarEvent: (event: CalendarEventInput) => Promise<CalendarCreateResult>
+  /** Patch a local calendar event (#50); resolves null when it's gone. */
+  updateCalendarEvent: (id: number, patch: CalendarEventPatch) => Promise<CalendarEventDto | null>
+  /** Delete a local calendar event (#50). */
+  deleteCalendarEvent: (id: number) => Promise<void>
+  /** Preview an .ics attachment without importing it (#50); ok:false when it isn't a readable invitation. */
+  inspectInvite: (attachmentId: number) => Promise<InspectInviteResult>
+  /** Import an .ics attachment as a calendar event, optionally RSVP-ing on the spot (#50). */
+  importInvite: (attachmentId: number, reply?: CalendarRsvp) => Promise<ImportInviteResult>
+  /** Answer an already-imported invitation — accept / tentative / decline (#50). */
+  setCalendarRsvp: (id: number, reply: CalendarRsvp) => Promise<CalendarRsvpResult>
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => Promise<SyncCancelResult>
   /** Report a network online/offline transition so main can re-arm push on restore (#86). */

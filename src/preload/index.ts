@@ -286,6 +286,35 @@ const mailAPI = {
   /** Delete a folder (by id) on its server + drop the local row and its mail (#35); rejects on failure. */
   deleteFolder: (folderId: number) => invokeIpc(IpcChannel.FolderDelete, { folderId }),
 
+  /** The local calendar's events overlapping the [from, to) window (#50). */
+  listCalendarEvents: (from: number, to: number, accountId?: number) =>
+    invokeIpc(IpcChannel.CalendarList, { from, to, accountId }),
+
+  /** Create a local calendar event (#50). */
+  createCalendarEvent: (event: IpcRequestMap['calendar:create']['request']['event']) =>
+    invokeIpc(IpcChannel.CalendarCreate, { event }),
+
+  /** Patch a local calendar event; resolves null when it's gone (#50). */
+  updateCalendarEvent: (id: number, patch: IpcRequestMap['calendar:update']['request']['patch']) =>
+    invokeIpc(IpcChannel.CalendarUpdate, { id, patch }),
+
+  /** Delete a local calendar event (#50). */
+  deleteCalendarEvent: (id: number) => invokeIpc(IpcChannel.CalendarDelete, { id }),
+
+  /** Preview an .ics attachment without importing it; ok:false when it isn't a readable invitation (#50). */
+  inspectInvite: (attachmentId: number) =>
+    invokeIpc(IpcChannel.CalendarInspectInvite, { attachmentId }),
+
+  /** Import an .ics attachment as a calendar event, optionally RSVP-ing on the spot (#50). */
+  importInvite: (
+    attachmentId: number,
+    reply?: IpcRequestMap['calendar:importInvite']['request']['reply']
+  ) => invokeIpc(IpcChannel.CalendarImportInvite, { attachmentId, reply }),
+
+  /** Answer an already-imported invitation — accept / tentative / decline (#50). */
+  setCalendarRsvp: (id: number, reply: IpcRequestMap['calendar:setRsvp']['request']['reply']) =>
+    invokeIpc(IpcChannel.CalendarSetRsvp, { id, reply }),
+
   /** Cancel an account's in-flight initial sync (#82). */
   cancelSync: (accountId: number) => invokeIpc(IpcChannel.SyncCancel, { accountId }),
 

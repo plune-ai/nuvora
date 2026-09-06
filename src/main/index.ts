@@ -22,6 +22,9 @@ import { registerIntegrationHandlers } from '@main/integrations/ipc'
 import { createCatalog } from '@main/integrations/catalog'
 import { createGoogleService } from '@main/google/service'
 import { registerGoogleHandlers } from '@main/google/ipc'
+import { createCalendarService } from '@main/calendar/service'
+import { createCalendarReminders } from '@main/calendar/reminders'
+import { registerCalendarHandlers } from '@main/calendar/ipc'
 import type { IntegrationHost } from '@main/integrations/manager'
 import { createOutbox } from '@main/mail/outbox'
 import { createMailFlags } from '@main/mail/flags'
@@ -322,6 +325,31 @@ app.whenReady().then(() => {
     catalog,
     getIntegrations: () => catalog.enabled()
   })
+  // Calendar (#50): the local, writable calendar — hand-made events plus imports of
+  // iCal invitations from the mail. An RSVP is composed here and queued as an ordinary
+  // outbox message (an answer written offline still goes out on reconnect), and
+  // one-shot reminders sweep on the shared 30-second tick below, snooze-style.
+  const calendarService = createCalendarService({
+    dao,
+    sendReply: (accountId, message) => {
+      void outbox.enqueueAndSend(accountId, message)
+    }
+  })
+  const calendarReminders = createCalendarReminders({
+    dao,
+    // Injected so the scheduler stays Electron-free; skipped where the OS has no support.
+    notify: (title, body) => {
+      if (Notification.isSupported()) new Notification({ title, body }).show()
+    }
+  })
+  registerCalendarHandlers(ipcMain, {
+    dao,
+    service: calendarService,
+    fetchBody: syncManager.fetchBody,
+    // Same materialize-first read the #34 preview handler injects — an .ics that
+    // hasn't landed on disk yet fetches its message body first.
+    readAttachment
+  })
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
@@ -340,6 +368,7 @@ app.whenReady().then(() => {
     syncManager.rearmWatchers()
     void outbox.drain({ resetBackoff: true })
     mailSnooze.sweep()
+    calendarReminders.sweep() // #50: reminders due during sleep fire on wake, not a tick later
     void outbox.sweepScheduled() // #37: a send due during sleep goes out on wake, not a tick later
   })
   handleIpc(ipcMain, IpcChannel.NetworkChanged, ({ online }) => {
@@ -358,9 +387,11 @@ app.whenReady().then(() => {
   // worst case is a message returning up to 30s late. Arm a per-due timer only if that ever matters.
   // #37 rides the same tick: a scheduled send is released the same way a snoozed message returns,
   // and both catch up at startup on whatever came due while the app was closed.
+  // #50 rides it too: a due event reminder fires (once — `reminded` guards repeats).
   const sweepTimers = (): void => {
     mailSnooze.sweep()
     void outbox.sweepScheduled()
+    calendarReminders.sweep()
   }
   sweepTimers()
   setInterval(sweepTimers, 30_000)

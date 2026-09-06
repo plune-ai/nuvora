@@ -5,6 +5,7 @@ import type {
   Account,
   AccountSecret,
   Attachment,
+  CalendarEvent,
   Contact,
   ContactGroup,
   Folder,
@@ -13,6 +14,7 @@ import type {
   MessageFlags,
   NewAccount,
   NewAttachment,
+  NewCalendarEvent,
   NewContact,
   NewContactGroup,
   NewFolder,
@@ -369,6 +371,28 @@ export interface SecretsRepo {
   remove(accountId: number): boolean
 }
 
+/**
+ * The local calendar (#50). The upsert-by-uid path is the invite import: an
+ * organizer's updated invite (same account + iCal UID) rewrites the event but
+ * must not touch what the user already decided or scheduled (my_rsvp, remind_at,
+ * reminded), so it goes through `upsertInvite` rather than the generic upsert.
+ */
+export interface CalendarEventRepo extends Repo<CalendarEvent, NewCalendarEvent> {
+  /** Events overlapping the [from, to) window, soonest first; `accountId` narrows to one account. */
+  listRange(from: number, to: number, accountId?: number): CalendarEvent[]
+  /** The account's event with this iCal UID, or undefined (#50). */
+  findByUid(accountId: number, uid: string): CalendarEvent | undefined
+  /**
+   * Insert an imported invite, or rewrite the existing (account_id, uid) row in
+   * place — the update path leaves `my_rsvp` / `remind_at` / `reminded` alone.
+   */
+  upsertInvite(data: NewCalendarEvent): { id: number; created: boolean }
+  /** Reminders that have come due and not fired yet — the sweep's input (#50). */
+  dueReminders(now: number): CalendarEvent[]
+  /** Mark one event's reminder as fired; returns true if a row matched. */
+  markReminded(id: number): boolean
+}
+
 export interface Dao {
   /** Run a set of writes atomically (rolls back on throw). */
   transaction<T>(fn: () => T): T
@@ -386,6 +410,7 @@ export interface Dao {
   rules: RuleRepo
   signatures: SignatureRepo
   secrets: SecretsRepo
+  calendar: CalendarEventRepo
 }
 
 export function createDao(db: Database): Dao {
@@ -874,6 +899,77 @@ export function createDao(db: Database): Dao {
         )?.ciphertext,
       remove: (accountId: number): boolean =>
         db.prepare('DELETE FROM account_secrets WHERE account_id = ?').run(accountId).changes > 0
+    },
+
+    calendar: {
+      create: (data: NewCalendarEvent): number => insert(db, 'calendar_events', data),
+      get: (id: number): CalendarEvent | undefined =>
+        getById<CalendarEvent>(db, 'calendar_events', id),
+      listRange: (from: number, to: number, accountId?: number): CalendarEvent[] => {
+        // Overlap, not containment: an event is on screen when any part of it
+        // falls inside the window. Half-open [start, end) on both sides means an
+        // event ending exactly at `from` (midnight boundaries) is the next day's
+        // business, not this window's. The range index (start_ms, end_ms) serves it.
+        const filter = accountId != null ? ' AND account_id = ?' : ''
+        const params = accountId != null ? [to, from, accountId] : [to, from]
+        return all<CalendarEvent>(
+          `SELECT * FROM calendar_events
+           WHERE start_ms < ? AND end_ms > ?${filter}
+           ORDER BY start_ms, id`,
+          ...params
+        )
+      },
+      findByUid: (accountId: number, uid: string): CalendarEvent | undefined =>
+        one<CalendarEvent>(
+          'SELECT * FROM calendar_events WHERE account_id = ? AND uid = ?',
+          accountId,
+          uid
+        ),
+      update: (id: number, patch: Patch<CalendarEvent>): boolean =>
+        updateById(db, 'calendar_events', id, patch, { touchUpdatedAt: true }),
+      remove: (id: number): boolean => deleteById(db, 'calendar_events', id),
+      upsertInvite: (data: NewCalendarEvent): { id: number; created: boolean } =>
+        withTransaction(db, () => {
+          if (data.uid == null) return { id: insert(db, 'calendar_events', data), created: true }
+          const existing = one<CalendarEvent>(
+            'SELECT id FROM calendar_events WHERE account_id = ? AND uid = ?',
+            data.account_id,
+            data.uid
+          )
+          if (!existing) return { id: insert(db, 'calendar_events', data), created: true }
+          // An organizer update rewrites the event's facts, never the user's own
+          // state: my_rsvp, remind_at and reminded are simply not in the patch.
+          updateById(
+            db,
+            'calendar_events',
+            existing.id,
+            {
+              sequence: data.sequence,
+              title: data.title,
+              description: data.description,
+              location: data.location,
+              start_ms: data.start_ms,
+              end_ms: data.end_ms,
+              all_day: data.all_day,
+              status: data.status,
+              organizer_email: data.organizer_email,
+              organizer_name: data.organizer_name,
+              attendees: data.attendees,
+              message_id: data.message_id
+            },
+            { touchUpdatedAt: true }
+          )
+          return { id: existing.id, created: false }
+        }),
+      dueReminders: (now: number): CalendarEvent[] =>
+        all<CalendarEvent>(
+          `SELECT * FROM calendar_events
+           WHERE remind_at IS NOT NULL AND remind_at <= ? AND reminded = 0
+           ORDER BY remind_at, id`,
+          now
+        ),
+      markReminded: (id: number): boolean =>
+        db.prepare('UPDATE calendar_events SET reminded = 1 WHERE id = ?').run(id).changes > 0
     }
   }
 }

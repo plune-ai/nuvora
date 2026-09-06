@@ -140,6 +140,20 @@ export const IpcChannel = {
   FolderRename: 'folder:rename',
   /** Request/response: delete a mailbox on the server + drop the local row (cascades its mail) (#35). */
   FolderDelete: 'folder:delete',
+  /** Request/response: the local calendar's events overlapping a window (#50). */
+  CalendarList: 'calendar:list',
+  /** Request/response: create a local calendar event (#50). */
+  CalendarCreate: 'calendar:create',
+  /** Request/response: patch a local calendar event (#50). */
+  CalendarUpdate: 'calendar:update',
+  /** Request/response: delete a local calendar event (#50). */
+  CalendarDelete: 'calendar:delete',
+  /** Request/response: read an .ics attachment without importing it — the invite card's preview (#50). */
+  CalendarInspectInvite: 'calendar:inspectInvite',
+  /** Request/response: import an .ics attachment as an event, optionally RSVP-ing (#50). */
+  CalendarImportInvite: 'calendar:importInvite',
+  /** Request/response: answer an invitation — accept / tentative / decline, replying to the organizer (#50). */
+  CalendarSetRsvp: 'calendar:setRsvp',
   /** Push (main → renderer): new message(s) arrived for an account. */
   MailNew: 'mail:new',
   /** Push (main → renderer): flags changed on a message (read/starred/…) (#89). */
@@ -829,6 +843,121 @@ export interface MailRuleRunResult {
   applied: number
 }
 
+/** Our answer to an invitation (#50): the RFC 5545 PARTSTAT values an attendee can set. */
+export type CalendarRsvp = 'accepted' | 'tentative' | 'declined'
+
+/** One participant of a calendar event (#50), as invitations carry them. */
+export interface CalendarAttendee {
+  email: string
+  name: string | null
+  /** Lowercased RFC 5545 PARTSTAT ('accepted' | 'declined' | 'tentative' | 'needs-action' | …). */
+  partStat: string | null
+}
+
+/** The event status an organizer can set — mirrored from RFC 5545 STATUS (#50). */
+export type CalendarEventStatus = 'confirmed' | 'tentative' | 'cancelled'
+
+/**
+ * A local calendar event (#50) as the calendar view renders it. Times are epoch ms; an all-day
+ * event's `start` is local midnight and its `end` is *exclusive* (the next midnight), matching
+ * how iCal models VALUE=DATE — an event spanning Mon–Tue ends Tue 00:00, not Mon 24:00.
+ * `myRsvp` is set only for invitations; `uid`/`sequence` are the iCal identity an updated
+ * invite re-import matches on.
+ */
+export interface CalendarEventDto {
+  id: number
+  accountId: number
+  uid: string | null
+  title: string
+  description: string | null
+  location: string | null
+  start: number
+  end: number
+  allDay: boolean
+  status: CalendarEventStatus
+  organizerEmail: string | null
+  organizerName: string | null
+  attendees: CalendarAttendee[]
+  myRsvp: CalendarRsvp | null
+  /** Epoch ms the reminder fires at; null = none. */
+  remindAt: number | null
+  /** The invitation's message (for "open the invitation"); null for hand-created events. */
+  messageId: number | null
+}
+
+/** A hand-created or edited calendar event (#50). */
+export interface CalendarEventInput {
+  accountId: number
+  title: string
+  description?: string | null
+  location?: string | null
+  start: number
+  end: number
+  allDay?: boolean
+  /** When to remind (epoch ms), or null for no reminder. */
+  remindAt?: number | null
+}
+
+/** A partial edit of a calendar event (#50) — only the fields present are touched. */
+export interface CalendarEventPatch {
+  title?: string
+  description?: string | null
+  location?: string | null
+  start?: number
+  end?: number
+  allDay?: boolean
+  remindAt?: number | null
+}
+
+/**
+ * What the invite card shows before importing (#50) — the parsed invitation's
+ * headline facts plus whether it's an invitation *to this account* (its message's
+ * account is "me"). `existing` is set when this UID is already on the calendar,
+ * carrying the RSVP we already gave, if any.
+ */
+export interface InvitePreview {
+  /** The VCALENDAR METHOD ('REQUEST' | 'REPLY' | 'PUBLISH' | 'CANCEL' | …), null when absent. */
+  method: string | null
+  title: string
+  start: number
+  end: number
+  allDay: boolean
+  location: string | null
+  description: string | null
+  status: CalendarEventStatus
+  organizerEmail: string | null
+  organizerName: string | null
+  amOrganizer: boolean
+  /** True when this account's address is among the ATTENDEEs (or the invite is plainly addressed to it). */
+  isAttendee: boolean
+}
+
+/** Result of creating a calendar event (#50) — a refusal (blank title, backwards window) is data. */
+export type CalendarCreateResult =
+  { ok: true; event: CalendarEventDto } | { ok: false; message: string }
+
+/** Result of {@link IpcChannel.CalendarInspectInvite}: a preview, or why the attachment isn't one. */
+export type InspectInviteResult =
+  | {
+      ok: true
+      preview: InvitePreview
+      existing: { id: number; myRsvp: CalendarRsvp | null } | null
+    }
+  | { ok: false; message: string }
+
+/**
+ * Result of importing an invitation (#50). `replied` is true when an RSVP mail was actually
+ * queued to the organizer — false when there was nobody to reply to (the event was imported
+ * without an organizer), which is success, not failure.
+ */
+export type ImportInviteResult =
+  | { ok: true; event: CalendarEventDto; created: boolean; replied: boolean }
+  | { ok: false; message: string }
+
+/** Result of answering an invitation (#50); a refusal (organizing your own event) is data. */
+export type CalendarRsvpResult =
+  { ok: true; event: CalendarEventDto; replied: boolean } | { ok: false; message: string }
+
 /**
  * A message queued for later delivery (#37). `id` is the outbox row id — the handle for cancelling
  * or editing it. The full {@link ComposedMessage} rides along so the composer can reopen it without
@@ -1008,6 +1137,28 @@ export interface IpcRequestMap {
   'folder:create': { request: { accountId: number; name: string }; response: void }
   'folder:rename': { request: { folderId: number; name: string }; response: void }
   'folder:delete': { request: { folderId: number }; response: void }
+  'calendar:list': {
+    request: { from: number; to: number; accountId?: number }
+    response: CalendarEventDto[]
+  }
+  'calendar:create': { request: { event: CalendarEventInput }; response: CalendarCreateResult }
+  'calendar:update': {
+    request: { id: number; patch: CalendarEventPatch }
+    response: CalendarEventDto | null
+  }
+  'calendar:delete': { request: { id: number }; response: void }
+  'calendar:inspectInvite': {
+    request: { attachmentId: number }
+    response: InspectInviteResult
+  }
+  'calendar:importInvite': {
+    request: { attachmentId: number; reply?: CalendarRsvp }
+    response: ImportInviteResult
+  }
+  'calendar:setRsvp': {
+    request: { id: number; reply: CalendarRsvp }
+    response: CalendarRsvpResult
+  }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }
 }

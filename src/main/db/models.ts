@@ -320,6 +320,62 @@ export type NewIntegrationRow = {
   position?: number
 }
 
+/**
+ * A calendar event (#50): either created by hand in the calendar, or imported
+ * from an iCal (.ics) attachment in the mail. `uid` is the iCal UID an updated
+ * invite upserts itself by (see the v15 migration); `my_rsvp` is this account's
+ * answer to an invitation and is never touched by an organizer's update.
+ */
+export interface CalendarEvent {
+  id: number
+  account_id: number
+  uid: string | null
+  sequence: number
+  title: string
+  description: string | null
+  location: string | null
+  /** Epoch ms. An all-day event starts at local midnight. */
+  start_ms: number
+  /** Epoch ms, exclusive (an all-day event ends at the next day's midnight). */
+  end_ms: number
+  all_day: number
+  /** 'confirmed' | 'tentative' | 'cancelled' — the event's state as the organizer set it. */
+  status: string
+  organizer_email: string | null
+  organizer_name: string | null
+  /** JSON array of { email, name, partStat }. */
+  attendees: string
+  /** 'accepted' | 'tentative' | 'declined' — our answer to an invitation; NULL when not an invite. */
+  my_rsvp: string | null
+  /** Epoch ms the one reminder fires at; NULL = no reminder. */
+  remind_at: number | null
+  /** 1 once the reminder fired — the sweep must not repeat it. */
+  reminded: number
+  /** The message the invite came from; NULL for hand-created events (SET NULL on mail delete). */
+  message_id: number | null
+  created_at: string
+  updated_at: string
+}
+
+export type NewCalendarEvent = {
+  account_id: number
+  title: string
+  start_ms: number
+  end_ms: number
+  uid?: string | null
+  sequence?: number
+  description?: string | null
+  location?: string | null
+  all_day?: number
+  status?: string
+  organizer_email?: string | null
+  organizer_name?: string | null
+  attendees?: string
+  my_rsvp?: string | null
+  remind_at?: number | null
+  message_id?: number | null
+}
+
 export interface AccountSecret {
   account_id: number
   ciphertext: Uint8Array
