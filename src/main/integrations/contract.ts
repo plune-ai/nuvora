@@ -58,13 +58,10 @@ export const BUILT_IN_INTEGRATIONS: Integration[] = [
     icon: '🟢',
     permissions: ['notifications']
   },
-  {
-    id: 'google-calendar',
-    name: 'Google Calendar',
-    url: 'https://calendar.google.com/',
-    icon: '📅',
-    permissions: ['notifications']
-  },
+  // The embedded "Google Calendar" built-in was removed (#222): signed out, calendar.google.com
+  // opens Google's sign-in / Workspace onboarding inside the app's main pane — a dead end. The
+  // first-party Calendar panel (#45/#50) reads the same data with the account's own tokens; a
+  // user who still wants the web app can add it as a custom integration.
   {
     id: 'asana',
     name: 'Asana',
