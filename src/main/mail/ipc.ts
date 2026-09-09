@@ -4,6 +4,7 @@ import {
   type AccountSummary,
   type AttachmentSearchResult,
   type InboxMessage,
+  type LaneCounts,
   type SearchResultMessage,
   type SnoozedMessage,
   type ThreadView
@@ -87,6 +88,17 @@ export function registerMailHandlers(ipcMain: IpcMain, deps: { dao: Dao }): void
   handleIpc(ipcMain, IpcChannel.MailListFolder, (req): InboxMessage[] =>
     withLabels(dao.messages.listFolder(req.folderId))
   )
+
+  // Smart lanes: one feed per lane of the product concept (§13.3). The lane id is all that
+  // crosses the boundary — its meaning is the SQL predicate in `src/main/mail/lanes.ts`, which
+  // the DAO composes into the same lean projection + label fold as every other feed. Purely
+  // local: no lane consults anything off this machine.
+  handleIpc(ipcMain, IpcChannel.MailListLane, (req): InboxMessage[] =>
+    withLabels(dao.messages.listLane(req.lane, { accountId: req.accountId }))
+  )
+
+  // The sidebar's per-lane unread badges, in one call rather than eleven feed reads.
+  handleIpc(ipcMain, IpcChannel.MailLaneCounts, (): LaneCounts => dao.messages.laneCounts())
 
   // #36: the snoozed feed — messages waiting to return, soonest first. Same lean projection +
   // label fold as the inbox, plus the return time each row is sorted by.

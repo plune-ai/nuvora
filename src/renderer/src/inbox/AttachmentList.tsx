@@ -3,6 +3,7 @@ import type { AttachmentSearchResult } from '@shared/ipc'
 import { accountColor, formatMessageTime, senderLabel } from './util'
 import { attachmentIcon, attachmentName } from './attachments'
 import { formatBytes } from './reading'
+import Icon from './icons'
 
 /** Fixed row height — attachment rows are uniform, so a fixed size keeps the virtual list cheapest. */
 const ROW_HEIGHT = 72
@@ -26,7 +27,7 @@ interface RowData {
 /**
  * One virtualized attachment-hit row. Like {@link ./MessageList} Row, react-window hands us
  * `style` (absolute position) and `ariaAttributes` — both MUST be spread or rows stack at 0,0.
- * Clicking (or Enter/Space) jumps to the containing message; the ⬇ button downloads the file.
+ * Clicking (or Enter/Space) jumps to the containing message; the download button saves it.
  */
 function Row({
   index,
@@ -64,7 +65,7 @@ function Row({
     >
       <span className="attach-row__stripe" style={{ background: color }} aria-hidden="true" />
       <span className="attach-row__icon" aria-hidden="true">
-        {attachmentIcon(a.mimeType)}
+        <Icon name={attachmentIcon(a.mimeType)} size={15} />
       </span>
       <span className="attach-row__body">
         <span className="attach-row__top">
@@ -88,7 +89,7 @@ function Row({
           onPreview(a)
         }}
       >
-        👁
+        <Icon name="search" size={15} />
       </button>
       <button
         type="button"
@@ -100,7 +101,7 @@ function Row({
           onDownload(a.id)
         }}
       >
-        ⬇
+        <Icon name="chevronDown" size={15} />
       </button>
     </div>
   )

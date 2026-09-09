@@ -3,6 +3,7 @@ import type { AttachmentSearchResult } from '@shared/ipc'
 import { attachmentIcon, attachmentName, decodeTextDataUrl, previewKind } from './attachments'
 import { formatBytes } from './reading'
 import { errorText } from './util'
+import Icon, { type IconName } from './icons'
 
 type PreviewState =
   | { status: 'loading' }
@@ -76,10 +77,10 @@ function AttachmentPreview({
           onClick={onClose}
           aria-label="Close preview"
         >
-          ✕
+          <Icon name="close" size={15} />
         </button>
         <span className="attach-preview__icon" aria-hidden="true">
-          {attachmentIcon(attachment.mimeType)}
+          <Icon name={attachmentIcon(attachment.mimeType)} size={15} />
         </span>
         <span className="attach-preview__name" title={name}>
           {name}
@@ -117,7 +118,7 @@ function PreviewBody({
 }: {
   state: PreviewState
   name: string
-  icon: string
+  icon: IconName
 }): React.JSX.Element {
   if (state.status === 'loading') {
     return (
@@ -154,7 +155,7 @@ function PreviewBody({
   return (
     <div className="attach-preview__state">
       <span className="attach-preview__fallback-icon" aria-hidden="true">
-        {icon}
+        <Icon name={icon} size={28} />
       </span>
       <span>{message}</span>
       <span className="inbox-state__detail">{detail}</span>

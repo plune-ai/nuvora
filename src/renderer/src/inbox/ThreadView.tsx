@@ -13,6 +13,7 @@ import type { ReplyMode } from './reply'
 import BodyFrame from './BodyFrame'
 import InlineReply from './InlineReply'
 import InviteCard from './InviteCard'
+import Icon from './icons'
 import { isCalendarInvite } from './attachments'
 
 type BodyState =
@@ -154,7 +155,7 @@ function ThreadView({
           onClick={onClose}
           aria-label="Close conversation"
         >
-          ✕
+          <Icon name="close" size={15} />
         </button>
         <h2 className="thread-view__subject">{thread.subject?.trim() || '(no subject)'}</h2>
         {thread.messages.length > 1 ? (
@@ -348,7 +349,7 @@ function MessageContent({
           {body.attachments.map((a) => (
             <li key={a.id} className="attach-list__item">
               <span className="attach-list__icon" aria-hidden="true">
-                📎
+                <Icon name="paperclip" size={14} />
               </span>
               <span className="attach-list__name">{a.filename || 'attachment'}</span>
               {a.size != null ? (
@@ -410,7 +411,7 @@ function LabelEditor({
             aria-label={`Remove label ${name}`}
             onClick={() => onSetLabel(messageId, name, 'remove')}
           >
-            ×
+            <Icon name="close" size={11} />
           </button>
         </span>
       ))}

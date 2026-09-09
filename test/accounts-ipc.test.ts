@@ -272,3 +272,63 @@ describe('registerAccountHandlers — durable secret wiring (no injected storeSe
     expect(Buffer.from(blob!).toString('utf8')).toBe('pw') // stored (and decrypts) back to the password
   })
 })
+
+/**
+ * The reconnect the accounts panel offers (#214) is this handler, not a second flow: its button
+ * re-runs `account:startOAuth` for an account that already exists. These pin the two halves of
+ * the sentence the panel prints beside it — "Nothing is lost; syncing resumes as soon as you
+ * sign in again."
+ */
+describe('registerAccountHandlers — reconnect of an existing account', () => {
+  const outcome: GoogleOAuthOutcome = {
+    email: 'anna@work.io',
+    tokens: { access_token: 'first', refresh_token: 'rt', expires_in: 3600, token_type: 'Bearer' }
+  }
+
+  function wire(runGoogleOAuth: () => Promise<GoogleOAuthOutcome>): {
+    dao: Dao
+    storeSecret: ReturnType<typeof vi.fn>
+    startSync: ReturnType<typeof vi.fn>
+    run: () => Promise<unknown>
+  } {
+    const dao = createFakeDao()
+    const storeSecret = vi.fn()
+    const startSync = vi.fn()
+    const ipcMain = createFakeIpcMain()
+    registerAccountHandlers(ipcMain as never, { dao, storeSecret, startSync, runGoogleOAuth })
+    return {
+      dao,
+      storeSecret,
+      startSync,
+      run: () => ipcMain.handlers[IpcChannel.AccountStartOauth]({}, { provider: 'google' })
+    }
+  }
+
+  it('replaces the credential in place and leaves the account row untouched', async () => {
+    let token = 'first'
+    const { dao, storeSecret, run } = wire(
+      vi.fn(async () => ({ ...outcome, tokens: { ...outcome.tokens, access_token: token } }))
+    )
+    await run()
+    const before = { ...(dao.accounts.getByEmail('anna@work.io') as Account) }
+
+    token = 'second'
+    await run()
+
+    // Same account, same server settings: a reconnect re-enters nothing.
+    expect(dao.accounts.list()).toHaveLength(1)
+    expect(dao.accounts.get(1)).toEqual(before)
+    // The secret is rewritten under the same id — replaced, not added beside.
+    const calls = (storeSecret as unknown as { mock: { calls: [number, string][] } }).mock.calls
+    expect(calls.map(([id]) => id)).toEqual([1, 1])
+    expect(JSON.parse(calls[1][1]).accessToken).toBe('second')
+  })
+
+  it('restarts sync for that account, so syncing resumes without a further step', async () => {
+    const { startSync, run } = wire(vi.fn(async () => outcome))
+    await run()
+    await run()
+    expect(startSync).toHaveBeenCalledTimes(2)
+    expect(startSync).toHaveBeenLastCalledWith(1)
+  })
+})

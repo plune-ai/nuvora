@@ -4,6 +4,7 @@ import {
   type AccountSummary,
   type AttachmentSearchResult,
   type IntegrationSummary,
+  type LaneId,
   type ScheduledMessage,
   type SearchResultMessage
 } from '@shared/ipc'
@@ -31,12 +32,26 @@ import AddAccount from '../onboarding/AddAccount'
 import UndoSendBar from './UndoSendBar'
 import BackupModal from './BackupModal'
 import ImportMailModal from './ImportMailModal'
+import AccountsPanel from './AccountsPanel'
+import Icon from './icons'
 import { UNDO_SEND_SECONDS } from './undo-send'
 import type { ThemePreference } from './theme'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
-import { emptySelection, prune, resolveTargets, selectRange, toggle } from './selection'
+import {
+  emptySelection,
+  laneActsLike,
+  laneOf,
+  prune,
+  resolveTargets,
+  selectRange,
+  toggle
+} from './selection'
+// Lane labels + icons are the sidebar's, and live in one place: `LANES[lane].label` is the only
+// thing this screen needs from them. The empty-state copy stays here (LANE_EMPTY) — it is feed
+// copy, not sidebar metadata, and it is the feed that knows a lane came back with nothing.
+import { LANES } from './lanes'
 import { buildFilters, emptySearchForm, type SearchForm } from './search'
 import { accountLabel, errorText, parseFutureLocalTime, toDateTimeLocal, totalUnread } from './util'
 import { snoozePresets } from './snooze'
@@ -45,6 +60,40 @@ import './inbox.css'
 
 /** Stable empty id set for the search feed, where multi-select is off (avoids a new Set per render). */
 const NO_IDS = new Set<number>()
+
+/**
+ * What an empty smart lane says. One generic "No messages yet." would leave the user guessing what
+ * the lane was even looking for, so each says what it would have held — and where a lane has a known
+ * limit that makes "empty" misleading, `detail` names it rather than letting it be discovered:
+ *
+ *  - Newsletters has NO BACKFILL. A mailbox synced before this shipped has no `list_id` on any
+ *    stored row, so the lane starts empty for existing users and fills in as rows re-sync (or as
+ *    they're opened and the body parse runs). A fresh install is right from the first sync.
+ *  - Purchases and Travel match a fixed English keyword list over subject + sender — no classifier,
+ *    nothing leaves the machine — so a Ukrainian receipt does not land here.
+ */
+const LANE_EMPTY: Record<LaneId, { line: string; detail?: string }> = {
+  inbox: { line: 'The inbox is empty.' },
+  today: { line: 'Nothing has arrived today.' },
+  waiting: { line: 'Nothing is waiting on a reply.' },
+  sent: { line: 'Nothing sent yet.' },
+  drafts: { line: 'No drafts saved.' },
+  snoozed: { line: 'Nothing is snoozed.' },
+  mentions: { line: 'No mail addressed directly to you.' },
+  attachments: { line: 'No mail with attachments.' },
+  newsletters: {
+    line: 'No newsletters yet.',
+    detail: 'Mail synced before this update is labelled as it re-syncs, or when you open it.'
+  },
+  purchases: {
+    line: 'No orders or receipts found.',
+    detail: 'Matched by English keywords in the subject and sender, on this machine only.'
+  },
+  travel: {
+    line: 'No trips or bookings found.',
+    detail: 'Matched by English keywords in the subject and sender, on this machine only.'
+  }
+}
 
 /** A triage action applied to one or many rows (#32.4) — a flag toggle, an archive/delete, or a move. */
 type BulkAction =
@@ -94,6 +143,12 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
   const [accounts, setAccounts] = useState<AccountSummary[]>([])
   const [messages, setMessages] = useState<ListMessage[]>([])
   const [selected, setSelected] = useState<InboxSelection>('all')
+  // The smart lane the sidebar has selected, or null for every other scope. Main owns what each
+  // lane means (one SQL predicate per id); here it is just the feed's source and its header.
+  const lane = laneOf(selected)
+  // A lane borrows the rules of the closest existing scope: 'drafts' edits, 'snoozed' wakes, the
+  // rest triage like the inbox. Nothing lane-specific is invented — see `laneActsLike`.
+  const laneAs = lane ? laneActsLike(lane) : null
   // The message whose thread is open in the reading pane (#29), or null when it's closed.
   const [openMessageId, setOpenMessageId] = useState<number | null>(null)
   // The attachment previewing in the side pane (#34), or null. Mutually exclusive with the reading
@@ -113,6 +168,16 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
   // #214: the add-account wizard, reachable with accounts present — re-running the OAuth flow
   // for a known email refreshes that account's tokens in place, so this doubles as reconnect.
   const [addingAccount, setAddingAccount] = useState(false)
+  // #214: the account the wizard was opened to reconnect (a row's button, or the composer's error
+  // line), or null when it was opened to add a new one. It only changes what the modal calls
+  // itself — the flow underneath is the same one.
+  const [reconnecting, setReconnecting] = useState<number | null>(null)
+  // #214: the accounts panel — connected accounts and their health.
+  const [managingAccounts, setManagingAccounts] = useState(false)
+  // #214: accounts seen failing to authenticate this session. The renderer has no per-account
+  // credential-health channel (`mail:accounts` carries no such field and the preload exposes no
+  // sync push), so an expired sign-in is learned the moment a send or draft save reports it.
+  const [needsReconnect, setNeedsReconnect] = useState<number[]>([])
   // #225: a send in its undo window — the outbox row id + the moment the grace ends. Undo
   // cancels the row and reopens the composer prefilled (the #37 edit-scheduled path); expiry
   // clears the bar and the ordinary outbox indicator takes over.
@@ -197,28 +262,37 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
       // #159: the "Drafts" scope reads the drafts feed; INBOX scopes read the inbox (all / one account).
       // #34.2: the "Attachments" scope has its own feed (AttachmentsFeed), so the inbox list stays empty
       // here — but we still fetch accounts (for its filters + the sidebar).
-      selected === 'drafts'
-        ? window.mailAPI.listDrafts()
-        : // #36: the "Snoozed" scope reads the waiting-to-return feed, each row with its own time.
-          selected === 'snoozed'
-          ? window.mailAPI.listSnoozed()
-          : // #34.2 / #37: both scopes render their own feed, so the message list stays empty here.
-            selected === 'attachments' || selected === 'scheduled'
-            ? Promise.resolve<ListMessage[]>([])
-            : // #35: a label selection ({ label }) reads that label's cross-folder feed; a folder
-              // selection ({ folder }) reads that folder's contents (#217).
-              typeof selected === 'object'
-              ? 'label' in selected
-                ? window.mailAPI.listByLabel(selected.label)
-                : window.mailAPI.listFolder(selected.folder)
-              : window.mailAPI.listInbox(selected === 'all' ? undefined : selected),
+      // A smart lane reads the one lane channel — main resolves the id to its predicate, so all
+      // eleven arrive here as an ordinary InboxMessage feed. No accountId: a lane spans every
+      // account, which is what the sidebar's "Smart lanes" section offers.
+      lane
+        ? window.mailAPI.listLane(lane)
+        : selected === 'drafts'
+          ? window.mailAPI.listDrafts()
+          : // #36: the "Snoozed" scope reads the waiting-to-return feed, each row with its own time.
+            selected === 'snoozed'
+            ? window.mailAPI.listSnoozed()
+            : // #34.2 / #37: both scopes render their own feed, so the message list stays empty here.
+              selected === 'attachments' || selected === 'scheduled'
+              ? Promise.resolve<ListMessage[]>([])
+              : // #35: a label selection ({ label }) reads that label's cross-folder feed; a folder
+                // selection ({ folder }) reads that folder's contents (#217).
+                typeof selected === 'object'
+                ? 'label' in selected
+                  ? window.mailAPI.listByLabel(selected.label)
+                  : 'folder' in selected
+                    ? window.mailAPI.listFolder(selected.folder)
+                    : // A lane is the third object shape and took the branch above; this arm only
+                      // closes the union, so no id is ever read off the wrong kind of selection.
+                      Promise.resolve<ListMessage[]>([])
+                : window.mailAPI.listInbox(selected === 'all' ? undefined : selected),
       // #37: only the Scheduled scope needs the queued sends; every other scope skips the query.
       selected === 'scheduled'
         ? window.mailAPI.listScheduled()
         : Promise.resolve<ScheduledMessage[]>([])
     ])
     return { accounts: accountList, messages: messageList, scheduled: scheduledList }
-  }, [selected])
+  }, [selected, lane])
 
   const applyResult = useCallback(
     (result: {
@@ -324,6 +398,28 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
     setComposing(null)
     reload()
   }, [reload])
+
+  /**
+   * #214: open the provider sign-in flow — `accountId` for a reconnect, null to add a new account.
+   * There is one flow either way: re-running OAuth for a known email replaces that credential in
+   * place, with nothing to re-enter and no mail lost.
+   *
+   * Starting it also clears the account's flag. Whether the sign-in took is not knowable from
+   * here (it runs in main, which reports no per-account credential health), and a reconnect that
+   * did not take re-flags itself on the next failed send — which is how it was flagged to begin
+   * with. ponytail: swap this for the real signal if main ever pushes account health.
+   */
+  const openSignIn = useCallback((accountId: number | null): void => {
+    if (accountId != null) setNeedsReconnect((ids) => ids.filter((id) => id !== accountId))
+    setReconnecting(accountId)
+    setManagingAccounts(false) // one overlay at a time — the panel gave way to the wizard
+    setAddingAccount(true)
+  }, [])
+
+  /** #214: a send or save reported this account's sign-in as dead; the panel says so too. */
+  const flagAuthFailure = useCallback((accountId: number): void => {
+    setNeedsReconnect((ids) => (ids.includes(accountId) ? ids : [...ids, accountId]))
+  }, [])
 
   // Explicit retry from the error state gets a spinner (setState in an event handler).
   const retry = useCallback((): void => {
@@ -594,8 +690,16 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
     ? null
     : (integrations.find((i) => i.id === openIntegration) ?? null)
   const calendarShown = calendarOpen && !modalOpen
-  const inDrafts = selected === 'drafts'
-  const inSnoozed = selected === 'snoozed'
+  // The Drafts / Snoozed lanes are the same feed under a new name, so they inherit those scopes'
+  // rules wholesale: a draft opens in the composer and offers no triage (#159); a snoozed row offers
+  // being woken rather than re-snoozed out of the very feed showing it (#36). The sidebar routes
+  // those two lane rows to the old scopes directly (Sidebar's LANE_SCOPE), so `laneAs` normally
+  // stays null here — it is what keeps a `{ lane: 'drafts' }` selection reaching this screen from
+  // any other entry point behaving identically instead of losing the composer.
+  // ponytail: a lane feed is plain InboxMessages, so the Snoozed lane's rows would show when the
+  // mail arrived, not when it returns — which is the other reason the sidebar prefers the scope.
+  const inDrafts = selected === 'drafts' || laneAs === 'drafts'
+  const inSnoozed = selected === 'snoozed' || laneAs === 'snoozed'
   const inScheduled = selected === 'scheduled'
   const inAttachments = selected === 'attachments'
   const inLabel = typeof selected === 'object' && 'label' in selected
@@ -615,15 +719,19 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
       : ''
   const scopeLabel = selectedAccount
     ? accountLabel(selectedAccount)
-    : inLabel
-      ? labelName
-      : inFolder
-        ? ''
-        : inDrafts
+    : // A lane reaches across every account, and the title already names the lane — so the scope
+      // line says the one thing the title doesn't, instead of repeating it.
+      lane
+      ? 'All accounts'
+      : inLabel
+        ? labelName
+        : inFolder
           ? ''
-          : inSnoozed
-            ? 'Snoozed'
-            : 'All accounts'
+          : inDrafts
+            ? ''
+            : inSnoozed
+              ? 'Snoozed'
+              : 'All accounts'
   const unread = selectedAccount ? selectedAccount.unread : totalUnread(accounts)
   // Sender pre-selected for a new message: the scoped account, else the first (for "all" / "drafts").
   const composeDefault = typeof selected === 'number' ? selected : (accounts[0]?.id ?? null)
@@ -791,7 +899,8 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
         onManageRules={() => setManagingRules(true)}
         onManageSignatures={() => setManagingSignatures(true)}
         onManageContacts={() => setManagingContacts(true)}
-        onAddAccount={() => setAddingAccount(true)}
+        onAddAccount={() => openSignIn(null)}
+        onManageAccounts={() => setManagingAccounts(true)}
         onBackup={() => setBackingUp(true)}
         onImportMail={() => setImportingMail(true)}
         themePreference={themePreference}
@@ -838,23 +947,27 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
               <span className="inbox-header__title">
                 {searching
                   ? 'Search'
-                  : inDrafts
-                    ? 'Drafts'
-                    : inSnoozed
-                      ? 'Snoozed'
-                      : inScheduled
-                        ? 'Scheduled'
-                        : inFolder
-                          ? folderName
-                          : inLabel
-                            ? labelName
-                            : 'Inbox'}
+                  : lane
+                    ? LANES[lane].label
+                    : inDrafts
+                      ? 'Drafts'
+                      : inSnoozed
+                        ? 'Snoozed'
+                        : inScheduled
+                          ? 'Scheduled'
+                          : inFolder
+                            ? folderName
+                            : inLabel
+                              ? labelName
+                              : 'Inbox'}
               </span>
+              {/* No count in a lane: the sidebar already badges the lane the user just clicked, and
+                  the only number to hand here is the all-accounts unread total, which a lane is not. */}
               {searching ? (
                 searchState === 'ready' ? (
                   <span className="inbox-header__count">{results.length}</span>
                 ) : null
-              ) : !inDrafts && !inLabel && !inFolder && unread > 0 ? (
+              ) : !lane && !inDrafts && !inLabel && !inFolder && unread > 0 ? (
                 <span className="inbox-header__count">{unread}</span>
               ) : null}
               <input
@@ -1060,7 +1173,10 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
                   state={feedState}
                   error={feedError}
                   onRetry={searching ? () => setSearchNonce((n) => n + 1) : retry}
-                  emptyLabel={searching ? 'No results.' : undefined}
+                  // A lane says what it would have held rather than "No messages yet." — and names
+                  // its known limit underneath where "empty" would otherwise mislead (see LANE_EMPTY).
+                  emptyLabel={searching ? 'No results.' : lane ? LANE_EMPTY[lane].line : undefined}
+                  emptyDetail={searching || !lane ? undefined : LANE_EMPTY[lane].detail}
                   // In the Drafts scope a click reopens the composer (#159); elsewhere (inbox / search) it
                   // opens the reading pane (#29). A draft has no thread to read — you edit it, not view it.
                   onOpen={inDrafts && !searching ? openDraft : setOpenMessageId}
@@ -1118,6 +1234,8 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
           }
           originDraftId={composing.kind === 'draft' ? composing.originDraftId : undefined}
           onClose={closeComposer}
+          onAuthFailure={flagAuthFailure}
+          onReconnect={openSignIn}
           onUndoScheduled={(id, deadline) => {
             // #225: the composer scheduled the send and hands back the queue row id + deadline.
             // A timer clears the bar just after the window — until then Undo can pull it back.
@@ -1170,22 +1288,41 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
       {importingMail ? (
         <ImportMailModal accounts={accounts} onClose={() => setImportingMail(false)} />
       ) : null}
+      {/* #214: the accounts panel — every account, how it signs in, and the one that needs a hand. */}
+      {managingAccounts ? (
+        <AccountsPanel
+          accounts={accounts}
+          needsReconnect={needsReconnect}
+          onReconnect={openSignIn}
+          onClose={() => setManagingAccounts(false)}
+        />
+      ) : null}
       {addingAccount ? (
-        <div className="compose-overlay" role="dialog" aria-modal="true" aria-label="Add account">
+        <div
+          className="compose-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={reconnecting != null ? 'Reconnect account' : 'Add account'}
+        >
           <div className="compose add-account-modal">
             <header className="compose__header">
-              <span className="compose__title">Add account</span>
+              {/* Same wizard, honest title: arriving here from a Reconnect button is a reconnect. */}
+              <span className="compose__title">
+                {reconnecting != null ? 'Reconnect account' : 'Add account'}
+              </span>
               <button
                 type="button"
-                className="compose__close"
+                className="compose__close acct-close"
                 aria-label="Close"
                 onClick={() => setAddingAccount(false)}
               >
-                ✕
+                <Icon name="close" size={15} />
               </button>
             </header>
             <div className="add-account-modal__body">
-              <AddAccount />
+              {/* The wizard says which account it is putting back — the panel and the composer
+                  both name it, so the screen they open must not go vague. */}
+              <AddAccount reconnectEmail={accounts.find((a) => a.id === reconnecting)?.email} />
             </div>
           </div>
         </div>

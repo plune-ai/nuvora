@@ -12,6 +12,9 @@ import {
 import { formatBytes } from './reading'
 import RecipientField from './RecipientField'
 import DrivePicker from './DrivePicker'
+import Icon from './icons'
+import { canReconnect, expiredSentence, isAuthFailureKind, isAuthFailureMessage } from './reconnect'
+import './reconnect.css'
 
 export interface ComposerProps {
   /** Accounts available as the sender ("From"); reused from InboxApp so there's no second fetch. */
@@ -35,13 +38,24 @@ export interface ComposerProps {
    * A scheduling failure degrades to the ordinary immediate send.
    */
   onUndoScheduled?: (scheduledId: number, deadline: number) => void
+  /**
+   * #214: a send or save failed because the account's stored sign-in is dead. The parent flags
+   * that account so the accounts panel tells the same story the error line does.
+   */
+  onAuthFailure?: (accountId: number) => void
+  /**
+   * #214: open the provider sign-in flow for this account. The composer stays open behind it —
+   * the draft is the thing being rescued, so it must survive the round-trip.
+   */
+  onReconnect?: (accountId: number) => void
 }
 
 type SendStatus =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'saving' }
-  | { kind: 'error'; message: string }
+  /** `reconnect` names the account whose expired sign-in caused this, when one did (#214). */
+  | { kind: 'error'; message: string; reconnect?: number }
   | { kind: 'sent'; rejected: string[] }
   // Persisted to the offline outbox (#31) — will deliver when connectivity returns.
   | { kind: 'queued' }
@@ -73,7 +87,9 @@ function Composer({
   title = 'New message',
   originDraftId,
   onClose,
-  onUndoScheduled
+  onUndoScheduled,
+  onAuthFailure,
+  onReconnect
 }: ComposerProps): React.JSX.Element {
   const [draft, setDraft] = useState<ComposeDraft>(
     () => initialDraft ?? emptyDraft(defaultAccountId)
@@ -154,6 +170,23 @@ function Composer({
     setDraft((d) => ({ ...d, attachments: d.attachments.filter((a) => a.path !== path) }))
   }, [])
 
+  /**
+   * #214: an expired sign-in is the one failure with a one-press fix, so it gets its own line
+   * instead of a raw transport message. Reports the account upward (the accounts panel shows the
+   * same state) and returns it for the error status, or undefined when a reconnect wouldn't help
+   * — a wrong IMAP password is not an OAuth problem, and network trouble is neither.
+   */
+  const flagAuthFailure = useCallback(
+    (accountId: number | null, isAuth: boolean): number | undefined => {
+      if (!isAuth || accountId == null) return undefined
+      const provider = accounts.find((a) => a.id === accountId)?.provider
+      if (provider == null || !canReconnect(provider)) return undefined
+      onAuthFailure?.(accountId)
+      return accountId
+    },
+    [accounts, onAuthFailure]
+  )
+
   const submit = useCallback(
     async (e: React.FormEvent): Promise<void> => {
       e.preventDefault()
@@ -204,14 +237,23 @@ function Composer({
           // it now would risk the only copy if the queued send later hard-fails.
           setStatus({ kind: 'queued' })
         } else {
-          setStatus({ kind: 'error', message: `${sendErrorHint(result.kind)} (${result.message})` })
+          setStatus({
+            kind: 'error',
+            message: `${sendErrorHint(result.kind)} (${result.message})`,
+            reconnect: flagAuthFailure(accountId, isAuthFailureKind(result.kind))
+          })
         }
       } catch (err) {
         // The handler returns failures as data; a throw here is an unexpected IPC-layer fault.
-        setStatus({ kind: 'error', message: errorText(err) })
+        const message = errorText(err)
+        setStatus({
+          kind: 'error',
+          message,
+          reconnect: flagAuthFailure(accountId, isAuthFailureMessage(message))
+        })
       }
     },
-    [draft, busy, originDraftId, activeSignature, onUndoScheduled]
+    [draft, busy, originDraftId, activeSignature, onUndoScheduled, flagAuthFailure]
   )
 
   // Schedule the message for a chosen moment (#37) instead of sending now. It goes through the
@@ -270,15 +312,28 @@ function Composer({
         toComposedMessage({ ...draft, signature: activeSignature })
       )
       if (!result.ok) {
-        setStatus({ kind: 'error', message: result.message })
+        setStatus({
+          kind: 'error',
+          message: result.message,
+          reconnect: flagAuthFailure(accountId, isAuthFailureMessage(result.message))
+        })
         return
       }
       if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
       onClose()
     } catch (err) {
-      setStatus({ kind: 'error', message: errorText(err) })
+      const message = errorText(err)
+      setStatus({
+        kind: 'error',
+        message,
+        reconnect: flagAuthFailure(accountId, isAuthFailureMessage(message))
+      })
     }
-  }, [draft, busy, originDraftId, onClose, activeSignature])
+  }, [draft, busy, originDraftId, onClose, activeSignature, flagAuthFailure])
+
+  // #214: the account behind an expired-sign-in failure, hoisted so the notice below reads it
+  // without re-narrowing `status` inside a callback.
+  const reconnectId = status.kind === 'error' ? status.reconnect : undefined
 
   return (
     <div className="compose-overlay" role="presentation">
@@ -313,14 +368,14 @@ function Composer({
             disabled={busy}
             aria-label="Close composer"
           >
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 
         {status.kind === 'sent' ? (
           <div className="compose__sent" role="status" aria-live="polite">
             <span className="compose__sent-icon" aria-hidden="true">
-              ✓
+              <Icon name="check" size={22} />
             </span>
             <span>Message sent.</span>
             {status.rejected.length > 0 ? (
@@ -335,7 +390,7 @@ function Composer({
         ) : status.kind === 'queued' ? (
           <div className="compose__sent" role="status" aria-live="polite">
             <span className="compose__sent-icon" aria-hidden="true">
-              🕓
+              <Icon name="clock" size={22} />
             </span>
             <span>Message queued — it’ll send when you’re back online.</span>
             <button type="button" className="compose__send" onClick={onClose}>
@@ -345,7 +400,7 @@ function Composer({
         ) : status.kind === 'scheduled' ? (
           <div className="compose__sent" role="status" aria-live="polite">
             <span className="compose__sent-icon" aria-hidden="true">
-              📮
+              <Icon name="calendar" size={22} />
             </span>
             <span>
               Scheduled for {formatFutureTime(status.at, openedAt)}. Find it under “Scheduled”.
@@ -470,7 +525,7 @@ function Composer({
                 {draft.attachments.map((a) => (
                   <li key={a.path} className="attach-list__item">
                     <span className="attach-list__icon" aria-hidden="true">
-                      📎
+                      <Icon name="paperclip" size={14} />
                     </span>
                     <span className="attach-list__name">{a.filename}</span>
                     {a.size != null ? (
@@ -490,7 +545,33 @@ function Composer({
               </ul>
             ) : null}
 
-            {status.kind === 'error' ? (
+            {/* #214: an expired sign-in reads as the same calm sentence the accounts panel uses,
+                with the fix one press away. Every other failure keeps the plain error line. */}
+            {reconnectId != null ? (
+              <div className="acct-notice" role="alert">
+                <span className="acct-notice__mark" aria-hidden="true">
+                  <Icon name="alert" size={16} />
+                </span>
+                <span className="acct-notice__body">
+                  <span className="acct-notice__text">
+                    {expiredSentence(
+                      accounts.find((a) => a.id === reconnectId)?.provider ?? 'gmail'
+                    )}{' '}
+                    Your message stays in this window.
+                  </span>
+                  {onReconnect ? (
+                    <button
+                      type="button"
+                      className="acct-notice__action"
+                      onClick={() => onReconnect(reconnectId)}
+                    >
+                      <Icon name="refresh" size={13} />
+                      Reconnect…
+                    </button>
+                  ) : null}
+                </span>
+              </div>
+            ) : status.kind === 'error' ? (
               <p className="compose__error" role="alert">
                 {status.message}
               </p>

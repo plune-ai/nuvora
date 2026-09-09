@@ -5,8 +5,8 @@
  * theme is applied as `data-theme` on the document root, which is what the CSS
  * token blocks key off (`:root[data-theme='dark']`).
  *
- * Pure decisions are exported for tests; the DOM writes are thin and live in
- * `applyTheme`/`initTheme` only.
+ * Pure decisions are exported for tests; `applyTheme` is the only DOM write — called once from
+ * `main.tsx` before the first render, then again from App's `matchMedia` effect.
  */
 
 export type ThemePreference = 'auto' | 'light' | 'dark'
@@ -53,5 +53,21 @@ export function themeLabel(preference: ThemePreference): string {
       return 'Theme: light'
     case 'dark':
       return 'Theme: dark'
+  }
+}
+
+/**
+ * The glyph the toggle wears, so the mode is legible without reading the label — the design's
+ * monitor / sun / moon triple. Names are `icons.tsx` keys; the label still carries the meaning,
+ * so the icon is never the only signal.
+ */
+export function themeIcon(preference: ThemePreference): 'monitor' | 'sun' | 'moon' {
+  switch (preference) {
+    case 'auto':
+      return 'monitor'
+    case 'light':
+      return 'sun'
+    case 'dark':
+      return 'moon'
   }
 }

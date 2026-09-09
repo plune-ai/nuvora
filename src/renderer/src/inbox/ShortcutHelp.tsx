@@ -9,6 +9,7 @@ import {
   type KeyMap,
   type ShortcutAction
 } from './shortcuts'
+import Icon from './icons'
 
 /**
  * The keyboard cheat-sheet and scheme editor (#42), opened with `?`.
@@ -57,7 +58,7 @@ function ShortcutHelp({ keymap, onChange, onClose }: ShortcutHelpProps): React.J
         <header className="compose__header">
           <span className="compose__title">Keyboard shortcuts</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 

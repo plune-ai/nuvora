@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ACCOUNT_COLORS,
@@ -23,6 +24,47 @@ describe('accountColor', () => {
   })
   it('never indexes out of range for 0 or large ids', () => {
     for (const id of [0, 1, 7, 8, 100]) expect(ACCOUNT_COLORS).toContain(accountColor(id))
+  })
+})
+
+// The account palette is spent as `var(--nv-account-N)`, so its values live in tokens.css and a
+// name that drifts out of that file paints nothing at all — silently. These two checks are the
+// only place that can see both halves.
+const TOKENS_CSS = readFileSync(
+  new URL('../src/renderer/src/assets/tokens.css', import.meta.url),
+  'utf8'
+)
+
+/** A stylesheet with its comments removed — a comment ends at the first `*` `/`, as CSS does it. */
+function uncommented(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '').trim()
+}
+
+/** The custom properties a stylesheet actually declares (commented-out ones don't count). */
+function declaredCustomProperties(css: string): Set<string> {
+  return new Set(Array.from(uncommented(css).matchAll(/(--[\w-]+)\s*:/g), (m) => m[1]))
+}
+
+describe('token contract', () => {
+  it('spends only account tokens that tokens.css declares', () => {
+    const declared = declaredCustomProperties(TOKENS_CSS)
+    expect(new Set(ACCOUNT_COLORS).size).toBe(ACCOUNT_COLORS.length) // no slot declared twice
+    for (const value of ACCOUNT_COLORS) {
+      const name = /^var\((--nv-account-\d+)\)$/.exec(value)?.[1]
+      expect(name, `${value} is not a --nv-account-* token`).toBeDefined()
+      expect(declared.has(name!), `${name!} is missing from tokens.css`).toBe(true)
+    }
+  })
+
+  it('does not see a token tokens.css never declares', () => {
+    expect(declaredCustomProperties(TOKENS_CSS).has('--nv-account-99')).toBe(false)
+  })
+
+  it('keeps its header comment closed, so the light :root block still parses', () => {
+    // A glob in the header ends the comment early; the prose after it is then read as a selector
+    // and takes the whole light token block with it. Costs the light theme every colour it has.
+    expect(uncommented(TOKENS_CSS).startsWith(':root {')).toBe(true)
+    expect(uncommented('/* docs/_ds/**/tokens/ */\n:root {}').startsWith(':root {')).toBe(false)
   })
 })
 

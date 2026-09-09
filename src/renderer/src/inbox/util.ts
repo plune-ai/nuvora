@@ -8,20 +8,26 @@ import type { AccountSummary, InboxMessage } from '@shared/ipc'
  */
 
 /**
- * A small palette of calm, distinct account hues, picked to match the design concept
- * (soft blue / green / orange / violet …). The colour is derived from the account id —
- * stable across reloads, no migration — until a stored per-account colour + picker lands
- * (a follow-up). ponytail: id → hue by modulo; a 9th account just reuses a hue.
+ * A small palette of calm, distinct account hues. The values themselves live in
+ * `assets/tokens.css` as `--nv-account-1…8`, like every other colour in the renderer; this
+ * module only picks a slot, and a call site drops the returned string straight into
+ * `style={{ background }}` — the browser resolves the token there. Each ground is dark enough
+ * to carry the white `--nv-on-accent` ink at 4.65:1 or better, which is what the 10–14px
+ * monograms and label chips need; the earlier literal hexes managed 2.25–3.66:1.
+ *
+ * The slot is derived from the account id — stable across reloads, no migration — until a
+ * stored per-account colour + picker lands (a follow-up).
+ * ponytail: id → hue by modulo; a 9th account just reuses a hue.
  */
 export const ACCOUNT_COLORS = [
-  '#4c8dff', // soft blue (action)
-  '#3fb984', // soft green (privacy)
-  '#e5943b', // muted orange (attachments)
-  '#a071e8', // violet (AI)
-  '#e5638b', // pink
-  '#39b6c8', // teal
-  '#d9a441', // amber
-  '#7b8794' // slate
+  'var(--nv-account-1)', // blue
+  'var(--nv-account-2)', // green
+  'var(--nv-account-3)', // rust
+  'var(--nv-account-4)', // moss
+  'var(--nv-account-5)', // plum
+  'var(--nv-account-6)', // teal
+  'var(--nv-account-7)', // gold
+  'var(--nv-account-8)' // slate
 ] as const
 
 export function accountColor(accountId: number): string {
@@ -33,7 +39,7 @@ export function accountColor(accountId: number): string {
 /**
  * A stable chip colour for a Gmail label (#35), derived from its name so the same label is the
  * same hue everywhere (list row, thread, sidebar) with no stored colour. Reuses the account
- * palette — white text on these mid-tone hues is the contrast the avatars already rely on.
+ * palette — the chip carries the same white ink at the same AA contrast as an avatar.
  * ponytail: name → hue by a small string hash; collisions just share a hue (cosmetic).
  */
 export function labelColour(name: string): string {

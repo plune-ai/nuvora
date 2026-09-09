@@ -93,6 +93,8 @@ export interface DisplayEvent {
   eventId: number | null
   /** For Google events: the account (or calendar) it came from. */
   sourceLabel: string | null
+  /** Epoch ms the reminder fires at; null = none. Cards show a bell when it is set. */
+  remindAt: number | null
 }
 
 /** Merge the panel's local and Google events into one soonest-first list. */
@@ -103,9 +105,11 @@ export function toDisplayEvents(
     accountEmail: string
   }[]
 ): DisplayEvent[] {
+  // The title stays the title: a cancelled event is struck through and captioned
+  // "Cancelled" by the views, so a "(cancelled)" suffix would say it a third time.
   const localView: DisplayEvent[] = local.map((e) => ({
     key: `local-${e.id}`,
-    title: e.status === 'cancelled' ? `${e.title} (cancelled)` : e.title,
+    title: e.title,
     start: e.start,
     end: e.end,
     allDay: e.allDay,
@@ -114,7 +118,8 @@ export function toDisplayEvents(
     myRsvp: e.myRsvp,
     source: 'local',
     eventId: e.id,
-    sourceLabel: null
+    sourceLabel: null,
+    remindAt: e.remindAt
   }))
   const googleView: DisplayEvent[] = google.map((g, i) => ({
     key: `google-${g.accountEmail}-${i}-${g.event.start}`,
@@ -127,7 +132,8 @@ export function toDisplayEvents(
     myRsvp: null,
     source: 'google',
     eventId: null,
-    sourceLabel: g.accountEmail
+    sourceLabel: g.accountEmail,
+    remindAt: null
   }))
   return [...localView, ...googleView].sort((a, b) => a.start - b.start)
 }
@@ -249,6 +255,27 @@ export const REMINDER_OPTIONS: { label: string; before: number | null }[] = [
   { label: '30 minutes before', before: 30 * 60_000 },
   { label: '1 hour before', before: 3_600_000 }
 ]
+
+/**
+ * How a card names a reminder: `At start`, `15 min before`, `1 hour before` — or null
+ * when there is none, which is what the bell marker keys off.
+ *
+ * Deliberately not {@link REMINDER_OPTIONS}: an event imported from an invitation can carry
+ * any offset, and reading "None" off a reminder that will actually fire is worse than a
+ * clumsy phrase.
+ */
+export function reminderLabel(start: number, remindAt: number | null): string | null {
+  if (remindAt == null) return null
+  const minutes = Math.round((start - remindAt) / 60_000)
+  if (minutes <= 0) return 'At start'
+  // ponytail: whole hours read as hours, anything else stays in minutes. Rounding 90 minutes
+  // to "2 hours before" would misstate when the reminder fires; add days if invites grow them.
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hours = minutes / 60
+    return `${hours} hour${hours === 1 ? '' : 's'} before`
+  }
+  return `${minutes} min before`
+}
 
 /** Reverse of {@link REMINDER_OPTIONS}: the option index a stored remindAt selects. */
 export function reminderOptionFor(start: number, remindAt: number | null): number {

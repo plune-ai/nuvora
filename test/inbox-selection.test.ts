@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { LANE_IDS } from '@shared/ipc'
 import {
   emptySelection,
+  laneActsLike,
+  laneOf,
   prune,
   resolveTargets,
   selectRange,
@@ -95,5 +98,56 @@ describe('resolveTargets', () => {
 
   it('acts on just the row when nothing is selected', () => {
     expect(resolveTargets(new Set(), 5)).toEqual([5])
+  })
+})
+
+// Smart-lane routing: which lane a sidebar selection names, and which existing scope's rules that
+// lane borrows. Both are what decides whether the feed calls `listLane` and how the rows behave.
+
+describe('laneOf', () => {
+  it('reads the lane out of a lane selection', () => {
+    expect(laneOf({ lane: 'waiting' })).toBe('waiting')
+  })
+
+  it('accepts every canonical lane id', () => {
+    expect(LANE_IDS.map((lane) => laneOf({ lane }))).toEqual([...LANE_IDS])
+  })
+
+  it('rejects an id that is not a lane (a stale stored preference)', () => {
+    expect(laneOf({ lane: 'spam' })).toBeNull()
+  })
+
+  it('is null for the scopes that merely read like lanes', () => {
+    expect(laneOf('drafts')).toBeNull()
+    expect(laneOf('snoozed')).toBeNull()
+    expect(laneOf('attachments')).toBeNull()
+  })
+
+  it('is null for account, folder and label selections', () => {
+    expect(laneOf(7)).toBeNull()
+    expect(laneOf({ folder: 3 })).toBeNull()
+    expect(laneOf({ label: 3 })).toBeNull()
+  })
+
+  it('is null rather than throwing on null/undefined', () => {
+    expect(laneOf(null)).toBeNull()
+    expect(laneOf(undefined)).toBeNull()
+  })
+})
+
+describe('laneActsLike', () => {
+  it('gives Drafts the drafts scope rules (composer, no triage)', () => {
+    expect(laneActsLike('drafts')).toBe('drafts')
+  })
+
+  it('gives Snoozed the snoozed scope rules (wake, do not re-snooze)', () => {
+    expect(laneActsLike('snoozed')).toBe('snoozed')
+  })
+
+  it('leaves every other lane as ordinary mail', () => {
+    const rest = LANE_IDS.filter((lane) => lane !== 'drafts' && lane !== 'snoozed')
+    expect(rest.map(laneActsLike)).toEqual(rest.map(() => 'mail'))
+    // Sent is mail, not drafts — a sent message is read, starred and archived like any other.
+    expect(laneActsLike('sent')).toBe('mail')
   })
 })

@@ -73,6 +73,29 @@ export function parsedToBodyPatch(parsed: ParsedMail): BodyPatch {
   }
 }
 
+/** mailparser hands a header back as a string, an array or a `{ value }` object — flatten it. */
+function headerText(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null
+  if (Array.isArray(value)) return headerText(value[0])
+  if (value != null && typeof value === 'object' && 'value' in value) {
+    return headerText((value as { value: unknown }).value)
+  }
+  return null
+}
+
+/**
+ * The mailing-list marker in a parsed message: `List-Id`, else `List-Unsubscribe`
+ * (migration 017). This is the *second* capture point for `list_id`: the envelope FETCH
+ * (`src/main/sync/envelopes.ts`) covers newly synced mail, and this covers everything already
+ * in the store — a message parsed here classifies itself the first time the user opens it, so
+ * an existing mailbox heals as it is read instead of needing a re-sync pass.
+ */
+export function parsedListId(parsed: ParsedMail): string | null {
+  return (
+    headerText(parsed.headers.get('list-id')) ?? headerText(parsed.headers.get('list-unsubscribe'))
+  )
+}
+
 /**
  * Find the `attachments` row a parsed attachment belongs to. mailparser exposes no IMAP
  * part id, so match on Content-ID first (reliable for inline/related parts), then on
@@ -104,7 +127,13 @@ export function storeBody(
   parsed: ParsedMail
 ): void {
   dao.transaction(() => {
-    dao.messages.update(target.id, parsedToBodyPatch(parsed))
+    const listId = parsedListId(parsed)
+    // Rides the body write rather than adding a second UPDATE, and is written only when the
+    // header is actually there — so it can never blank a value the envelope sync captured.
+    dao.messages.update(target.id, {
+      ...parsedToBodyPatch(parsed),
+      ...(listId != null ? { list_id: listId } : {})
+    })
 
     const rows = dao.attachments.listByMessage(target.id)
     const used = new Set<number>()

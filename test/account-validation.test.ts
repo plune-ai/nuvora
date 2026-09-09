@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { validateManualAccount } from '../src/shared/account-validation'
+import { problemField } from '../src/renderer/src/onboarding/provider-actions'
 import type { ManualAccountInput } from '../src/shared/ipc'
 
 function base(): ManualAccountInput {
@@ -36,5 +37,29 @@ describe('validateManualAccount', () => {
     })
     expect(errs).toContain('Password is required')
     expect(errs).toContain('SMTP host is required')
+  })
+
+  // The onboarding form shows each problem under the input it belongs to, and it has
+  // only these sentences to match on — the validator is shared with main and returns
+  // prose, not codes. If a message is reworded here, this fails rather than the form
+  // quietly dropping the error into its catch-all list.
+  it('produces only problems the onboarding form can put next to a field', () => {
+    const errs = validateManualAccount({
+      email: 'nope',
+      username: '  ',
+      password: '',
+      imap: { host: '', port: 0, secure: true },
+      smtp: { host: '', port: 99999, secure: true }
+    })
+    expect(errs).toHaveLength(7)
+    expect(errs.map(problemField)).toEqual([
+      'email',
+      'username',
+      'password',
+      'imapHost',
+      'imapPort',
+      'smtpHost',
+      'smtpPort'
+    ])
   })
 })

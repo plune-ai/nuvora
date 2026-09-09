@@ -6,7 +6,9 @@ import eslintPluginReactHooks from 'eslint-plugin-react-hooks'
 import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig(
-  { ignores: ['**/node_modules', '**/dist', '**/out'] },
+  // docs/Nuvora-design is a design drop, not source: vendored canvases and the design
+  // system's own bundle. Linting or reformatting it would rewrite someone else's artifact.
+  { ignores: ['**/node_modules', '**/dist', '**/out', 'docs/Nuvora-design/**'] },
   tseslint.configs.recommended,
   eslintPluginReact.configs.flat.recommended,
   eslintPluginReact.configs.flat['jsx-runtime'],

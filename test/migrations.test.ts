@@ -149,6 +149,16 @@ describe('runMigrations', () => {
     expect(v6?.sql).toContain('CREATE TRIGGER messages_fts_ad')
   })
 
+  it('ships a v17 migration adding messages.list_id with a partial index', () => {
+    const v17 = MIGRATIONS.find((m) => m.version === 17)
+    expect(v17).toBeDefined()
+    expect(v17?.name).toBe('message_list_id')
+    expect(v17?.sql).toContain('ALTER TABLE messages ADD COLUMN list_id TEXT')
+    // Partial, like the v9 snooze index: the Newsletters lane only ever reads non-NULL rows.
+    expect(v17?.sql).toContain('CREATE INDEX idx_messages_list_id')
+    expect(v17?.sql).toContain('WHERE list_id IS NOT NULL')
+  })
+
   it('ships a v7 migration that creates the attachments_fts full-text index (#34)', () => {
     const v7 = MIGRATIONS.find((m) => m.version === 7)
     expect(v7).toBeDefined()

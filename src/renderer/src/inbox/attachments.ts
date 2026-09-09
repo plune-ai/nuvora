@@ -1,5 +1,6 @@
 import type { AttachmentSearchFilters } from '@shared/ipc'
 import { dayEndMs, dayStartMs } from './search'
+import type { IconName } from './icons'
 
 /**
  * Pure helpers for the attachments search mode (#34.2). Like {@link ./search}, the decision
@@ -22,18 +23,20 @@ export function mimeCategory(mimeType: string | null): AttachmentCategory {
   return 'other'
 }
 
-const CATEGORY_ICON: Record<AttachmentCategory, string> = {
-  image: '🖼️',
-  pdf: '📄',
-  text: '📝',
-  audio: '🎵',
-  video: '🎬',
-  archive: '🗜️',
-  other: '📎'
+// PDF and plain text share the one document glyph the icon set has — the row carries the
+// filename, which is what actually tells a .pdf from a .txt. Every other category is distinct.
+const CATEGORY_ICON: Record<AttachmentCategory, IconName> = {
+  image: 'image',
+  pdf: 'file',
+  text: 'file',
+  audio: 'music',
+  video: 'film',
+  archive: 'package',
+  other: 'paperclip'
 }
 
-/** A glyph for the attachment row, chosen by MIME category (matches the app's emoji-glyph style). */
-export function attachmentIcon(mimeType: string | null): string {
+/** The icon name for an attachment row, chosen by MIME category. */
+export function attachmentIcon(mimeType: string | null): IconName {
   return CATEGORY_ICON[mimeCategory(mimeType)]
 }
 

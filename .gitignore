@@ -3,6 +3,7 @@ dist
 out
 .DS_Store
 .eslintcache
+*.tsbuildinfo
 *.log*
 
 # secrets / local env — never commit (safeStorage handles real secrets at runtime)

@@ -1,3 +1,5 @@
+import { LANE_IDS, type LaneId } from '@shared/ipc'
+
 /**
  * Multi-select state for the inbox feed (#32.4) — kept as a pure module because the renderer has
  * no DOM under Vitest, so the selection logic (toggle / shift-range / prune) is what gets unit-
@@ -54,4 +56,32 @@ export function prune(state: SelectionState, id: number): SelectionState {
  */
 export function resolveTargets(ids: Set<number>, id: number): number[] {
   return ids.has(id) ? [...ids] : [id]
+}
+
+/**
+ * The smart lane a sidebar selection names, or null when it names anything else — an account, a
+ * folder, a label, Drafts, Snoozed, Scheduled, Attachments.
+ *
+ * Takes `unknown` and validates against LANE_IDS rather than trusting the selection's static type:
+ * a lane selection is persisted per user, so a stale or hand-edited id must read as "not a lane"
+ * instead of asking main for a lane it has no predicate for.
+ */
+export function laneOf(selection: unknown): LaneId | null {
+  if (typeof selection !== 'object' || selection === null || !('lane' in selection)) return null
+  const lane = (selection as { lane: unknown }).lane
+  return typeof lane === 'string' && (LANE_IDS as readonly string[]).includes(lane)
+    ? (lane as LaneId)
+    : null
+}
+
+/**
+ * Which existing scope's rules a lane borrows. A lane feed is shape-identical to the inbox feed,
+ * so most lanes triage exactly like it ('mail'); the two that mirror a scope with rules of its own
+ * keep those — Drafts opens the composer instead of a reading pane and offers no triage (#159),
+ * Snoozed offers waking a row instead of re-snoozing it out of the feed showing it (#36).
+ */
+export function laneActsLike(lane: LaneId): 'drafts' | 'snoozed' | 'mail' {
+  if (lane === 'drafts') return 'drafts'
+  if (lane === 'snoozed') return 'snoozed'
+  return 'mail'
 }

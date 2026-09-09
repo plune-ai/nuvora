@@ -1,18 +1,23 @@
-/* Outbox indicator pill (#31): sits just under the sync-state pill, top-right. Only shown when
-   there's unsent mail, so it never competes with the sync pill when the queue is empty. */
+/*
+ * Outbox indicator pill (#31): sits just under the sync-state pill, top-right. Only shown when
+ * there's unsent mail, so it never competes with the sync pill when the queue is empty. Same
+ * floating-chip treatment, same tokens.
+ */
 .outbox-status {
+  /* Stacked above the sync pill on the same bottom-right edge — see sync-status.css. */
   position: fixed;
-  top: 40px;
-  right: 8px;
+  bottom: 52px;
+  right: 12px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   font-size: 12px;
-  color: #c7ccd8;
-  background: #232733;
-  border: 1px solid #333a48;
-  border-radius: 999px;
+  color: var(--nv-text-muted);
+  background: var(--nv-raised);
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  box-shadow: var(--nv-shadow-sm);
   z-index: 50;
 }
 
@@ -20,25 +25,26 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #6b7488;
+  background: var(--nv-text-faint);
 }
 
 .outbox-status--queued .outbox-status__dot {
-  background: #d9a441; /* queued: amber — waiting to send */
+  background: var(--nv-attention); /* queued: amber — waiting to send */
 }
 
 .outbox-status--sending .outbox-status__dot {
-  background: #4c8dff; /* sending: blue, pulsing */
+  background: var(--nv-action); /* sending: blue, pulsing */
   animation: outbox-status-pulse 1s ease-in-out infinite;
 }
 
+/* Red is alerts only — the label beside the dot says the same thing in words. */
 .outbox-status--error {
-  color: #f0a8a3;
-  border-color: #5a3130;
+  color: var(--nv-danger);
+  border-color: color-mix(in srgb, var(--nv-danger) 45%, var(--nv-border-strong));
 }
 
 .outbox-status--error .outbox-status__dot {
-  background: #e5534b; /* error: red */
+  background: var(--nv-danger);
 }
 
 @keyframes outbox-status-pulse {

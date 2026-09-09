@@ -56,6 +56,10 @@ export const IpcChannel = {
   MailListByLabel: 'mail:listByLabel',
   /** Request/response: one folder's contents, newest first — the sidebar's per-folder feed (#217). */
   MailListFolder: 'mail:listFolder',
+  /** Request/response: one smart lane's feed — the lane's predicate over stored mail. */
+  MailListLane: 'mail:listLane',
+  /** Request/response: unread count per smart lane, for the sidebar badges. */
+  MailLaneCounts: 'mail:laneCounts',
   /** Request/response: full-text search across all stored mail (FTS5), with filters (#33). */
   MailSearch: 'mail:search',
   /** Request/response: full-text search over attachment filename + MIME type (FTS5), with filters (#34). */
@@ -457,6 +461,33 @@ export interface SnoozedMessage extends InboxMessage {
   /** Epoch ms this message returns to the inbox. */
   snoozeUntil: number
 }
+
+/**
+ * The eleven smart lanes, in sidebar order — fixed by the product concept (§13.3) and by the
+ * design system's desktop kit, not user-extensible. A lane id is the only thing that crosses
+ * the process boundary: the renderer maps it to a label + icon, main maps it to the SQL
+ * predicate that defines it (`src/main/mail/lanes.ts`). Which lanes a user shows is a
+ * visibility preference over this list, never a different list.
+ */
+export const LANE_IDS = [
+  'inbox',
+  'today',
+  'waiting',
+  'sent',
+  'drafts',
+  'snoozed',
+  'mentions',
+  'attachments',
+  'newsletters',
+  'purchases',
+  'travel'
+] as const
+
+/** One of {@link LANE_IDS}. */
+export type LaneId = (typeof LANE_IDS)[number]
+
+/** Unread count per lane for the sidebar badges; every lane is present (0 when it has none). */
+export type LaneCounts = Record<LaneId, number>
 
 /** Filters narrowing a full-text search (#33) — every field optional; omitted = no constraint. */
 export interface SearchFilters {
@@ -1101,6 +1132,8 @@ export interface IpcRequestMap {
   'mail:listDrafts': { request: void; response: InboxMessage[] }
   'mail:listByLabel': { request: { labelId: number }; response: InboxMessage[] }
   'mail:listFolder': { request: { folderId: number }; response: InboxMessage[] }
+  'mail:listLane': { request: { lane: LaneId; accountId?: number }; response: InboxMessage[] }
+  'mail:laneCounts': { request: void; response: LaneCounts }
   'mail:search': {
     request: { query: string; filters?: SearchFilters }
     response: SearchResultMessage[]

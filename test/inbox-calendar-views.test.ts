@@ -9,6 +9,7 @@ import {
   inMonth,
   monthGrid,
   overlaps,
+  reminderLabel,
   reminderOptionFor,
   startOfWeek,
   toDisplayEvents,
@@ -41,6 +42,7 @@ function displayEvent(overrides: Partial<DisplayEvent> & { key: string }): Displ
     source: 'local',
     eventId: 1,
     sourceLabel: null,
+    remindAt: null,
     ...overrides
   }
 }
@@ -138,7 +140,7 @@ describe('merging local and Google events', () => {
         organizerName: null,
         attendees: [],
         myRsvp: null,
-        remindAt: null,
+        remindAt: 250,
         messageId: null
       }
     ]
@@ -153,10 +155,12 @@ describe('merging local and Google events', () => {
     expect(merged[0].source).toBe('google')
     expect(merged[0].sourceLabel).toBe('g@x.com')
     expect(merged[0].eventId).toBeNull() // Google events don't open the local editor
+    expect(merged[0].remindAt).toBeNull() // and carry no reminder of ours to show
     expect(merged[1].eventId).toBe(11)
+    expect(merged[1].remindAt).toBe(250) // the bell marker's input
   })
 
-  it('marks a cancelled local event in its title', () => {
+  it('leaves a cancelled event its own title — the view strikes it through', () => {
     const merged = toDisplayEvents(
       [
         {
@@ -180,7 +184,8 @@ describe('merging local and Google events', () => {
       ],
       []
     )
-    expect(merged[0].title).toBe('Party (cancelled)')
+    expect(merged[0].title).toBe('Party')
+    expect(merged[0].status).toBe('cancelled')
   })
 })
 
@@ -212,5 +217,29 @@ describe('labels and input round trips', () => {
     expect(reminderOptionFor(start, start)).toBe(1) // At start
     expect(reminderOptionFor(start, start - 5 * 60_000)).toBe(2) // 5 minutes before
     expect(reminderOptionFor(start, start - 1234)).toBe(0) // not an offered offset
+  })
+})
+
+describe('reminderLabel', () => {
+  const start = new Date(2026, 8, 7, 10).getTime()
+
+  it('is null without a reminder — that is what hides the bell', () => {
+    expect(reminderLabel(start, null)).toBeNull()
+  })
+
+  it('names the offsets the editor writes', () => {
+    expect(reminderLabel(start, start)).toBe('At start')
+    expect(reminderLabel(start, start - 5 * 60_000)).toBe('5 min before')
+    expect(reminderLabel(start, start - 30 * 60_000)).toBe('30 min before')
+    expect(reminderLabel(start, start - 3_600_000)).toBe('1 hour before')
+    expect(reminderLabel(start, start - 2 * 3_600_000)).toBe('2 hours before')
+  })
+
+  it('keeps an odd imported offset in minutes rather than rounding it to an hour', () => {
+    expect(reminderLabel(start, start - 90 * 60_000)).toBe('90 min before')
+  })
+
+  it('reads a reminder at or after the start as At start', () => {
+    expect(reminderLabel(start, start + 60_000)).toBe('At start')
   })
 })

@@ -7,13 +7,34 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Smart lanes (#249). The sidebar gained the eleven-lane inbox the concept has always described —
+  Inbox, Today, Waiting, Sent, Drafts, Snoozed, Mentions, Attachments, Newsletters, Purchases,
+  Travel — above the accounts and their folders, which stay exactly where they were. Seven show by
+  default and "More lanes" pins or unpins the rest; the choice is a renderer preference in
+  localStorage, like the theme. A lane is one SQL predicate in `src/main/mail/lanes.ts` and nothing
+  else: **Waiting** is mail you sent whose thread holds no newer answer (a draft reply of yours does
+  not clear it, and a server that files one sent message twice does not fake one), **Mentions** tests
+  the stored `To:` snapshot so list mail falls out, **Newsletters** keys off a new `list_id` column
+  fed by the `List-Id` header, and Purchases and Travel are the only heuristic lanes — a keyword list
+  in one constant, matched in SQL, never leaving the machine. Sent-side badges count rows rather than
+  unread rows, because outbound mail arrives already flagged Seen.
+- The Nuvora design system, implemented across the app. Every colour, radius, shadow and motion value
+  now comes from one token set (`src/renderer/src/assets/tokens.css`) with a real dark counterpart,
+  and the five delivered mockups in `docs/Nuvora-design/` are built: the calendar panel (segmented
+  day/week/month, event editor, past/cancelled/all-day states, Google events marked read-only by a
+  lock and a label rather than by colour), the invitation card with its five RSVP states, the
+  first-run onboarding (provider rows, autoconfigured manual form, per-server connection results,
+  a privacy callout), and an accounts panel whose expired-sign-in row and the composer's error line
+  tell the same story in the same sentence. ~28 Lucide-geometry line icons replace the emoji and
+  typed glyphs the design system forbids.
+
 - Dark theme (#56). A sidebar toggle cycles **system → light → dark**; `system` follows the OS
-  live, the choice persists in localStorage, and the onboarding screen carries the toggle too —
-  a dark-OS user meets it before any account exists. The whole UI now reads from CSS custom
-  properties (the token set gained accent/danger/on-accent/highlight), so the dark palette is a
-  value block, not a fork: layered blue-graphite surfaces rather than true black, text lifted
-  off pure white, accents lifted to keep contrast. The design prompts (`prompts/01-dark-theme.md`)
-  remain valid — a designer retunes token values, nothing else changes.
+  live, the choice persists in localStorage, the resolved theme is stamped before the first render
+  so nothing flashes, and the onboarding screen carries the toggle too — a dark-OS user meets it
+  before any account exists. The palette is a value block, not a fork: layered blue-graphite
+  surfaces rather than true black, text lifted off pure white, accents lifted to keep contrast, and
+  `color-scheme` declared so the native date, time, select and scrollbar controls follow. A designer
+  retunes token values in one file and nothing else changes.
 - Import .vcf contacts (#246, closing #95). The import modal also accepts vCard exports: FN/N
   names plus the first email per card merge into the account's address book — idempotent by
   account+email, so a re-import or a contact already auto-collected from mail just refreshes the
@@ -341,6 +362,33 @@ All notable changes to this project are documented here. The format is based on
   the web app can re-add it in "Manage apps…" as a custom integration.
 
 ### Fixed
+
+- The light theme resolved no tokens at all. The token sheet's header comment spelled a glob whose
+  `*/` closed the comment early, so the prose after it swallowed the light `:root` block into an
+  invalid selector and the CSS parser dropped the whole rule — every light value fell back to
+  inherited or initial while dark, declared lower down, worked. A text search for "is this token
+  defined" cannot see this; the file is now pinned by a test that strips comments and asserts the
+  sheet still starts with `:root {`.
+- Four custom properties were referenced by the stylesheets and defined nowhere
+  (`--nv-accent`, `--nv-danger`, `--nv-highlight`, `--nv-on-accent`), so the colours that used them —
+  error text among them — silently inherited instead. All four now resolve, and the token set carries
+  no dead entries either.
+- Onboarding rendered essentially unstyled. It reads the `--nv-*` tokens but they were declared inside
+  `.inbox-app`, a subtree onboarding never enters, so every value was empty and the leftover scaffold
+  background showed through. Tokens now live on `:root`.
+- Imported mail stored `[object Object]` as its recipients. The .eml/.mbox importer wrote
+  `String(parsed.to)` into `to_addresses`; mailparser's address object has no `toString`, so the
+  column held that literal for every imported message — which the rules engine's `to` condition, the
+  full-text recipients index and the new Mentions lane all then failed to match.
+- White text on the account hues ran between 2.25:1 and 3.66:1 — below AA at every size it was used —
+  while a comment in the sheet asserted the opposite. The eight hues moved into the token set,
+  darkened to clear 4.5:1, and the two that borrowed the semantic AI violet and alert red were
+  replaced; that was also the last colour path in the renderer outside the token contract.
+- The sync and outbox status pills sat `position: fixed` in the top-right corner, which is where both
+  the inbox and the calendar put their primary action — the pills covered "New message" and
+  "New event". Passive status moved to the bottom-right, under the sync banner that supersedes it.
+- Every navigation label in the sidebar was quietly muted and shrunk: the Gmail-label row and the nav
+  row's text span both answered to `.sidebar__label`, and the second rule won.
 
 - An embedded app trapped the rest of the UI (#219). The view is a native layer above all renderer
   content, so with an app open, clicking "Manage apps…" (or any other modal) opened the dialog

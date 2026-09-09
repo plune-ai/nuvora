@@ -47,7 +47,7 @@ describe('fetchEnvelopes', () => {
     expect(pages.map((p) => p.cursor)).toEqual([5, 2, 1])
   })
 
-  it('requests UID/FLAGS/ENVELOPE/BODYSTRUCTURE/INTERNALDATE/SIZE + labels + References header', async () => {
+  it('requests UID/FLAGS/ENVELOPE/BODYSTRUCTURE/INTERNALDATE/SIZE + labels + headers', async () => {
     const client = fakeClient([1, 2])
     await drain(fetchEnvelopes(client, { pageSize: 10 }))
 
@@ -59,7 +59,9 @@ describe('fetchEnvelopes', () => {
       internalDate: true,
       size: true,
       labels: true, // #35: X-GM-LABELS (Gmail only; ignored by non-Gmail servers)
-      headers: ['references'] // #143: the References header the parsed ENVELOPE omits
+      // #143: References, which the parsed ENVELOPE omits; List-Id / List-Unsubscribe, which
+      // make a message a newsletter (migration 017). One BODY.PEEK, so no \Seen side effect.
+      headers: ['references', 'list-id', 'list-unsubscribe']
     })
   })
 

@@ -3,6 +3,7 @@ import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, MailContact, MailContactGroup } from '@shared/ipc'
 import { accountColor, accountLabel, errorText, formatMessageTime } from './util'
 import { contactInitials, contactLabel, contactStats } from './contacts'
+import Icon from './icons'
 
 /**
  * The contact manager (#40): a modal listing contacts with their correspondence stats and groups,
@@ -88,7 +89,7 @@ function ContactManager({ accounts, now, onClose }: ContactManagerProps): React.
         <header className="compose__header">
           <span className="compose__title">Contacts</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 

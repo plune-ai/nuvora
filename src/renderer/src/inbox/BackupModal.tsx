@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import { errorText } from './util'
+import Icon from './icons'
 
 /**
  * The backup modal (#94): explains what a backup includes and its two honest
@@ -35,7 +36,7 @@ function BackupModal({ onClose }: { onClose: () => void }): React.JSX.Element {
         <header className="compose__header">
           <span className="compose__title">Backup</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
         <div className="compose__form backup-modal__body">
