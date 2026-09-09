@@ -23,6 +23,8 @@ export interface ProviderRow {
   mark: ProviderMark
   /** false → shown but disabled, and says so. */
   enabled: boolean
+  /** The button label for an enabled row — "Continue", "Set up", etc. */
+  actionLabel?: string
 }
 
 export type PickerAction =
@@ -40,21 +42,24 @@ export const PROVIDERS: readonly ProviderRow[] = [
     label: 'Google',
     hint: 'Gmail and Google Workspace · sign in with Google',
     mark: { letter: 'G' },
-    enabled: true
+    enabled: true,
+    actionLabel: 'Continue'
   },
   {
     id: 'microsoft',
     label: 'Microsoft',
     hint: 'Outlook.com and Microsoft 365 · sign in with Microsoft',
     mark: { letter: 'M' },
-    enabled: true
+    enabled: true,
+    actionLabel: 'Continue'
   },
   {
     id: 'other',
     label: 'Other mailbox',
     hint: 'IMAP and SMTP, set up by hand or autoconfigured',
     mark: { icon: 'mail' },
-    enabled: true
+    enabled: true,
+    actionLabel: 'Set up'
   },
   {
     id: 'yahoo',
@@ -109,7 +114,13 @@ export function serverOrigin(
 
 /** Every input the manual form can put an error under. */
 export type FormField =
-  'email' | 'username' | 'password' | 'imapHost' | 'imapPort' | 'smtpHost' | 'smtpPort'
+  | 'email'
+  | 'username'
+  | 'password'
+  | 'imapHost'
+  | 'imapPort'
+  | 'smtpHost'
+  | 'smtpPort'
 
 // `validateManualAccount` (src/shared/account-validation.ts) returns human sentences,
 // not codes, and it is shared with main — so the form matches on them here rather than

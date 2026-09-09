@@ -10,9 +10,9 @@ function Mark({ mark }: { mark: ProviderMark }): React.JSX.Element {
 }
 
 /**
- * The list of provider rows. The whole row is the button — one target, one label —
- * and the screen's heading, privacy callout and status lines belong to the shell
- * above it, which is also what the "Add account…" reuse renders.
+ * The list of provider rows. Each enabled row shows a label, hint and an action
+ * button; disabled rows say "Not yet". The screen's heading, privacy callout and
+ * status lines belong to the shell above it.
  */
 function ProviderPicker({
   onSelect,
@@ -27,21 +27,23 @@ function ProviderPicker({
       {PROVIDERS.map((p) => (
         <li key={p.id}>
           {p.enabled ? (
-            <button
-              type="button"
-              className="provider-row"
-              disabled={busy}
-              onClick={() => onSelect(p.id)}
-            >
+            <div className="provider-row">
               <Mark mark={p.mark} />
               <span className="provider-row__text">
                 <span className="provider-row__label">{p.label}</span>
                 <span className="provider-row__hint">{p.hint}</span>
               </span>
-              <span className="provider-row__chevron" aria-hidden="true">
-                <Icon name="chevronRight" size={16} />
-              </span>
-            </button>
+              <button
+                type="button"
+                className={`provider-row__action${
+                  p.actionLabel === 'Continue' ? ' provider-row__action--primary' : ''
+                }`}
+                disabled={busy}
+                onClick={() => onSelect(p.id)}
+              >
+                {p.actionLabel ?? 'Select'}
+              </button>
+            </div>
           ) : (
             // Not a disabled button: there is nothing to press yet, and a dashed row
             // that says "not yet" reads as a plan rather than as something broken.
