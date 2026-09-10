@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { CatalogIntegration } from '@shared/ipc'
 import { errorText } from './util'
+import Icon from './icons'
 
 /**
  * The integration catalog manager (#44): every app the sidebar could show, enabled or not, plus a
@@ -91,7 +92,7 @@ function IntegrationManager({ onChanged, onClose }: IntegrationManagerProps): Re
         <header className="compose__header">
           <span className="compose__title">Apps</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 
@@ -125,7 +126,7 @@ function IntegrationManager({ onChanged, onClose }: IntegrationManagerProps): Re
               <input
                 className="compose__input"
                 value={draft.icon}
-                placeholder="🌐"
+                placeholder="A letter or emoji"
                 onChange={(e) => setDraft({ ...draft, icon: e.target.value })}
               />
             </label>

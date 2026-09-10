@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendar Panel - Implementation</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  body {
+    padding: 0;
+    margin: 0;
+    background: var(--nv-window);
+  }
+  .demo-app {
+    display: flex;
+    height: 100vh;
+  }
+  .demo-sidebar {
+    width: 240px;
+    background: var(--nv-bg);
+    border-right: 1px solid var(--nv-border);
+    padding: 12px 10px;
+  }
+  .demo-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--nv-bg);
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-app">
+  <div class="demo-sidebar">
+    <div style="font-size:11px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:var(--nv-text-faint);padding:10px 10px 4px;">Mail</div>
+    <div style="display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:6px 10px;border-radius:var(--nv-radius-md);background:var(--nv-selected);color:var(--nv-action);font-size:13px;font-weight:600;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+      Inbox
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:6px 10px;border-radius:var(--nv-radius-md);color:var(--nv-text);font-size:13px;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"></path><path d="M9 20h6"></path><path d="M12 4v16"></path></svg>
+      Calendar
+    </div>
+  </div>
+  
+  <div class="demo-main">
+    <!-- Calendar Panel -->
+    <section class="cal-panel" aria-label="Calendar" style="flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--nv-surface);">
+      <header class="cal-panel__header">
+        <div class="cal-seg" role="tablist" aria-label="Calendar view">
+          <button type="button" role="tab" aria-selected="false" class="cal-seg__btn">Day</button>
+          <button type="button" role="tab" aria-selected="true" class="cal-seg__btn cal-seg__btn--active">Week</button>
+          <button type="button" role="tab" aria-selected="false" class="cal-seg__btn">Month</button>
+        </div>
+        <span class="cal-range">7–13 September 2026</span>
+        <div class="cal-nav">
+          <button type="button" class="cal-nav__btn" aria-label="Previous">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"></path></svg>
+          </button>
+          <button type="button" class="cal-nav__today">Today</button>
+          <button type="button" class="cal-nav__btn" aria-label="Next">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"></path></svg>
+          </button>
+        </div>
+        <span class="cal-panel__spacer"></span>
+        <button type="button" class="cal-new">New event</button>
+        <button type="button" class="cal-close" aria-label="Close">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </header>
+      
+      <div class="cal-body" style="flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden;">
+        <section class="cal-week" aria-label="Week view" style="display:grid;flex:1;grid-template-columns:repeat(7,minmax(0,1fr));min-height:0;overflow-y:auto;">
+          <!-- Monday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Mon</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">7</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="cal-card" style="display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">09:00 · Standup</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Standup</span>
+              </div>
+              <div class="cal-card cal-card--past" style="opacity:0.6;display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">10:00 · Vendor call</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Vendor call</span>
+                <span class="cal-card__note" style="color:var(--nv-text-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cancelled</span>
+              </div>
+            </div>
+          </section>
+          
+          <!-- Tuesday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Tue</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">8</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="cal-card cal-card--allday" style="border-color:color-mix(in srgb,var(--nv-action) 22%,var(--nv-border));background:color-mix(in srgb,var(--nv-action) 8%,var(--nv-surface));display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text);font-size:11px;font-weight:600;">All day</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Anna out of office</span>
+              </div>
+            </div>
+          </section>
+          
+          <!-- Wednesday (today) -->
+          <section class="cal-week__col cal-week__col--today" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);background:var(--nv-sunken);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-action);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Wed · today</span>
+              <span class="cal-week__num" style="color:var(--nv-text);font-size:17px;font-weight:700;">9</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="cal-card cal-card--allday" style="border-color:color-mix(in srgb,var(--nv-action) 22%,var(--nv-border));background:color-mix(in srgb,var(--nv-action) 8%,var(--nv-surface));display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text);font-size:11px;font-weight:600;">All day</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Release freeze</span>
+              </div>
+              <div class="cal-card" style="display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">10:00–11:00 · Design review</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Design review</span>
+              </div>
+              <div class="cal-card cal-card--google" style="border-left-color:var(--nv-border-strong);display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-border-strong);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">
+                  14:00–14:30 · 1:1 with Maria
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                </span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">1:1 with Maria</span>
+                <span class="cal-card__note" style="color:var(--nv-text-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Read-only</span>
+              </div>
+            </div>
+          </section>
+          
+          <!-- Thursday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Thu</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">10</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="cal-card" style="display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-action);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">10:00–11:30 · Calendar panel review</span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Calendar panel review</span>
+              </div>
+            </div>
+          </section>
+          
+          <!-- Friday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Fri</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">11</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="cal-card cal-card--google" style="border-left-color:var(--nv-border-strong);display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 10px;border:1px solid var(--nv-border);border-left:3px solid var(--nv-border-strong);border-radius:var(--nv-radius-md);background:var(--nv-surface);color:var(--nv-text);font:inherit;text-align:left;overflow:hidden;">
+                <span class="cal-card__meta" style="display:flex;align-items:center;gap:6px;color:var(--nv-text-muted);font-size:11px;">
+                  17:00–17:30 · School pickup
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                </span>
+                <span class="cal-card__title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">School pickup</span>
+              </div>
+            </div>
+          </section>
+          
+          <!-- Saturday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--nv-border);">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Sat</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">12</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <span class="cal-week__none" style="padding:4px 2px;color:var(--nv-text-muted);font-size:12px;">Nothing scheduled.</span>
+            </div>
+          </section>
+          
+          <!-- Sunday -->
+          <section class="cal-week__col" style="display:flex;flex-direction:column;min-width:0;">
+            <h3 class="cal-week__head" style="display:flex;flex-direction:column;gap:2px;padding:12px;border-bottom:1px solid var(--nv-border);">
+              <span class="cal-week__dow" style="color:var(--nv-text-muted);font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Sun</span>
+              <span class="cal-week__num" style="color:var(--nv-text-muted);font-size:17px;font-weight:600;">13</span>
+            </h3>
+            <div class="cal-week__list" style="display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <span class="cal-week__none" style="padding:4px 2px;color:var(--nv-text-muted);font-size:12px;">Nothing scheduled.</span>
+            </div>
+          </section>
+        </section>
+        
+        <div class="cal-legend" style="display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:18px;padding:10px 20px;border-top:1px solid var(--nv-border);color:var(--nv-text-muted);font-size:12px;">
+          <span class="cal-legend__item" style="display:inline-flex;align-items:center;gap:7px;">
+            <span class="cal-legend__edge" aria-hidden="true" style="width:3px;height:13px;border-radius:2px;background:var(--nv-action);"></span>
+            On this device · editable
+          </span>
+          <span class="cal-legend__item" style="display:inline-flex;align-items:center;gap:7px;">
+            <span class="cal-legend__edge cal-legend__edge--google" aria-hidden="true" style="width:3px;height:13px;border-radius:2px;background:var(--nv-border-strong);"></span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            Google · read-only
+          </span>
+          <span>Dimmed = past · struck through = cancelled</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+</body>
+</html>

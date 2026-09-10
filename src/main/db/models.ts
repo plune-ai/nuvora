@@ -112,6 +112,8 @@ export interface Message {
   size: number | null
   /** Epoch ms this message returns to the inbox (#36); NULL = not snoozed. Local-only, never IMAP. */
   snooze_until: number | null
+  /** Raw List-Id (else List-Unsubscribe) header; NULL = not from a mailing list. Keys the Newsletters lane. */
+  list_id: string | null
   created_at: string
 }
 
@@ -138,6 +140,7 @@ export type NewMessage = {
   body_html?: string | null
   body_fetched?: number
   size?: number | null
+  list_id?: string | null
 }
 
 /**

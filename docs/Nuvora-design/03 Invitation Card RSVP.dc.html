@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/fonts.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/colors.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/typography.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/spacing.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/effects.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/styles.css">
+<script src="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/_ds_bundle.js"></script>
+<style>
+html,body{margin:0;padding:0;background:#F4F6FA;}
+a{color:var(--blue-600);text-decoration:none;}
+a:hover{color:var(--blue-500);}
+</style>
+</helmet>
+
+<div style="font-family:var(--font-sans);background:var(--surface-bg);color:var(--ink-900);padding:48px;display:flex;flex-direction:column;gap:52px;width:1500px;box-sizing:border-box">
+
+  <div style="display:flex;flex-direction:column;gap:10px;max-width:720px">
+    <span style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-500)">Prompt 3 · Board #50</span>
+    <h1 style="margin:0;font-size:44px;font-weight:700;letter-spacing:-0.02em;line-height:1.15">Invitation card &amp; RSVP</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;color:var(--ink-600);text-wrap:pretty">An <span style="font-family:var(--font-mono);font-size:14px">.ics</span> attachment inside an open message. The card sits below the body and above the file list, quieter than the email it belongs to. Nothing is imported until a button is pressed, so no state on first render implies work in progress.</p>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div style="display:flex;align-items:baseline;gap:12px">
+      <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">1 · Not answered</h2>
+      <span style="font-size:13px;color:var(--ink-500)">full reading pane, for hierarchy</span>
+    </div>
+
+    <div style="width:760px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden">
+      <div style="height:48px;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 16px;border-bottom:1px solid var(--border-subtle);color:var(--ink-600)">
+        <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"></path><rect width="12" height="12" x="9" y="9" rx="2"></rect></svg>
+        </span>
+        <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+        </span>
+        <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m3 6 3 15h12l3-15"></path><path d="M3 6h18M9 6V4h6v2"></path></svg>
+        </span>
+      </div>
+
+      <div style="padding:28px 32px;display:flex;flex-direction:column;gap:22px">
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <h3 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.25">Design review — Thursday</h3>
+          <div style="display:flex;align-items:center;gap:12px">
+            <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Avatar" initial="M" hint-size="36px,36px"></x-import>
+            <span style="display:flex;flex-direction:column">
+              <span style="font-size:13.5px;font-weight:600">Maria Kovach</span>
+              <span style="font-size:12.5px;color:var(--ink-600)">maria@studio.co · to anna@gmail.com</span>
+            </span>
+            <span style="flex:1"></span>
+            <span style="font-size:12.5px;color:var(--ink-600)">Today, 09:24</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.65;color:var(--ink-800);max-width:600px">
+          <p style="margin:0;text-wrap:pretty">Hi Anna — invite for Thursday attached. Agenda is short: the calendar panel, then the invitation card.</p>
+          <p style="margin:0;text-wrap:pretty">If the time does not suit you, say so and I will move it an hour later.</p>
+        </div>
+
+        <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;background:var(--surface-bg)">
+          <div style="display:flex;align-items:flex-start;gap:14px">
+            <span style="width:38px;height:38px;border-radius:10px;background:var(--surface-card);border:1px solid var(--border-subtle);color:var(--blue-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+            </span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-600)">Invitation</span>
+              <span style="font-size:16px;font-weight:600;letter-spacing:-0.01em">Design review</span>
+              <div style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-700)">
+                <span style="display:flex;align-items:center;gap:7px">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+                  Thursday, 10 September · 13:00–14:00
+                </span>
+                <span style="display:flex;align-items:center;gap:7px">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                  Studio, room 2
+                </span>
+                <span style="display:flex;align-items:center;gap:7px">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                  Organised by Maria Kovach
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:12.5px;color:var(--ink-600)">You have not replied yet.</span>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;border:1px solid var(--border-default);background:var(--surface-card);font-size:13.5px;font-weight:600;color:var(--ink-800)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                Accept
+              </span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;border:1px solid var(--border-default);background:var(--surface-card);font-size:13.5px;font-weight:600;color:var(--ink-800)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path><circle cx="12" cy="12" r="10"></circle></svg>
+                Maybe
+              </span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;border:1px solid var(--border-default);background:var(--surface-card);font-size:13.5px;font-weight:600;color:var(--ink-800)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+                Decline
+              </span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-600)">A reply will be sent to maria@studio.co.</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-600)">1 attachment</span>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border-subtle);border-radius:10px;width:300px">
+            <span style="width:28px;height:28px;border-radius:6px;background:var(--orange-500);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:700;flex-shrink:0">ICS</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">invite.ics</span>
+              <span style="font-size:11.5px;color:var(--ink-600)">2 KB · calendar invitation</span>
+            </span>
+            <span style="width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 15V3M7 10l5 5 5-5M21 21H3"></path></svg>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Card states</h2>
+
+    <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+
+      <div style="display:flex;flex-direction:column;gap:10px;width:440px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">2 · Answered — going</span>
+        <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;background:var(--surface-card)">
+          <div style="display:flex;align-items:flex-start;gap:14px">
+            <span style="width:38px;height:38px;border-radius:10px;background:var(--green-50);color:var(--green-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="m9 16 2 2 4-4"></path></svg>
+            </span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--green-600)">On the calendar</span>
+              <span style="font-size:16px;font-weight:600;letter-spacing:-0.01em">Design review</span>
+              <span style="font-size:13px;color:var(--ink-700)">Thursday, 10 September · 13:00–14:00</span>
+              <span style="font-size:13px;color:var(--ink-700)">Studio, room 2 · Maria Kovach</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:13px;color:var(--ink-800)">On the calendar — you replied "Going".</span>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;background:var(--blue-600);color:#FFFFFF;font-size:13.5px;font-weight:600">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                Going
+              </span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;border:1px solid var(--border-default);font-size:13.5px;font-weight:600;color:var(--ink-800)">Maybe</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;border:1px solid var(--border-default);font-size:13.5px;font-weight:600;color:var(--ink-800)">Decline</span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-600)">A reply was sent to maria@studio.co. You can change your answer.</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;width:440px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">3 · Not addressed to you</span>
+        <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;background:var(--surface-card)">
+          <div style="display:flex;align-items:flex-start;gap:14px">
+            <span style="width:38px;height:38px;border-radius:10px;background:var(--surface-sunken);color:var(--blue-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+            </span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-600)">Event</span>
+              <span style="font-size:16px;font-weight:600;letter-spacing:-0.01em">Release 1.2 ships</span>
+              <span style="font-size:13px;color:var(--ink-700)">Friday, 25 September · all day</span>
+              <span style="font-size:13px;color:var(--ink-700)">No attendees to reply to.</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 18px;border-radius:999px;background:var(--blue-600);color:#FFFFFF;font-size:13.5px;font-weight:600;align-self:flex-start">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg>
+              Add to calendar
+            </span>
+            <span style="font-size:12.5px;color:var(--ink-600)">Nothing is added until you press the button.</span>
+          </div>
+          <div style="border-top:1px solid var(--border-subtle);padding-top:14px;display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">after adding</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 18px;border-radius:999px;border:1px solid var(--border-default);background:var(--surface-sunken);color:var(--ink-500);font-size:13.5px;font-weight:600;align-self:flex-start">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+              Added
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;width:440px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">4 · Card plus the file row</span>
+        <div style="display:flex;flex-direction:column;gap:16px;padding:20px;border:1px dashed var(--border-default);border-radius:16px">
+          <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--surface-card)">
+            <div style="display:flex;align-items:flex-start;gap:12px">
+              <span style="width:34px;height:34px;border-radius:10px;background:var(--surface-sunken);color:var(--blue-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+              </span>
+              <span style="flex:1;display:flex;flex-direction:column;gap:4px">
+                <span style="font-size:15px;font-weight:600">Design review</span>
+                <span style="font-size:13px;color:var(--ink-700)">Thursday, 10 September · 13:00–14:00</span>
+              </span>
+            </div>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Accept</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Maybe</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Decline</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-600)">1 attachment</span>
+            <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--surface-card)">
+              <span style="width:28px;height:28px;border-radius:6px;background:var(--orange-500);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:700;flex-shrink:0">ICS</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+                <span style="font-size:13px;font-weight:600">invite.ics</span>
+                <span style="font-size:11.5px;color:var(--ink-600)">2 KB · calendar invitation</span>
+              </span>
+              <span style="width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 15V3M7 10l5 5 5-5M21 21H3"></path></svg>
+              </span>
+            </div>
+          </div>
+          <span style="font-size:12.5px;color:var(--ink-600);line-height:1.5">The card reads the invitation; the row stays an ordinary file you can download. Same file, two jobs, in that order.</span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;width:440px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">5 · Re-opened, already on the calendar</span>
+        <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;background:var(--surface-card)">
+          <div style="display:flex;align-items:flex-start;gap:14px">
+            <span style="width:38px;height:38px;border-radius:10px;background:var(--green-50);color:var(--green-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="m9 16 2 2 4-4"></path></svg>
+            </span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--green-600)">On the calendar</span>
+              <span style="font-size:16px;font-weight:600;letter-spacing:-0.01em">Design review</span>
+              <span style="font-size:13px;color:var(--ink-700)">Thursday, 10 September · 13:00–14:00</span>
+            </div>
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--blue-600);flex-shrink:0">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+              Open
+            </span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:13px;color:var(--ink-800)">Already on your calendar — you replied "Going".</span>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;border-radius:999px;background:var(--blue-600);color:#FFFFFF;font-size:13.5px;font-weight:600">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                Going
+              </span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:38px;border-radius:999px;border:1px solid var(--border-default);font-size:13.5px;font-weight:600;color:var(--ink-800)">Maybe</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:38px;border-radius:999px;border:1px solid var(--border-default);font-size:13.5px;font-weight:600;color:var(--ink-800)">Decline</span>
+            </div>
+            <span style="font-size:12.5px;color:var(--ink-600)">Changing your answer updates the same event — it will not be added twice.</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;width:440px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Also · declined, and Maybe</span>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--surface-card)">
+            <span style="font-size:13px;color:var(--ink-800)">You replied "Not going". The event was not added to your calendar.</span>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Accept</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Maybe</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;border-radius:999px;background:var(--blue-600);color:#FFFFFF;font-size:13px;font-weight:600">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                Declined
+              </span>
+            </div>
+          </div>
+          <div style="border:1px solid var(--border-subtle);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--surface-card)">
+            <span style="font-size:13px;color:var(--ink-800)">On the calendar as tentative — you replied "Maybe".</span>
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Accept</span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;border-radius:999px;background:var(--blue-600);color:#FFFFFF;font-size:13px;font-weight:600">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                Maybe
+              </span>
+              <span style="flex:1;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;border:1px solid var(--border-default);font-size:13px;font-weight:600;color:var(--ink-800)">Decline</span>
+            </div>
+          </div>
+          <span style="font-size:12.5px;color:var(--ink-600);line-height:1.55">The chosen answer is the only filled button and it carries a check mark, so the state survives greyscale. Decline is never red: declining a meeting is an outcome, not an alert.</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

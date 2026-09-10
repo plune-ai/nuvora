@@ -19,6 +19,7 @@ import {
   RULE_FIELDS,
   validateRule
 } from './rules'
+import Icon from './icons'
 
 /**
  * The inbox-rule builder (#38): a modal over the inbox listing the rules in evaluation order, with
@@ -137,7 +138,7 @@ function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Eleme
         <header className="compose__header">
           <span className="compose__title">Inbox rules</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 
@@ -244,7 +245,7 @@ function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Eleme
                       patchDraft({ conditions: draft.conditions.filter((_, j) => j !== i) })
                     }
                   >
-                    ✕
+                    <Icon name="close" size={14} />
                   </button>
                 </div>
               ))}
@@ -316,7 +317,7 @@ function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Eleme
                     aria-label="Remove action"
                     onClick={() => patchDraft({ actions: draft.actions.filter((_, j) => j !== i) })}
                   >
-                    ✕
+                    <Icon name="close" size={14} />
                   </button>
                 </div>
               ))}
@@ -375,7 +376,8 @@ function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Eleme
                       disabled={i === 0}
                       onClick={() => move(rule.id, -1)}
                     >
-                      ↑
+                      {/* One chevron, turned: icons.tsx ships no `chevronUp`. */}
+                      <Icon name="chevronDown" size={14} className="rules__arrow--up" />
                     </button>
                     <button
                       type="button"
@@ -383,7 +385,7 @@ function RulesManager({ accounts, onClose }: RulesManagerProps): React.JSX.Eleme
                       disabled={i === rules.length - 1}
                       onClick={() => move(rule.id, 1)}
                     >
-                      ↓
+                      <Icon name="chevronDown" size={14} />
                     </button>
                     <button type="button" onClick={() => edit(rule)}>
                       Edit

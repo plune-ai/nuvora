@@ -1,4 +1,4 @@
-import { simpleParser } from 'mailparser'
+import { simpleParser, type ParsedMail } from 'mailparser'
 
 import type { Dao } from '@main/db/dao'
 import type { AttachmentStore } from '@main/sync/bodies'
@@ -18,6 +18,23 @@ import { rebuildThreads } from '@main/sync/threading'
  * Malformed files are **skipped and counted**, never fatal — one broken export
  * must not lose the twenty good ones behind it.
  */
+
+/**
+ * The `To:` snapshot for an imported message.
+ *
+ * mailparser returns an `AddressObject` (or an array of them for a grouped header) whose
+ * `text` is the rendered address list. `String(...)` on it yields "[object Object]", which is
+ * what this used to store — and what the Mentions lane, the rules engine's `to` condition
+ * (src/main/mail/rules.ts) and the FTS recipients index then all failed to match.
+ */
+function addressText(to: ParsedMail['to']): string | null {
+  if (!to) return null
+  const text = (Array.isArray(to) ? to : [to])
+    .map((a) => a.text)
+    .filter(Boolean)
+    .join(', ')
+  return text || null
+}
 
 /** The local folder imported mail lands in, per account. */
 export const IMPORT_FOLDER_NAME = 'Imported'
@@ -172,7 +189,7 @@ export async function importEmlFiles(
         subject: parsed.subject ?? null,
         from_name: parsed.from?.value[0]?.name ?? null,
         from_address: parsed.from?.value[0]?.address ?? null,
-        to_addresses: parsed.to ? String(parsed.to) : null,
+        to_addresses: addressText(parsed.to),
         date: parsed.date ? parsed.date.getTime() : null,
         seen: 1, // imported mail is read mail — it came from an archive the user already handled
         body_fetched: 0

@@ -8,6 +8,7 @@ import {
   type AppInfo,
   type IpcEventMap,
   type IpcRequestMap,
+  type LaneId,
   type MailNewEvent
 } from '@shared/ipc'
 import type { NuvoraApi } from './index.d'
@@ -135,6 +136,13 @@ const mailAPI: NuvoraApi = {
 
   /** One folder's contents, newest first, for a sidebar folder entry (#217). */
   listFolder: (folderId: number) => invokeIpc(IpcChannel.MailListFolder, { folderId }),
+
+  /** One smart lane's feed; pass an accountId to scope it to one account, omit for all. */
+  listLane: (lane: LaneId, accountId?: number) =>
+    invokeIpc(IpcChannel.MailListLane, { lane, accountId }),
+
+  /** Unread count per smart lane, for the sidebar badges. */
+  laneCounts: () => invokeIpc(IpcChannel.MailLaneCounts, undefined),
 
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: IpcRequestMap['mail:search']['request']['filters']) =>

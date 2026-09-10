@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { GoogleDriveFile, PickedAttachment } from '@shared/ipc'
 import { errorText } from './util'
 import { formatBytes } from './reading'
+import Icon from './icons'
 
 /**
  * The Drive file picker (#45): choose a file from Google Drive to attach.
@@ -101,7 +102,7 @@ function DrivePicker({ accountId, onPicked, onClose }: DrivePickerProps): React.
         <header className="compose__header">
           <span className="compose__title">Attach from Drive</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 

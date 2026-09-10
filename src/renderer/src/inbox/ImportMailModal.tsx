@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, ImportEmlResult } from '@shared/ipc'
 import { accountLabel, errorText } from './util'
+import Icon from './icons'
 
 /**
  * The import modal (#95/#234): pick the account that receives the mail, choose
@@ -42,7 +43,7 @@ function ImportMailModal({
         <header className="compose__header">
           <span className="compose__title">Import mail</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
         <div className="compose__form backup-modal__body">

@@ -43,23 +43,41 @@ function toEpochMs(value: Date | string | undefined): number | null {
 }
 
 /**
- * Extract the raw `References` value from the header block imapflow returns for
- * `BODY[HEADER.FIELDS (REFERENCES)]` (#143). Unfolds RFC 5322 continuation lines (a long
- * References list wraps across lines, each continuation indented by whitespace) into the
- * single space-separated string `reference_ids` stores; null when the header is absent or
- * empty. The `<>`-stripping and splitting into individual IDs is threading's `parseReferences`.
+ * Extract one header's raw value from the block imapflow returns for
+ * `BODY[HEADER.FIELDS (…)]` (#143). Matches the field line plus any RFC 5322 continuation
+ * lines (a long value wraps across lines, each continuation indented by whitespace) and
+ * collapses the folds to single spaces; null when the header is absent or empty.
+ * Case-insensitive, because servers are. `name` is always one of this module's own literals,
+ * never caller text, so it needs no regex escaping.
  */
-export function parseReferencesHeader(headers: Buffer | undefined): string | null {
+export function parseHeaderValue(headers: Buffer | undefined, name: string): string | null {
   if (!headers?.length) return null
-  // Only References was requested, but match defensively: the field line plus any folded
-  // continuation lines (those starting with a space/tab), then collapse the folds to spaces.
-  const match = /^references:[ \t]*(.*(?:\r?\n[ \t]+.*)*)/im.exec(headers.toString('utf8'))
+  const match = new RegExp(`^${name}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*)*)`, 'im').exec(
+    headers.toString('utf8')
+  )
   if (!match) return null
   const value = match[1]
     .replace(/\r?\n[ \t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   return value.length ? value : null
+}
+
+/**
+ * The `References` value as the single space-separated string `reference_ids` stores. The
+ * `<>`-stripping and splitting into individual IDs is threading's `parseReferences`.
+ */
+export function parseReferencesHeader(headers: Buffer | undefined): string | null {
+  return parseHeaderValue(headers, 'references')
+}
+
+/**
+ * The mailing-list marker that makes a message a newsletter (migration 017): its `List-Id`,
+ * or its `List-Unsubscribe` when the sender sends only that one. Stored raw — the lane just
+ * tests for presence, and a later unsubscribe action needs the original value.
+ */
+export function parseListId(headers: Buffer | undefined): string | null {
+  return parseHeaderValue(headers, 'list-id') ?? parseHeaderValue(headers, 'list-unsubscribe')
 }
 
 /**
@@ -88,6 +106,7 @@ export function envelopeToMessage(
 ): NewMessage {
   const env = msg.envelope ?? {}
   const from = env.from?.[0]
+  const listId = parseListId(msg.headers)
   return {
     account_id: accountId,
     folder_id: folderId,
@@ -103,7 +122,10 @@ export function envelopeToMessage(
     date: toEpochMs(env.date) ?? toEpochMs(msg.internalDate),
     ...toFlags(msg.flags),
     has_attachments: hasAttachments ? 1 : 0,
-    size: msg.size ?? null
+    size: msg.size ?? null,
+    // Written only when the headers actually carried one: `upsert` skips undefined columns, so
+    // a re-sync that fetched no list header can never blank a value another pass captured.
+    ...(listId != null ? { list_id: listId } : {})
   }
 }
 

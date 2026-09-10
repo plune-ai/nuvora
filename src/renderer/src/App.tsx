@@ -27,7 +27,10 @@ function App(): React.JSX.Element | null {
 
   useEffect(() => refreshAccounts(), [refreshAccounts])
 
-  // #56: apply the resolved theme whenever the preference or the OS scheme changes.
+  // #56: apply the resolved theme whenever the preference or the OS scheme changes. `main.tsx`
+  // has already stamped the same resolved value before the first paint (no light flash on a dark
+  // launch); this effect reads the same preference through the same resolver, so it can only
+  // ever repeat that answer — what it adds is the live listener.
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = (): void => applyTheme(resolveTheme(themePreference, media.matches))

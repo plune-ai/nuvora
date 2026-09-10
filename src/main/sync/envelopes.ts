@@ -59,10 +59,13 @@ const DEFAULT_PAGE_SIZE = 500
 /**
  * Envelope-level fields only — message bodies are fetched lazily later (#80).
  *
- * `headers: ['references']` adds the one header the parsed ENVELOPE omits (#143): imapflow
- * maps it to `BODY.PEEK[HEADER.FIELDS (REFERENCES)]` — a PEEK, so reading it during sync
- * does not set `\Seen` — and returns it as `msg.headers`. `storeEnvelopes` parses it into
- * `reference_ids`, giving threading (#81) the full reply graph instead of In-Reply-To alone.
+ * `headers` adds the fields the parsed ENVELOPE omits: imapflow maps the list to one
+ * `BODY.PEEK[HEADER.FIELDS (…)]` — a PEEK, so reading them during sync does not set `\Seen` —
+ * and returns the block as `msg.headers`. `storeEnvelopes` parses `references` into
+ * `reference_ids`, giving threading (#81) the full reply graph instead of In-Reply-To alone,
+ * and `list-id` / `list-unsubscribe` into `list_id`, which is what makes a message a newsletter
+ * for the Newsletters lane (migration 017). Adding a field here is free: it rides the FETCH the
+ * sync already issues, and `incremental.ts` reuses this same constant.
  */
 export const ENVELOPE_FIELDS: FetchQueryObject = {
   uid: true,
@@ -74,7 +77,7 @@ export const ENVELOPE_FIELDS: FetchQueryObject = {
   // #35: X-GM-LABELS — imapflow returns them as `msg.labels` (a Set) only when the server
   // advertises X-GM-EXT-1 (Gmail); undefined everywhere else, so this is a no-op off Gmail.
   labels: true,
-  headers: ['references']
+  headers: ['references', 'list-id', 'list-unsubscribe']
 }
 
 /**

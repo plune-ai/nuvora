@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/fonts.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/colors.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/typography.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/spacing.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/effects.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/styles.css">
+<script src="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/_ds_bundle.js"></script>
+<style>
+html,body{margin:0;padding:0;background:#F4F6FA;}
+a{color:var(--blue-600);text-decoration:none;}
+a:hover{color:var(--blue-500);}
+</style>
+</helmet>
+
+<div style="font-family:var(--font-sans);background:var(--surface-bg);color:var(--ink-900);padding:48px;display:flex;flex-direction:column;gap:56px;width:1400px;box-sizing:border-box">
+
+  <div style="display:flex;flex-direction:column;gap:10px;max-width:720px">
+    <span style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-500)">Prompt 1 · Board #56</span>
+    <h1 style="margin:0;font-size:44px;font-weight:700;letter-spacing:-0.02em;line-height:1.15">Dark theme</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;color:var(--ink-600);text-wrap:pretty">A dark counterpart for every light token, and two screens rendered in it: Inbox, and the calendar panel with its event editor. Same layout, spacing, radii and type as the light kit — only the surfaces step down.</p>
+  </div>
+
+  <sc-if value="{{ showTokenTable }}" hint-placeholder-val="{{ true }}">
+  <div style="display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em">Dark token set</h2>
+      <p style="margin:0;font-size:13.5px;color:var(--ink-600)">Same token names, dark values. Three background layers: window → surface → raised card. Nothing is true black; nothing is pure white.</p>
+    </div>
+
+    <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden">
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;gap:0;padding:12px 20px;background:var(--surface-sunken);font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">
+        <span>Token</span><span>Light</span><span>Dark</span><span>Note</span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-window</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#E9EDF4;border:1px solid var(--border-default)"></span>#E9EDF4</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#0A0F14;border:1px solid var(--border-default)"></span>#0A0F14</span>
+        <span style="color:var(--ink-600);line-height:1.5">New token. The app frame behind all panels — the deepest layer.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-bg</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#F4F6FA;border:1px solid var(--border-default)"></span>#F4F6FA</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#0F151C;border:1px solid var(--border-default)"></span>#0F151C</span>
+        <span style="color:var(--ink-600);line-height:1.5">Sidebar and list columns. Reads as the page ground, one step up from the window.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-card</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FFFFFF;border:1px solid var(--border-default)"></span>#FFFFFF</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#151D25;border:1px solid var(--border-default)"></span>#151D25</span>
+        <span style="color:var(--ink-600);line-height:1.5">Reading pane, cards, modals. Lighter than the ground — elevation by value, not by shadow.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-raised</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FFFFFF;border:1px solid var(--border-default)"></span>#FFFFFF</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#1C2631;border:1px solid var(--border-default)"></span>#1C2631</span>
+        <span style="color:var(--ink-600);line-height:1.5">New token. Hover, selected rows, segmented-control thumb, inputs inside modals.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-sunken</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#EDF0F5;border:1px solid var(--border-default)"></span>#EDF0F5</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#0C1218;border:1px solid var(--border-default)"></span>#0C1218</span>
+        <span style="color:var(--ink-600);line-height:1.5">Search field and inset wells. In dark it sinks below the card instead of rising.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--ink-900 · text-primary</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#0B141C;border:1px solid var(--border-default)"></span>#0B141C</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#E7EDF4;border:1px solid var(--border-default)"></span>#E7EDF4</span>
+        <span style="color:var(--ink-600);line-height:1.5">Graphite family, not white. 13.8:1 on the card surface.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--ink-600 · text-secondary</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#5B6672;border:1px solid var(--border-default)"></span>#5B6672</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#98A4B1;border:1px solid var(--border-default)"></span>#98A4B1</span>
+        <span style="color:var(--ink-600);line-height:1.5">Body support text. 6.1:1 on card.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--ink-500 · text-tertiary</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#7A8592;border:1px solid var(--border-default)"></span>#7A8592</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#84909D;border:1px solid var(--border-default)"></span>#84909D</span>
+        <span style="color:var(--ink-600);line-height:1.5">The muted floor: timestamps, previews. 4.6:1 on card — the lightest muted value that still passes AA.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--border-subtle</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#EBEEF2;border:1px solid var(--border-default)"></span>#EBEEF2</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#222C36;border:1px solid var(--border-default)"></span>#222C36</span>
+        <span style="color:var(--ink-600);line-height:1.5">Borders stay — see the elevation note below. Separators and card outlines are unchanged in weight.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--border-default</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#DEE3E9;border:1px solid var(--border-default)"></span>#DEE3E9</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#2E3945;border:1px solid var(--border-default)"></span>#2E3945</span>
+        <span style="color:var(--ink-600);line-height:1.5">Input outlines and quiet button edges.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--blue-600 · accent-productivity</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#275EE4;border:1px solid var(--border-default)"></span>#275EE4</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#8AAAFF;border:1px solid var(--border-default)"></span>#8AAAFF</span>
+        <span style="color:var(--ink-600);line-height:1.5">In dark this token is <em>blue ink</em>: links, active nav labels, event dots. Lifted well past the light value so it reads on the card at 6.4:1.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--action-primary</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#275EE4;border:1px solid var(--border-default)"></span>#275EE4</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#2F5FD0;border:1px solid var(--border-default)"></span>#2F5FD0</span>
+        <span style="color:var(--ink-600);line-height:1.5">New token, split out of <span style="font-family:var(--font-mono)">--blue-600</span>: the filled-button ground. White label on it is 5.8:1, which a lifted blue could not hold.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--blue-50 / --blue-100</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#EEF2FE;border:1px solid var(--border-default)"></span>#EEF2FE / #D6E1FB</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#1C2631;border:1px solid var(--border-default)"></span>#1C2631 / #2A3A57</span>
+        <span style="color:var(--ink-600);line-height:1.5">The selected-row tint becomes a near-neutral raised surface with a blue cast; the 100 step carries focus rings.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--green-600 · accent-privacy</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#07A968;border:1px solid var(--border-default)"></span>#07A968</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#22CE8C;border:1px solid var(--border-default)"></span>#22CE8C</span>
+        <span style="color:var(--ink-600);line-height:1.5">Saturation lift only, same hue. Privacy and success.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--green-50 / --green-100</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#EBF8F1;border:1px solid var(--border-default)"></span>#EBF8F1 / #D5EEE0</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#0E241D;border:1px solid var(--border-default)"></span>#0E241D / #12332A</span>
+        <span style="color:var(--ink-600);line-height:1.5">Callout grounds: dark, desaturated, still legibly green next to a neutral card.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--violet-600 · accent-ai</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#7C5CFC;border:1px solid var(--border-default)"></span>#7C5CFC</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#AC98FF;border:1px solid var(--border-default)"></span>#AC98FF</span>
+        <span style="color:var(--ink-600);line-height:1.5">AI labels only. The light value drops to 3.1:1 on a dark card, so it is lifted, never used as a fill.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--violet-50 / --violet-100</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#F1ECFE;border:1px solid var(--border-default)"></span>#F1ECFE / #E3D9FB</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#191635;border:1px solid var(--border-default)"></span>#191635 / #251F45</span>
+        <span style="color:var(--ink-600);line-height:1.5">AI reply-card ground.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--orange-500 · accent-attachment</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FE8226;border:1px solid var(--border-default)"></span>#FE8226</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FFA35C;border:1px solid var(--border-default)"></span>#FFA35C</span>
+        <span style="color:var(--ink-600);line-height:1.5">Attachments and priority. Also the amber the reconnect state borrows.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--red-500 · accent-alert</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FF353D;border:1px solid var(--border-default)"></span>#FF353D</span>
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink-600)"><span style="width:16px;height:16px;border-radius:5px;background:#FF7B80;border:1px solid var(--border-default)"></span>#FF7B80</span>
+        <span style="color:var(--ink-600);line-height:1.5">Alerts only, unchanged in role. Lifted because the light red vibrates against #151D25.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--shadow-md / --shadow-lg</span>
+        <span style="color:var(--ink-600);line-height:1.5">rgba(11,20,28,.08) / .12</span>
+        <span style="color:var(--ink-600);line-height:1.5">rgba(0,0,0,.45) / .55</span>
+        <span style="color:var(--ink-600);line-height:1.5">Shadow does nothing on dark ground, so it only deepens the scrim under modals; separation comes from surface value.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 190px 190px 1fr;padding:14px 20px;border-top:1px solid var(--border-subtle);align-items:center;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--shadow-focus</span>
+        <span style="color:var(--ink-600);line-height:1.5">0 0 0 3px var(--blue-100)</span>
+        <span style="color:var(--ink-600);line-height:1.5">unchanged, resolves darker</span>
+        <span style="color:var(--ink-600);line-height:1.5">Same rule, new token value — no separate dark declaration needed.</span>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:8px">
+        <span style="font-size:14px;font-weight:600">Elevation: both, in that order</span>
+        <p style="margin:0;font-size:13px;line-height:1.55;color:var(--ink-600);text-wrap:pretty">Dark keeps the 1px borders — they are what makes the layout legible when panels sit side by side — and adds a value step (#0F151C → #151D25 → #1C2631) so a card still reads as raised with the border removed. Shadows carry no separation here; they survive only as the modal scrim.</p>
+      </div>
+      <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:8px">
+        <span style="font-size:14px;font-weight:600">One component change needed</span>
+        <p style="margin:0;font-size:13px;line-height:1.55;color:var(--ink-600);text-wrap:pretty">The DS Button fills with <span style="font-family:var(--font-mono);font-size:12.5px">--blue-600</span> and hardcodes a white label. Those two jobs split in dark, so the filled variant should read <span style="font-family:var(--font-mono);font-size:12.5px">--action-primary</span> instead. Same for the hardcoded <span style="font-family:var(--font-mono);font-size:12.5px">#fff</span> in the Switch knob, Input kbd chip and the unread-dot ring — all three want <span style="font-family:var(--font-mono);font-size:12.5px">--surface-card</span>.</p>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+  <div style="display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em">Inbox, dark</h2>
+      <p style="margin:0;font-size:13.5px;color:var(--ink-600)">Sidebar · mail list · reading pane. Theme toggle sits in the sidebar footer, next to Settings.</p>
+    </div>
+
+    <div style="--surface-window:#0A0F14;--surface-bg:#0F151C;--surface-card:#151D25;--surface-raised:#1C2631;--surface-sunken:#0C1218;--action-primary:#2F5FD0;--ink-900:#E7EDF4;--ink-800:#D6DEE7;--ink-700:#B6C1CD;--ink-600:#98A4B1;--ink-500:#84909D;--ink-300:#5A6673;--ink-200:#2E3945;--ink-100:#222C36;--border-subtle:#222C36;--border-default:#2E3945;--border-strong:#3D4A57;--text-primary:#E7EDF4;--text-secondary:#98A4B1;--text-tertiary:#84909D;--text-link:#8AAAFF;--blue-600:#8AAAFF;--blue-500:#A6BEFF;--blue-100:#2A3A57;--blue-50:#1C2631;--green-600:#22CE8C;--green-500:#3ADB9C;--green-100:#12332A;--green-50:#0E241D;--violet-600:#AC98FF;--violet-500:#C0B0FF;--violet-100:#251F45;--violet-50:#191635;--orange-600:#FFA35C;--orange-500:#FFA35C;--orange-100:#3A2716;--orange-50:#2A1C10;--red-600:#FF7B80;--red-500:#FF7B80;--red-100:#3A1D20;--red-50:#2A1417;--white:#151D25;--shadow-xs:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 8px 24px rgba(0,0,0,.45);--shadow-lg:0 24px 56px rgba(0,0,0,.55);width:1300px;height:800px;background:var(--surface-window);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;color:var(--ink-900)">
+
+      <div style="height:56px;flex-shrink:0;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--surface-bg);border-bottom:1px solid var(--border-subtle)">
+        <div style="display:flex;align-items:center;gap:9px;width:204px;flex-shrink:0">
+          <span style="position:relative;width:22px;height:22px;display:block">
+            <span style="position:absolute;left:0;top:0;width:15px;height:15px;border:2px solid var(--blue-600);border-radius:5px"></span>
+            <span style="position:absolute;left:6px;top:6px;width:15px;height:15px;border:2px solid var(--green-600);border-radius:5px"></span>
+          </span>
+          <span style="font-size:15px;font-weight:700;letter-spacing:-0.02em">Nuvora</span>
+        </div>
+        <div style="flex:1;max-width:520px;display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:10px;color:var(--ink-500)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+          <span style="flex:1;font-size:13.5px">Search mail, contacts, commands…</span>
+          <span style="font-size:11.5px;color:var(--ink-500);background:var(--surface-raised);border:1px solid var(--border-default);border-radius:6px;padding:2px 6px">⌘K</span>
+        </div>
+        <div style="flex:1"></div>
+        <div style="display:flex;align-items:center;gap:6px;color:var(--ink-600)">
+          <span style="width:32px;height:32px;border-radius:10px;border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:center">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+          </span>
+          <span style="width:32px;height:32px;border-radius:10px;border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:center">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
+          </span>
+          <span style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 16px;border-radius:999px;background:var(--action-primary);color:#FFFFFF;font-size:13.5px;font-weight:600">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg>
+            Compose
+          </span>
+        </div>
+      </div>
+
+      <div style="flex:1;display:flex;min-height:0">
+        <div style="width:236px;flex-shrink:0;background:var(--surface-bg);border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;padding:14px 12px;gap:16px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:11px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:var(--ink-500);padding:0 10px">Accounts</span>
+            <div style="display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:10px;background:var(--surface-raised)">
+              <span style="width:22px;height:22px;border-radius:50%;background:var(--action-primary);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600">A</span>
+              <span style="flex:1;font-size:13.5px;font-weight:500;color:var(--ink-900)">anna@gmail.com</span>
+              <span style="font-size:12px;color:var(--ink-500)">12</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:10px">
+              <span style="width:22px;height:22px;border-radius:50%;background:var(--green-100);color:var(--green-600);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600">W</span>
+              <span style="flex:1;font-size:13.5px;font-weight:500;color:var(--ink-700)">anna@work.io</span>
+              <span style="font-size:12px;color:var(--ink-500)">3</span>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:var(--ink-500);padding:0 10px;margin-bottom:4px">Smart lanes</span>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:var(--blue-50);color:var(--blue-600);font-size:13.5px;font-weight:600">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--blue-600)"></span>
+              <span style="flex:1">Now</span><span style="font-size:12px">8</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--ink-300)"></span>
+              <span style="flex:1">Waiting</span><span style="font-size:12px;color:var(--ink-500)">4</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--ink-300)"></span>
+              <span style="flex:1">Newsletters</span><span style="font-size:12px;color:var(--ink-500)">21</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--ink-300)"></span>
+              <span style="flex:1">Snoozed</span><span style="font-size:12px;color:var(--ink-500)">2</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--orange-500)"></span>
+              <span style="flex:1">Finance</span><span style="font-size:12px;color:var(--ink-500)">6</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--ink-300)"></span>
+              <span style="flex:1">Travel</span><span style="font-size:12px;color:var(--ink-500)">1</span>
+            </div>
+          </div>
+
+          <div style="flex:1"></div>
+
+          <div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;align-items:center;gap:6px">
+            <div style="flex:1;display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"></path><path d="M14 2v4M8 10v4M16 18v4"></path></svg>
+              Settings
+            </div>
+            <div style="display:flex;align-items:center;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:999px;padding:2px">
+              <span style="width:26px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--ink-500)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"></path></svg>
+              </span>
+              <span style="width:26px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--surface-raised);color:var(--blue-600)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div style="width:352px;flex-shrink:0;background:var(--surface-bg);border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+          <div style="height:48px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--border-subtle)">
+            <span style="font-size:14px;font-weight:600">Now</span>
+            <span style="font-size:12px;color:var(--ink-500)">8 unread · 24 total</span>
+          </div>
+          <div style="flex:1;padding:8px;display:flex;flex-direction:column;gap:2px">
+            <div style="display:flex;gap:12px;padding:12px 12px;border-radius:10px;background:var(--surface-raised);border:1px solid var(--blue-100)">
+              <span style="position:relative;flex-shrink:0">
+                <span style="width:32px;height:32px;border-radius:50%;background:var(--action-primary);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">M</span>
+                <span style="position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--blue-600);border:2px solid var(--surface-raised)"></span>
+              </span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="display:flex;justify-content:space-between;gap:8px">
+                  <span style="font-size:14px;font-weight:600;color:var(--ink-900)">Maria Kovach</span>
+                  <span style="font-size:12px;color:var(--ink-500);flex-shrink:0">09:24</span>
+                </span>
+                <span style="font-size:13px;font-weight:500;color:var(--ink-800)">Design review — Thursday</span>
+                <span style="font-size:12.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Sending the invite now, agenda inside. Let me know if…</span>
+                <span style="display:flex;gap:6px;margin-top:4px">
+                  <span style="display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border-radius:999px;background:var(--orange-100);color:var(--orange-600);font-size:11.5px;font-weight:600">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                    1
+                  </span>
+                </span>
+              </span>
+            </div>
+
+            <div style="display:flex;gap:12px;padding:12px;border-radius:10px">
+              <span style="position:relative;flex-shrink:0">
+                <span style="width:32px;height:32px;border-radius:50%;background:var(--violet-100);color:var(--violet-600);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">D</span>
+                <span style="position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--blue-600);border:2px solid var(--surface-bg)"></span>
+              </span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="display:flex;justify-content:space-between;gap:8px">
+                  <span style="font-size:14px;font-weight:600;color:var(--ink-900)">Dmytro Levchenko</span>
+                  <span style="font-size:12px;color:var(--ink-500);flex-shrink:0">08:51</span>
+                </span>
+                <span style="font-size:13px;font-weight:500;color:var(--ink-800)">Re: contract draft</span>
+                <span style="font-size:12.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Two small edits in section 4 and it is ready to sign.</span>
+              </span>
+            </div>
+
+            <div style="display:flex;gap:12px;padding:12px;border-radius:10px">
+              <span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:var(--surface-raised);color:var(--ink-600);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">S</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="display:flex;justify-content:space-between;gap:8px">
+                  <span style="font-size:14px;font-weight:500;color:var(--ink-700)">Stripe</span>
+                  <span style="font-size:12px;color:var(--ink-500);flex-shrink:0">Yesterday</span>
+                </span>
+                <span style="font-size:13px;font-weight:500;color:var(--ink-700)">Your August invoice</span>
+                <span style="font-size:12.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Receipt attached. No action needed.</span>
+              </span>
+            </div>
+
+            <div style="display:flex;gap:12px;padding:12px;border-radius:10px">
+              <span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:var(--surface-raised);color:var(--ink-600);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">O</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="display:flex;justify-content:space-between;gap:8px">
+                  <span style="font-size:14px;font-weight:500;color:var(--ink-700)">Olena Bondar</span>
+                  <span style="font-size:12px;color:var(--ink-500);flex-shrink:0">Yesterday</span>
+                </span>
+                <span style="font-size:13px;font-weight:500;color:var(--ink-700)">Notes from the sync</span>
+                <span style="font-size:12.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Added the two follow-ups we agreed on.</span>
+              </span>
+            </div>
+
+            <div style="display:flex;gap:12px;padding:12px;border-radius:10px">
+              <span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:var(--surface-raised);color:var(--ink-600);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600">T</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="display:flex;justify-content:space-between;gap:8px">
+                  <span style="font-size:14px;font-weight:500;color:var(--ink-700)">Taras Ivanchuk</span>
+                  <span style="font-size:12px;color:var(--ink-500);flex-shrink:0">Mon</span>
+                </span>
+                <span style="font-size:13px;font-weight:500;color:var(--ink-700)">Studio visit</span>
+                <span style="font-size:12.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Any time next week works for us.</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div style="flex:1;min-width:0;background:var(--surface-card);display:flex;flex-direction:column">
+          <div style="height:48px;flex-shrink:0;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 16px;border-bottom:1px solid var(--border-subtle);color:var(--ink-600)">
+            <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"></path><rect width="12" height="12" x="9" y="9" rx="2"></rect></svg>
+            </span>
+            <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+            </span>
+            <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m3 6 3 15h12l3-15"></path><path d="M3 6h18M9 6V4h6v2"></path></svg>
+            </span>
+          </div>
+
+          <div style="flex:1;padding:28px 32px;display:flex;flex-direction:column;gap:22px;overflow:hidden">
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <h3 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.25">Design review — Thursday</h3>
+              <div style="display:flex;align-items:center;gap:12px">
+                <span style="width:36px;height:36px;border-radius:50%;background:var(--action-primary);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600">M</span>
+                <span style="display:flex;flex-direction:column">
+                  <span style="font-size:13.5px;font-weight:600">Maria Kovach</span>
+                  <span style="font-size:12.5px;color:var(--ink-500)">maria@studio.co · to anna@gmail.com</span>
+                </span>
+                <span style="flex:1"></span>
+                <span style="font-size:12.5px;color:var(--ink-500)">Today, 09:24</span>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.65;color:var(--ink-800);max-width:620px">
+              <p style="margin:0;text-wrap:pretty">Hi Anna — sending the invite for Thursday. Agenda is in the attached deck: the calendar panel, then the invitation card, then whatever is left of the dark theme.</p>
+              <p style="margin:0;text-wrap:pretty">If the time does not suit you, say so and I will move it an hour later.</p>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:10px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">1 attachment</span>
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border-subtle);border-radius:10px;width:260px;background:var(--surface-raised)">
+                <span style="width:28px;height:28px;border-radius:6px;background:var(--orange-500);color:#1A1206;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0">PDF</span>
+                <span style="flex:1;min-width:0;display:flex;flex-direction:column">
+                  <span style="font-size:13px;font-weight:600;color:var(--ink-900)">review-agenda.pdf</span>
+                  <span style="font-size:11.5px;color:var(--ink-500)">248 KB</span>
+                </span>
+              </div>
+            </div>
+
+            <div style="background:var(--violet-50);border:1px solid var(--violet-100);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:10px;max-width:620px">
+              <span style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--violet-600)">✨ Suggested reply</span>
+              <p style="margin:0;font-size:14px;line-height:1.6;color:var(--ink-800);text-wrap:pretty">Thursday works. I will look through the agenda before we meet and bring the calendar questions.</p>
+              <div style="display:flex;gap:8px;margin-top:2px">
+                <span style="display:inline-flex;align-items:center;height:32px;padding:0 16px;border-radius:999px;background:var(--action-primary);color:#FFFFFF;font-size:13px;font-weight:600">Use reply</span>
+                <span style="display:inline-flex;align-items:center;height:32px;padding:0 16px;border-radius:999px;border:1px solid var(--border-default);color:var(--ink-700);font-size:13px;font-weight:600">Rewrite</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em">Calendar panel, dark</h2>
+      <p style="margin:0;font-size:13.5px;color:var(--ink-600)">Week view with the event editor open over it. Local events carry a blue edge; the Google account's read-only events carry a neutral edge and a lock.</p>
+    </div>
+
+    <div style="--surface-window:#0A0F14;--surface-bg:#0F151C;--surface-card:#151D25;--surface-raised:#1C2631;--surface-sunken:#0C1218;--action-primary:#2F5FD0;--ink-900:#E7EDF4;--ink-800:#D6DEE7;--ink-700:#B6C1CD;--ink-600:#98A4B1;--ink-500:#84909D;--ink-300:#5A6673;--ink-200:#2E3945;--ink-100:#222C36;--border-subtle:#222C36;--border-default:#2E3945;--border-strong:#3D4A57;--text-primary:#E7EDF4;--text-secondary:#98A4B1;--text-tertiary:#84909D;--text-link:#8AAAFF;--blue-600:#8AAAFF;--blue-500:#A6BEFF;--blue-100:#2A3A57;--blue-50:#1C2631;--green-600:#22CE8C;--green-100:#12332A;--green-50:#0E241D;--violet-600:#AC98FF;--violet-100:#251F45;--violet-50:#191635;--orange-600:#FFA35C;--orange-500:#FFA35C;--orange-100:#3A2716;--red-600:#FF7B80;--red-500:#FF7B80;--red-100:#3A1D20;--white:#151D25;--shadow-lg:0 24px 56px rgba(0,0,0,.55);width:1300px;height:760px;background:var(--surface-window);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;color:var(--ink-900);position:relative">
+
+      <div style="width:236px;flex-shrink:0;background:var(--surface-bg);border-right:1px solid var(--border-subtle);padding:14px 12px;display:flex;flex-direction:column;gap:2px">
+        <div style="display:flex;align-items:center;gap:9px;padding:0 10px;height:36px;margin-bottom:10px">
+          <span style="position:relative;width:20px;height:20px;display:block">
+            <span style="position:absolute;left:0;top:0;width:14px;height:14px;border:2px solid var(--blue-600);border-radius:5px"></span>
+            <span style="position:absolute;left:5px;top:5px;width:14px;height:14px;border:2px solid var(--green-600);border-radius:5px"></span>
+          </span>
+          <span style="font-size:14.5px;font-weight:700;letter-spacing:-0.02em">Nuvora</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+          <span style="flex:1">Inbox</span><span style="font-size:12px;color:var(--ink-500)">12</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:var(--blue-50);color:var(--blue-600);font-size:13.5px;font-weight:600">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+          <span style="flex:1">Calendar</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 12H3M16 6H3M21 18H3"></path></svg>
+          <span style="flex:1">Tasks</span><span style="font-size:12px;color:var(--ink-500)">5</span>
+        </div>
+        <div style="flex:1"></div>
+        <div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;align-items:center;gap:6px">
+          <div style="flex:1;display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink-700);font-size:13.5px;font-weight:500">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"></path><path d="M14 2v4M8 10v4M16 18v4"></path></svg>
+            Settings
+          </div>
+          <div style="display:flex;align-items:center;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:999px;padding:2px">
+            <span style="width:26px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--ink-500)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"></path></svg>
+            </span>
+            <span style="width:26px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--surface-raised);color:var(--blue-600)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div style="flex:1;min-width:0;background:var(--surface-bg);display:flex;flex-direction:column">
+        <div style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--border-subtle)">
+          <div style="display:flex;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:10px;padding:2px">
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Day</span>
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:600;background:var(--surface-raised);color:var(--ink-900)">Week</span>
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Month</span>
+          </div>
+          <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em">7–13 September 2026</span>
+          <div style="display:flex;align-items:center;gap:4px;color:var(--ink-600)">
+            <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+            </span>
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border-subtle);font-size:13px;font-weight:500;color:var(--ink-700)">Today</span>
+            <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"></path></svg>
+            </span>
+          </div>
+          <span style="flex:1"></span>
+          <span style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 16px;border-radius:999px;background:var(--action-primary);color:#FFFFFF;font-size:13.5px;font-weight:600">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"></path></svg>
+            New event
+          </span>
+          <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+          </span>
+        </div>
+
+        <div style="flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-height:0">
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Mon</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-600)">7</span>
+            </div>
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.6">
+                <span style="font-size:11.5px;color:var(--ink-500)">09:30</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-800)">Standup</span>
+              </div>
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.6">
+                <span style="font-size:11.5px;color:var(--ink-500)">15:00</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-800);text-decoration:line-through">Vendor call</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Tue</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-600)">8</span>
+            </div>
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.6">
+                <span style="font-size:11.5px;color:var(--ink-500)">All day</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-800)">Anna out of office</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;background:var(--surface-card)">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--blue-600)">Wed · today</span>
+              <span style="font-size:17px;font-weight:700;color:var(--ink-900)">9</span>
+            </div>
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div style="background:var(--surface-raised);border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+                <span style="font-size:11.5px;color:var(--ink-500)">All day</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Release freeze</span>
+              </div>
+              <div style="background:var(--surface-raised);border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+                <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-500)">10:00–11:00
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg>
+                </span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Design review</span>
+                <span style="font-size:11.5px;color:var(--ink-500)">Studio, room 2</span>
+              </div>
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+                <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-500)">14:00–14:30
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                </span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-800)">1:1 with Maria</span>
+                <span style="font-size:11px;color:var(--ink-500)">Google · read-only</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Thu</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-600)">10</span>
+            </div>
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+                <span style="font-size:11.5px;color:var(--ink-500)">13:00–14:00</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Calendar panel review</span>
+                <span style="font-size:11.5px;color:var(--ink-500)">Meet link</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Fri</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-600)">11</span>
+            </div>
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+                <span style="font-size:11.5px;color:var(--ink-500)">11:00–11:30</span>
+                <span style="font-size:13px;font-weight:600;color:var(--ink-800)">Dentist</span>
+                <span style="font-size:11px;color:var(--ink-500)">Google · read-only</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sat</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-500)">12</span>
+            </div>
+            <div style="padding:14px 12px;display:flex;flex-direction:column">
+              <span style="font-size:12.5px;color:var(--ink-500)">Nothing scheduled.</span>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column">
+            <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sun</span>
+              <span style="font-size:17px;font-weight:600;color:var(--ink-500)">13</span>
+            </div>
+            <div style="padding:14px 12px;display:flex;flex-direction:column">
+              <span style="font-size:12.5px;color:var(--ink-500)">Nothing scheduled.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="position:absolute;inset:0;background:rgba(4,8,12,0.62);display:flex;align-items:center;justify-content:center">
+        <div style="width:520px;background:var(--surface-card);border:1px solid var(--border-default);border-radius:20px;box-shadow:var(--shadow-lg);padding:24px;display:flex;flex-direction:column;gap:18px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="color:var(--blue-600);display:flex">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+            </span>
+            <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;flex:1">Edit event</span>
+            <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+            </span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Title</span>
+            <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:14px;color:var(--ink-900)">Design review</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Account</span>
+              <div style="height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">
+                <span style="width:18px;height:18px;border-radius:50%;background:var(--action-primary);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:600">A</span>
+                anna@gmail.com
+                <span style="flex:1"></span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">All day</span>
+              <div style="height:38px;display:flex;align-items:center;gap:10px">
+                <span style="width:44px;height:26px;border-radius:999px;background:var(--ink-200);padding:2px;display:flex;justify-content:flex-start;box-sizing:border-box">
+                  <span style="width:22px;height:22px;border-radius:50%;background:var(--ink-500)"></span>
+                </span>
+                <span style="font-size:13px;color:var(--ink-600)">Off</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Date</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">9 Sep 2026</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">From</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">10:00</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">To</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">11:00</div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Reminder</span>
+              <div style="height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">
+                15 minutes before
+                <span style="flex:1"></span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Location</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">Studio, room 2</div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:12.5px;font-weight:600;color:var(--ink-600)">Notes</span>
+            <div style="min-height:64px;padding:10px 12px;background:var(--surface-raised);border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;line-height:1.5;color:var(--ink-700)">Agenda in review-agenda.pdf</div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--border-subtle);padding-top:16px">
+            <span style="font-size:12.5px;color:var(--ink-500);flex:1">Saved to this device.</span>
+            <span style="display:inline-flex;align-items:center;height:34px;padding:0 16px;border-radius:999px;border:1px solid var(--border-default);color:var(--ink-700);font-size:13.5px;font-weight:600">Cancel</span>
+            <span style="display:inline-flex;align-items:center;height:34px;padding:0 18px;border-radius:999px;background:var(--action-primary);color:#FFFFFF;font-size:13.5px;font-weight:600">Save event</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <sc-if value="{{ showRationale }}" hint-placeholder-val="{{ true }}">
+  <div style="display:flex;flex-direction:column;gap:16px;max-width:900px">
+    <h2 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-0.02em">Values that needed a rationale</h2>
+    <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden">
+      <div style="display:grid;grid-template-columns:220px 1fr;padding:14px 20px;font-size:13px;border-bottom:1px solid var(--border-subtle)">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--blue-600 → #8AAAFF</span>
+        <span style="color:var(--ink-600);line-height:1.55">The light blue is unreadable as text on dark, and dark blue is unreadable as a fill label. The token keeps its "productivity" meaning and becomes text-only; fills move to <span style="font-family:var(--font-mono);font-size:12.5px">--action-primary</span>. No new hue, one new token.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 1fr;padding:14px 20px;font-size:13px;border-bottom:1px solid var(--border-subtle)">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--blue-50 → #1C2631</span>
+        <span style="color:var(--ink-600);line-height:1.55">A literal dark-blue tint made selected rows look like a different product. Near-neutral with a blue cast keeps the selection calm and lets the blue label carry the meaning.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 1fr;padding:14px 20px;font-size:13px;border-bottom:1px solid var(--border-subtle)">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--surface-window → #0A0F14</span>
+        <span style="color:var(--ink-600);line-height:1.55">Not #000. True black removes the layer above it — the sidebar would have nowhere to step down to — and reads as "midnight gamer" rather than calm.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 1fr;padding:14px 20px;font-size:13px;border-bottom:1px solid var(--border-subtle)">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">--ink-500 → #84909D</span>
+        <span style="color:var(--ink-600);line-height:1.55">Barely lighter than the light-theme value, because it now has to pass AA on #151D25 rather than on white. 4.6:1 is the floor; anything lighter and the muted layer stops being muted.</span>
+      </div>
+      <div style="display:grid;grid-template-columns:220px 1fr;padding:14px 20px;font-size:13px">
+        <span style="font-family:var(--font-mono);color:var(--ink-800)">Attachment chip label</span>
+        <span style="color:var(--ink-600);line-height:1.55">The orange chip keeps a dark graphite label instead of white — white on #FFA35C is 2.0:1. Same swap applies anywhere an accent is used as a fill.</span>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;showTokenTable&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;},&quot;showRationale&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;}}"></script>
+</body>
+</html>

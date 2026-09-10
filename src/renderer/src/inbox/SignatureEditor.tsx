@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Icon from './icons'
 
 /**
  * The HTML signature editor (#39): a `contenteditable` surface with a small formatting toolbar.
@@ -88,7 +89,7 @@ function SignatureEditor({ value, onChange }: SignatureEditorProps): React.JSX.E
           title="Add link"
           onClick={() => setUrlFor('link')}
         >
-          🔗
+          Link
         </button>
         <button
           type="button"
@@ -96,7 +97,7 @@ function SignatureEditor({ value, onChange }: SignatureEditorProps): React.JSX.E
           title="Add image"
           onClick={() => setUrlFor('image')}
         >
-          🖼
+          Image
         </button>
         {urlFor ? (
           <input
@@ -118,7 +119,7 @@ function SignatureEditor({ value, onChange }: SignatureEditorProps): React.JSX.E
           title="Clear formatting"
           onClick={() => exec('removeFormat')}
         >
-          ✕
+          <Icon name="close" size={14} />
         </button>
       </div>
       <div

@@ -3,6 +3,7 @@ import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { AccountSummary, MailSignature, MailSignatureInput } from '@shared/ipc'
 import { accountLabel, errorText } from './util'
 import SignatureEditor from './SignatureEditor'
+import Icon from './icons'
 
 /**
  * The signature manager (#39): a modal listing each account's signatures, with an editor for one
@@ -86,7 +87,7 @@ function SignatureManager({ accounts, onClose }: SignatureManagerProps): React.J
         <header className="compose__header">
           <span className="compose__title">Signatures</span>
           <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-            ✕
+            <Icon name="close" size={15} />
           </button>
         </header>
 

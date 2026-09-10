@@ -5,6 +5,7 @@ import {
   nextPreference,
   resolveTheme,
   saveThemePreference,
+  themeIcon,
   themeLabel
 } from '../src/renderer/src/inbox/theme'
 
@@ -50,5 +51,11 @@ describe('theme preference (#56)', () => {
     expect(themeLabel('auto')).toBe('Theme: system')
     expect(themeLabel('light')).toBe('Theme: light')
     expect(themeLabel('dark')).toBe('Theme: dark')
+  })
+
+  it('wears the glyph of the mode it is in', () => {
+    expect(themeIcon('auto')).toBe('monitor')
+    expect(themeIcon('light')).toBe('sun')
+    expect(themeIcon('dark')).toBe('moon')
   })
 })

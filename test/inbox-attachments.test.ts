@@ -46,10 +46,15 @@ describe('mimeCategory', () => {
 })
 
 describe('attachmentIcon', () => {
-  it('gives each category a distinct glyph and unknowns the paperclip', () => {
-    expect(attachmentIcon('image/png')).not.toBe(attachmentIcon('application/pdf'))
-    expect(attachmentIcon('application/octet-stream')).toBe('📎')
-    expect(attachmentIcon(null)).toBe('📎')
+  it('gives each category its own glyph, and unknowns the paperclip', () => {
+    // PDF and text deliberately share the document glyph; nothing else may collide, because a
+    // shared glyph is exactly how the row stops telling an image from a zip.
+    const distinct = ['image/png', 'application/pdf', 'audio/mpeg', 'video/mp4', 'application/zip']
+    const glyphs = distinct.map((m) => attachmentIcon(m))
+    expect(new Set(glyphs).size).toBe(distinct.length)
+    expect(attachmentIcon('text/plain')).toBe(attachmentIcon('application/pdf'))
+    expect(attachmentIcon('application/octet-stream')).toBe('paperclip')
+    expect(attachmentIcon(null)).toBe('paperclip')
   })
 })
 

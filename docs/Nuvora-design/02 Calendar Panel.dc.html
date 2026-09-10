@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/fonts.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/colors.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/typography.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/spacing.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/tokens/effects.css">
+<link rel="stylesheet" href="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/styles.css">
+<script src="_ds/nuvora-design-system-b6ffad02-a479-4039-a72c-1d72eeae8a86/_ds_bundle.js"></script>
+<style>
+html,body{margin:0;padding:0;background:#F4F6FA;}
+a{color:var(--blue-600);text-decoration:none;}
+a:hover{color:var(--blue-500);}
+</style>
+</helmet>
+
+<div style="font-family:var(--font-sans);background:var(--surface-bg);color:var(--ink-900);padding:48px;display:flex;flex-direction:column;gap:56px;width:1100px;box-sizing:border-box">
+
+  <div style="display:flex;flex-direction:column;gap:10px;max-width:720px">
+    <span style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--ink-500)">Prompt 2 · Board #50</span>
+    <h1 style="margin:0;font-size:44px;font-weight:700;letter-spacing:-0.02em;line-height:1.15">Calendar panel</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;color:var(--ink-600);text-wrap:pretty">Week, month and day views behind one header, plus the event editor. The panel replaces the main pane — 900×600 of usable space. Local events carry a blue edge; a Google account's read-only events carry a neutral edge and a lock label, so the two sources never depend on colour alone.</p>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:baseline;gap:12px">
+      <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Week view</h2>
+      <span style="font-size:13px;color:var(--ink-500)">default · seven columns, events ordered by time</span>
+    </div>
+
+    <div style="width:1000px;height:620px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;flex-direction:column">
+      <div style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:14px;padding:0 20px;border-bottom:1px solid var(--border-subtle)">
+        <div style="display:flex;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:10px;padding:2px">
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Day</span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:600;background:var(--surface-card);color:var(--ink-900);box-shadow:var(--shadow-xs)">Week</span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Month</span>
+        </div>
+        <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em">7–13 September 2026</span>
+        <div style="display:flex;align-items:center;gap:4px;color:var(--ink-600)">
+          <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+          </span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border-subtle);font-size:13px;font-weight:500;color:var(--ink-700)">Today</span>
+          <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"></path></svg>
+          </span>
+        </div>
+        <span style="flex:1"></span>
+        <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" size="sm" hint-size="auto,32px">New event</x-import>
+        <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </span>
+      </div>
+
+      <div style="flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-height:0">
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Mon</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-600)">7</span>
+          </div>
+          <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.55">
+              <span style="font-size:11.5px;color:var(--ink-600)">09:30</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-800)">Standup</span>
+            </div>
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.55">
+              <span style="font-size:11.5px;color:var(--ink-600)">15:00</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-800);text-decoration:line-through">Vendor call</span>
+              <span style="font-size:11px;color:var(--ink-600)">Cancelled</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Tue</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-600)">8</span>
+          </div>
+          <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="background:var(--blue-50);border:1px solid var(--blue-100);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px;opacity:0.55">
+              <span style="font-size:11.5px;font-weight:600;color:var(--ink-700)">All day</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Anna out of office</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0;background:var(--surface-sunken)">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--blue-600)">Wed · today</span>
+            <span style="font-size:17px;font-weight:700;color:var(--ink-900)">9</span>
+          </div>
+          <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="background:var(--blue-50);border:1px solid var(--blue-100);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="font-size:11.5px;font-weight:600;color:var(--ink-700)">All day</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Release freeze</span>
+            </div>
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-600)">10:00–11:00
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg>
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Design review</span>
+              <span style="font-size:11.5px;color:var(--ink-600)">Studio, room 2</span>
+            </div>
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-600)">14:00–14:30
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-800)">1:1 with Maria</span>
+              <span style="font-size:11px;color:var(--ink-600)">Google · read-only</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Thu</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-600)">10</span>
+          </div>
+          <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="font-size:11.5px;color:var(--ink-600)">13:00–14:00</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">Calendar panel review</span>
+              <span style="font-size:11.5px;color:var(--ink-600)">Meet link</span>
+            </div>
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-600)">17:00–17:30
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-800)">School pickup</span>
+              <span style="font-size:11px;color:var(--ink-600)">Google · read-only</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Fri</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-600)">11</span>
+          </div>
+          <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:3px">
+              <span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-600)">11:00–11:30
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink-800)">Dentist</span>
+              <span style="font-size:11px;color:var(--ink-600)">Google · read-only</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sat</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-500)">12</span>
+          </div>
+          <div style="padding:14px 12px">
+            <span style="font-size:12.5px;color:var(--ink-600)">Nothing scheduled.</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;min-width:0">
+          <div style="padding:12px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:2px">
+            <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sun</span>
+            <span style="font-size:17px;font-weight:600;color:var(--ink-500)">13</span>
+          </div>
+          <div style="padding:14px 12px">
+            <span style="font-size:12.5px;color:var(--ink-600)">Nothing scheduled.</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="height:40px;flex-shrink:0;border-top:1px solid var(--border-subtle);display:flex;align-items:center;gap:18px;padding:0 20px">
+        <span style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-600)">
+          <span style="width:3px;height:13px;border-radius:2px;background:var(--blue-600)"></span>
+          anna@gmail.com · editable
+        </span>
+        <span style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-600)">
+          <span style="width:3px;height:13px;border-radius:2px;background:var(--ink-300)"></span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+          Google · read-only
+        </span>
+        <span style="font-size:12px;color:var(--ink-500)">Dimmed = past · struck through = cancelled</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:baseline;gap:12px">
+      <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Month view</h2>
+      <span style="font-size:13px;color:var(--ink-500)">6×7 grid · max three chips per cell, then the overflow count</span>
+    </div>
+
+    <div style="width:1000px;height:620px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;flex-direction:column">
+      <div style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:14px;padding:0 20px;border-bottom:1px solid var(--border-subtle)">
+        <div style="display:flex;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:10px;padding:2px">
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Day</span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Week</span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:600;background:var(--surface-card);color:var(--ink-900);box-shadow:var(--shadow-xs)">Month</span>
+        </div>
+        <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em">September 2026</span>
+        <div style="display:flex;align-items:center;gap:4px;color:var(--ink-600)">
+          <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"></path></svg>
+          </span>
+          <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border-subtle);font-size:13px;font-weight:500;color:var(--ink-700)">Today</span>
+          <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border-subtle)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"></path></svg>
+          </span>
+        </div>
+        <span style="flex:1"></span>
+        <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" size="sm" hint-size="auto,32px">New event</x-import>
+        <span style="width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--border-subtle);flex-shrink:0">
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Mon</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Tue</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Wed</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Thu</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Fri</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sat</span>
+        <span style="padding:9px 12px;font-size:11.5px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Sun</span>
+      </div>
+
+      <div style="flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr));min-height:0">
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-300)">31</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">1</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Invoices due</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">2</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">3</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Team lunch</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">4</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">5</span>
+        </div>
+        <div style="border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">6</span>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">7</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Standup</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-600);text-decoration:line-through;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Vendor call</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">8</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--blue-50);border-left:3px solid var(--blue-600);font-size:11px;font-weight:600;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Out of office</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px;background:var(--surface-sunken)">
+          <span style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--blue-600);color:#FFFFFF;font-size:12px;font-weight:600">9</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-card);border-left:3px solid var(--blue-600);font-size:11px;font-weight:600;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Release freeze</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-card);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Design review</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-card);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">1:1 with Maria</span>
+          <span style="font-size:11px;color:var(--ink-500);padding:0 6px">+2 more</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">10</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Panel review</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">School pickup</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">11</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Dentist</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">12</span>
+        </div>
+        <div style="border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">13</span>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">14</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Standup</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">15</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Quarterly review</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">16</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">17</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Design review</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">18</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">19</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Trip to Lviv</span>
+        </div>
+        <div style="border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">20</span>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">21</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Standup</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">22</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">23</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--ink-300);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">1:1 with Maria</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">24</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">25</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Release 1.2</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">26</span>
+        </div>
+        <div style="border-bottom:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-500)">27</span>
+        </div>
+
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">28</span>
+          <span style="display:flex;align-items:center;gap:5px;height:19px;padding:0 6px;border-radius:8px;background:var(--surface-sunken);border-left:3px solid var(--blue-600);font-size:11px;color:var(--ink-800);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Standup</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">29</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-900)">30</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-300)">1</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-300)">2</span>
+        </div>
+        <div style="border-right:1px solid var(--border-subtle);padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-300)">3</span>
+        </div>
+        <div style="padding:7px 8px;min-width:0;display:flex;flex-direction:column;gap:4px">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink-300)">4</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap">
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:baseline;gap:12px">
+        <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Day view</h2>
+        <span style="font-size:13px;color:var(--ink-500)">one column of rows</span>
+      </div>
+      <div style="width:560px;height:560px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;flex-direction:column">
+        <div style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--border-subtle)">
+          <div style="display:flex;background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:10px;padding:2px">
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:600;background:var(--surface-card);color:var(--ink-900);box-shadow:var(--shadow-xs)">Day</span>
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Week</span>
+            <span style="display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink-600)">Month</span>
+          </div>
+          <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em">Wed 9 September</span>
+          <span style="flex:1"></span>
+          <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" size="sm" hint-size="auto,32px">New event</x-import>
+        </div>
+        <div style="flex:1;padding:16px 20px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:14px;padding:12px 14px;border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:16px;background:var(--blue-50)">
+            <span style="width:74px;flex-shrink:0;font-size:12.5px;font-weight:600;color:var(--ink-700)">All day</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:14px;font-weight:600">Release freeze</span>
+            </span>
+          </div>
+          <div style="display:flex;gap:14px;padding:12px 14px;border:1px solid var(--border-subtle);border-left:3px solid var(--blue-600);border-radius:16px">
+            <span style="width:74px;flex-shrink:0;display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">10:00</span>
+              <span style="font-size:12px;color:var(--ink-600)">11:00</span>
+            </span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+              <span style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:14px;font-weight:600">Design review</span>
+                <span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--ink-600)">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg>
+                  15 min before
+                </span>
+              </span>
+              <span style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink-600)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                Studio, room 2
+              </span>
+            </span>
+          </div>
+          <div style="display:flex;gap:14px;padding:12px 14px;border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:16px">
+            <span style="width:74px;flex-shrink:0;display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">14:00</span>
+              <span style="font-size:12px;color:var(--ink-600)">14:30</span>
+            </span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+              <span style="font-size:14px;font-weight:600;color:var(--ink-800)">1:1 with Maria</span>
+              <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink-600)">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                Google · read-only
+              </span>
+            </span>
+          </div>
+          <div style="display:flex;gap:14px;padding:12px 14px;border:1px solid var(--border-subtle);border-left:3px solid var(--ink-300);border-radius:16px;opacity:0.55">
+            <span style="width:74px;flex-shrink:0;display:flex;flex-direction:column;gap:2px">
+              <span style="font-size:13px;font-weight:600;color:var(--ink-900)">08:00</span>
+              <span style="font-size:12px;color:var(--ink-600)">08:15</span>
+            </span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+              <span style="font-size:14px;font-weight:600;color:var(--ink-800)">Morning triage</span>
+              <span style="font-size:12px;color:var(--ink-600)">Past</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:baseline;gap:12px">
+        <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Empty day</h2>
+        <span style="font-size:13px;color:var(--ink-500)">calm, short, no illustration</span>
+      </div>
+      <div style="width:400px;height:560px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;overflow:hidden;display:flex;flex-direction:column">
+        <div style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--border-subtle)">
+          <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em">Sat 12 September</span>
+          <span style="flex:1"></span>
+          <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" variant="secondary" size="sm" hint-size="auto,32px">New event</x-import>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;padding:0 24px">
+          <span style="color:var(--ink-300);display:flex">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+          </span>
+          <span style="font-size:14px;font-weight:600">Nothing scheduled this day.</span>
+          <span style="font-size:13px;color:var(--ink-600);line-height:1.55">New events are saved to this device unless you pick a synced account.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:baseline;gap:12px">
+      <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Event editor</h2>
+      <span style="font-size:13px;color:var(--ink-500)">create · edit · read-only Google event</span>
+    </div>
+
+    <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Create</span>
+        <div style="width:480px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:20px;box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:18px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="color:var(--blue-600);display:flex">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+            </span>
+            <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;flex:1">New event</span>
+            <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+            </span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Title</span>
+            <div style="height:38px;display:flex;align-items:center;padding:0 12px;background:var(--surface-card);border:1px solid var(--border-default);border-radius:10px;font-size:14px;color:var(--ink-500)">Add a title</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Account</span>
+              <div style="height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">
+                <span style="width:18px;height:18px;border-radius:50%;background:var(--blue-600);color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:600">A</span>
+                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">anna@gmail.com</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">All day</span>
+              <div style="height:38px;display:flex;align-items:center;gap:10px">
+                <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Switch" hint-size="44px,26px"></x-import>
+                <span style="font-size:13px;color:var(--ink-600)">Off</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Date</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">9 Sep 2026</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">From</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">15:00</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">To</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">15:30</div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Reminder</span>
+              <div style="height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-900)">
+                <span style="flex:1">At start</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+              <span style="font-size:11.5px;color:var(--ink-600)">None · At start · 5 · 15 · 30 minutes · 1 hour before</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Location</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;color:var(--ink-500)">Optional</div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Notes</span>
+            <div style="min-height:64px;padding:10px 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px;line-height:1.5;color:var(--ink-500)">Optional</div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--border-subtle);padding-top:16px">
+            <span style="font-size:12.5px;color:var(--ink-600);flex:1">Saved to this device.</span>
+            <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" variant="secondary" size="sm" hint-size="auto,32px">Cancel</x-import>
+            <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" size="sm" hint-size="auto,32px">Create event</x-import>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:24px">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Edit</span>
+          <div style="width:440px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:20px;box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:16px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="color:var(--blue-600);display:flex">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2v4M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path></svg>
+              </span>
+              <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;flex:1">Edit event</span>
+              <span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-600);border:1px solid var(--border-subtle)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+              </span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Title</span>
+              <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--blue-600);border-radius:10px;box-shadow:var(--shadow-focus);font-size:14px;color:var(--ink-900)">Design review</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px">
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Date</span>
+                <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px">9 Sep 2026</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">From</span>
+                <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px">10:00</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">To</span>
+                <div style="height:38px;display:flex;align-items:center;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px">11:00</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink-700)">Reminder</span>
+              <div style="height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--border-default);border-radius:10px;font-size:13.5px">
+                <span style="flex:1">15 minutes before</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-500)" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--border-subtle);padding-top:14px">
+              <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ink-700);flex:1">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m3 6 3 15h12l3-15"></path><path d="M3 6h18M9 6V4h6v2"></path></svg>
+                Delete
+              </span>
+              <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" variant="secondary" size="sm" hint-size="auto,32px">Cancel</x-import>
+              <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" size="sm" hint-size="auto,32px">Save changes</x-import>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--ink-500)">Google event · not editable</span>
+          <div style="width:440px;background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:20px;box-shadow:var(--shadow-md);padding:24px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;align-items:flex-start;gap:12px">
+              <span style="width:34px;height:34px;border-radius:10px;background:var(--surface-sunken);color:var(--ink-600);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="16" height="10" x="4" y="11" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              </span>
+              <span style="flex:1;display:flex;flex-direction:column;gap:3px">
+                <span style="font-size:15px;font-weight:600">1:1 with Maria</span>
+                <span style="font-size:13px;color:var(--ink-600)">Wed 9 Sep · 14:00–14:30</span>
+              </span>
+            </div>
+            <p style="margin:0;font-size:13px;line-height:1.55;color:var(--ink-600);text-wrap:pretty">This event comes from anna@work.io on Google. Nuvora shows it, but changes have to be made where it lives.</p>
+            <div style="display:flex;gap:8px">
+              <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" variant="secondary" size="sm" hint-size="auto,32px">Close</x-import>
+              <x-import component-from-global-scope="NuvoraDesignSystem_b6ffad.Button" variant="ghost" size="sm" hint-size="auto,32px">Open in Google Calendar</x-import>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:14px;max-width:900px">
+    <h2 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em">Narrow-sidebar variant</h2>
+    <div style="background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:8px">
+      <p style="margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-600);text-wrap:pretty">Below roughly 820px of pane width the week grid stops being calm: seven columns leave no room for a title plus a time. At that point the week view switches to three-day columns with the same card, the month grid drops to two chips per cell before "+N more", and the header collapses to the segmented control plus range label — the Today cluster moves under it, the "New event" pill keeps its label. The day view is unchanged; it is already one column.</p>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script></script>
+</body>
+</html>

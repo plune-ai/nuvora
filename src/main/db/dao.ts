@@ -1,5 +1,14 @@
 import type { Database } from 'better-sqlite3'
 
+import {
+  LANE_IDS,
+  LANE_PREDICATES,
+  TOTAL_COUNT_LANES,
+  startOfLocalDay,
+  type LaneId,
+  type LaneParams
+} from '@main/mail/lanes'
+import type { LaneCounts } from '@shared/ipc'
 import { deleteById, getById, insert, updateById, upsert, withTransaction } from './crud'
 import type {
   Account,
@@ -72,6 +81,17 @@ export type InboxListRow = Pick<
  */
 export interface SnoozedListRow extends InboxListRow {
   snooze_until: number
+}
+
+/**
+ * Narrowing for a smart-lane read. `now` exists so the Today lane's midnight boundary is a
+ * value the caller owns (and a test can pin) rather than a clock read buried in the query.
+ */
+export interface LaneListOptions {
+  /** Restrict to one account (else every account). */
+  accountId?: number
+  /** Epoch ms "now"; Today starts at the local midnight before it. Defaults to `Date.now()`. */
+  now?: number
 }
 
 /** An `(id, unread)` count row — `id` is an account or folder id depending on the finder (#28). */
@@ -226,6 +246,14 @@ export interface MessageRepo extends Repo<Message, NewMessage> {
    * the *inbox feed*, but the row still lives in its folder.
    */
   listFolder(folderId: number): InboxListRow[]
+  /**
+   * Smart-lane feed: the same lean projection as {@link listInbox}, filtered by the lane's
+   * predicate from `src/main/mail/lanes.ts` (which is where a lane's *meaning* lives — this
+   * only composes it). Newest first, except Snoozed, which the lane orders soonest-return first.
+   */
+  listLane(lane: LaneId, opts?: LaneListOptions): InboxListRow[]
+  /** Unread count per smart lane, for the sidebar badges. Every lane is present (0 when empty). */
+  laneCounts(opts?: LaneListOptions): LaneCounts
   /**
    * Set (or clear, with `null`) a message's snooze time (#36); returns true if a row matched.
    * Local-only — no IMAP counterpart, so nothing is queued for the server.
@@ -423,6 +451,19 @@ export function createDao(db: Database): Dao {
   const one = <T>(sql: string, ...params: unknown[]): T | undefined =>
     db.prepare(sql).get(...params) as T | undefined
 
+  /**
+   * The values a lane predicate needs but must not fetch itself: the day boundary derived from
+   * the caller's `now`, and the addresses that count as "me" (the scoped account's, or every
+   * account's for the unified feed).
+   */
+  const laneParams = (opts: LaneListOptions): LaneParams => ({
+    todayStartMs: startOfLocalDay(opts.now ?? Date.now()),
+    selfAddresses: (opts.accountId != null
+      ? all<{ email: string }>('SELECT email FROM accounts WHERE id = ?', opts.accountId)
+      : all<{ email: string }>('SELECT email FROM accounts')
+    ).map((r) => r.email)
+  })
+
   return {
     /** Run a set of writes atomically (rolls back on throw). */
     transaction: <T>(fn: () => T): T => withTransaction(db, fn),
@@ -545,6 +586,44 @@ export function createDao(db: Database): Dao {
            ORDER BY m.date DESC, m.id DESC`,
           folderId
         ),
+      listLane: (lane: LaneId, opts: LaneListOptions = {}): InboxListRow[] => {
+        // A lane is just another feed: same lean projection, same folder join, one extra
+        // predicate that `src/main/mail/lanes.ts` owns. Everything is bound, never interpolated
+        // — the fragment's own `?` values first, then the optional account narrowing.
+        const { sql, params, orderBy } = LANE_PREDICATES[lane](laneParams(opts))
+        const filter = opts.accountId != null ? ' AND m.account_id = ?' : ''
+        const bound = opts.accountId != null ? [...params, opts.accountId] : [...params]
+        return all<InboxListRow>(
+          `SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
+                  m.date, m.seen, m.flagged, m.has_attachments, m.snippet
+           FROM messages m JOIN folders f ON f.id = m.folder_id
+           WHERE m.deleted = 0 AND (${sql})${filter}
+           ORDER BY ${orderBy ?? 'm.date DESC, m.id DESC'}`,
+          ...bound
+        )
+      },
+      laneCounts: (opts: LaneListOptions = {}): LaneCounts => {
+        // ponytail: one COUNT per lane — eleven small filtered scans per sidebar refresh, on a
+        // local mailbox, off the hot path. Fold them into a single pass of SUM(CASE WHEN … END)
+        // if a profile ever shows the sidebar refresh costing anything.
+        const shared = laneParams(opts)
+        const filter = opts.accountId != null ? ' AND m.account_id = ?' : ''
+        const counts = {} as LaneCounts
+        for (const lane of LANE_IDS) {
+          const { sql, params } = LANE_PREDICATES[lane](shared)
+          const bound = opts.accountId != null ? [...params, opts.accountId] : [...params]
+          // Sent-side lanes count what is in them; inbound lanes count what is unread.
+          const unreadOnly = TOTAL_COUNT_LANES.has(lane) ? '' : ' AND m.seen = 0'
+          counts[lane] =
+            one<{ n: number }>(
+              `SELECT COUNT(*) AS n
+               FROM messages m JOIN folders f ON f.id = m.folder_id
+               WHERE m.deleted = 0${unreadOnly} AND (${sql})${filter}`,
+              ...bound
+            )?.n ?? 0
+        }
+        return counts
+      },
       setSnooze: (messageId: number, until: number | null): boolean =>
         db.prepare('UPDATE messages SET snooze_until = ? WHERE id = ?').run(until, messageId)
           .changes > 0,

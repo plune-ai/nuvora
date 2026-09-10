@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { IntegrationSummary } from '@shared/ipc'
+import Icon from './icons'
 
 /**
  * The integration panel (#43): a placeholder box that reserves space for an embedded view.
@@ -77,7 +78,7 @@ function IntegrationPanel({ integration, onClose }: IntegrationPanelProps): Reac
           Unload
         </button>
         <button type="button" className="compose__close" aria-label="Close" onClick={onClose}>
-          ✕
+          <Icon name="close" size={15} />
         </button>
       </header>
       {/* The embedded view is layered over this box by the main process; it stays empty. */}

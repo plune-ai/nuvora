@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Accounts panel — attention state</title>
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="compose-overlay" role="dialog" aria-modal="true" aria-label="Accounts">
+        <div class="compose accounts-panel">
+          <header class="compose__header">
+            <span class="compose__title">Accounts</span>
+            <button type="button" class="acct-btn acct-btn--primary">Add account</button>
+            <button type="button" class="compose__close acct-close" aria-label="Close">✕</button>
+          </header>
+          <div class="compose__form accounts-panel__body">
+            <p class="acct-lead">One account needs attention.</p>
+            <ul class="acct-list">
+              <li class="acct-row acct-row--attention">
+                <div class="acct-row__top">
+                  <span class="acct-row__mark" aria-hidden="true">G</span>
+                  <span class="acct-row__body">
+                    <span class="acct-row__head">
+                      <span class="acct-row__email">anna@work.io</span>
+                      <span class="acct-chip acct-chip--attention">⚠ Needs reconnect</span>
+                    </span>
+                    <span class="acct-row__meta"
+                      >Google · sign-in (OAuth) · last synced 2 hours ago</span
+                    >
+                  </span>
+                  <button
+                    type="button"
+                    class="acct-btn acct-btn--primary"
+                    aria-describedby="acct-hint-1"
+                  >
+                    Reconnect
+                  </button>
+                </div>
+                <p class="acct-row__hint" id="acct-hint-1">
+                  Google sign-in expired — reconnect to keep this account syncing. Nothing is lost;
+                  syncing resumes as soon as you sign in again.
+                </p>
+              </li>
+              <li class="acct-row">
+                <div class="acct-row__top">
+                  <span class="acct-row__mark" aria-hidden="true">G</span>
+                  <span class="acct-row__body">
+                    <span class="acct-row__head">
+                      <span class="acct-row__email">anna@gmail.com</span>
+                      <span class="acct-chip acct-chip--ok">✓ Syncing</span>
+                    </span>
+                    <span class="acct-row__meta"
+                      >Google · sign-in (OAuth) · synced 1 minute ago</span
+                    >
+                  </span>
+                  <button type="button" class="acct-btn">Reconnect</button>
+                </div>
+              </li>
+              <li class="acct-row">
+                <div class="acct-row__top">
+                  <span class="acct-row__mark" aria-hidden="true">✉</span>
+                  <span class="acct-row__body">
+                    <span class="acct-row__head">
+                      <span class="acct-row__email">anna@fastmail.com</span>
+                      <span class="acct-chip acct-chip--ok">✓ Syncing</span>
+                    </span>
+                    <span class="acct-row__meta">IMAP · password · synced 4 minutes ago</span>
+                  </span>
+                </div>
+              </li>
+            </ul>
+            <p class="acct-note">
+              Password accounts have no sign-in to expire; they fail with a wrong password instead,
+              which is why their row offers no reconnect.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

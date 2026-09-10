@@ -10,6 +10,7 @@ import {
 } from './util'
 import { splitHighlight } from './search'
 import { setMessageDrag } from './dnd'
+import Icon from './icons'
 
 /** Fixed row height — the mockup rows are uniform, so a fixed size keeps the list cheapest. */
 const ROW_HEIGHT = 72
@@ -144,9 +145,14 @@ function Row({
           <span className="msg-row__sender">{sender}</span>
           {/* #36: in the Snoozed feed the useful time is when it comes BACK, not when it arrived. */}
           <span className="msg-row__time">
-            {m.snoozeUntil != null
-              ? `💤 ${formatFutureTime(m.snoozeUntil, now)}`
-              : formatMessageTime(m.date, now)}
+            {m.snoozeUntil != null ? (
+              <>
+                <Icon name="clock" size={12} />
+                {formatFutureTime(m.snoozeUntil, now)}
+              </>
+            ) : (
+              formatMessageTime(m.date, now)
+            )}
           </span>
         </span>
         <span className="msg-row__subjectline">
@@ -172,8 +178,13 @@ function Row({
         ) : null}
       </span>
       {m.hasAttachments ? (
-        <span className="msg-row__attach" title="Has attachments" aria-label="Has attachments">
-          📎
+        <span
+          className="msg-row__attach"
+          title="Has attachments"
+          role="img"
+          aria-label="Has attachments"
+        >
+          <Icon name="paperclip" size={13} />
         </span>
       ) : null}
       {onToggleFlag || onMove || onMoveToFolder ? (
@@ -191,7 +202,9 @@ function Row({
                   onToggleFlag(m.id, { flagged: !m.flagged })
                 }}
               >
-                {m.flagged ? '★' : '☆'}
+                {/* Set vs unset is the fill (see .msg-row__flag--on), not the hue: an amber outline
+                    and an amber solid have to stay apart for a colour-blind reader too. */}
+                <Icon name="star" size={15} />
               </button>
               <button
                 type="button"
@@ -218,7 +231,9 @@ function Row({
                   onMove(m.id, 'archive')
                 }}
               >
-                🗄
+                {/* ponytail: icons.tsx ships no `archive` box yet, and the tray is the nearest
+                    shipped shape; swap the name when that file gains one. */}
+                <Icon name="inbox" size={15} />
               </button>
               <button
                 type="button"
@@ -230,41 +245,46 @@ function Row({
                   onMove(m.id, 'trash')
                 }}
               >
-                🗑
+                <Icon name="trash" size={15} />
               </button>
             </>
           ) : null}
           {/* Move to any folder (#32.3): a native <select> so its list draws over the virtualized
               scroll container (a custom popover would be clipped) and is keyboard/AT-accessible for
               free. Options are grouped by account (optgroup label = email); picking a folder on
-              another account is the cross-account move. Value stays "" — it's an action, not state. */}
+              another account is the cross-account move. Value stays "" — it's an action, not state.
+              An <option> cannot hold an SVG, so the folder icon is drawn by the wrapper and the
+              select lies transparent over it; the placeholder option says the action in words. */}
           {onMoveToFolder ? (
-            <select
-              className="msg-row__moveto"
-              aria-label="Move to folder"
-              title="Move to folder"
-              value=""
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => e.stopPropagation()}
-              onChange={(e) => {
-                e.stopPropagation()
-                const folderId = Number(e.target.value)
-                if (folderId) onMoveToFolder(m.id, folderId)
-              }}
-            >
-              <option value="" disabled>
-                📁
-              </option>
-              {accounts.map((a) => (
-                <optgroup key={a.id} label={a.email}>
-                  {a.folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <span className="msg-row__moveto">
+              <Icon name="folder" size={14} />
+              <select
+                className="msg-row__moveto-select"
+                aria-label="Move to folder"
+                title="Move to folder"
+                value=""
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  e.stopPropagation()
+                  const folderId = Number(e.target.value)
+                  if (folderId) onMoveToFolder(m.id, folderId)
+                }}
+              >
+                <option value="" disabled>
+                  Move to folder
+                </option>
+                {accounts.map((a) => (
+                  <optgroup key={a.id} label={a.email}>
+                    {a.folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </span>
           ) : null}
         </span>
       ) : (
@@ -286,6 +306,12 @@ export interface MessageListProps {
   onRetry: () => void
   /** Text for the empty state — e.g. "No results." on the search feed (#33). Defaults to the inbox copy. */
   emptyLabel?: string
+  /**
+   * A second, quieter line under the empty state, for when "empty" needs explaining rather than
+   * just stating — the smart lanes use it to name a known limit (Newsletters has no backfill;
+   * Purchases/Travel match English keywords) instead of letting the user discover it.
+   */
+  emptyDetail?: string
   /** Open a message's thread in the reading pane (#29). */
   onOpen: (id: number) => void
   /** Toggle a row's read/star flags (#32); omitted in the Drafts scope. */
@@ -318,6 +344,7 @@ function MessageList({
   error,
   onRetry,
   emptyLabel = 'No messages yet.',
+  emptyDetail,
   onOpen,
   onToggleFlag,
   onMove,
@@ -351,6 +378,7 @@ function MessageList({
     return (
       <div className="inbox-state">
         <span>{emptyLabel}</span>
+        {emptyDetail ? <span className="inbox-state__detail">{emptyDetail}</span> : null}
       </div>
     )
   }

@@ -1,16 +1,35 @@
-import { useState } from 'react'
-import type { AccountSummary, IntegrationSummary } from '@shared/ipc'
-import { accountColor, accountLabel, labelColour, totalUnread } from './util'
-import { nextPreference, saveThemePreference, themeLabel, type ThemePreference } from './theme'
+import { useEffect, useState } from 'react'
+import {
+  LANE_IDS,
+  type AccountSummary,
+  type IntegrationSummary,
+  type LaneCounts,
+  type LaneId
+} from '@shared/ipc'
+import { accountColor, accountLabel, initial, labelColour, totalUnread } from './util'
+import {
+  nextPreference,
+  saveThemePreference,
+  themeIcon,
+  themeLabel,
+  type ThemePreference
+} from './theme'
+import { LANES, loadVisibleLanes, saveVisibleLanes, toggleLane } from './lanes'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
+import Icon from './icons'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
  * (#159), the snoozed messages waiting to return (#36), the messages queued to send later (#37),
  * the attachments search across all mail (#34.2), one Gmail label's feed (#35 — `{ label }`
  * carries the label id so it can't collide with an account id), or one folder's contents
- * (#217 — `{ folder }` carries the folder id; ids are unique across accounts).
+ * (#217 — `{ folder }` carries the folder id; ids are unique across accounts), or one smart lane's
+ * feed (`{ lane }` carries a canon lane id from `@shared/ipc`).
+ *
+ * The Drafts and Snoozed lanes are defined as today's drafts/snoozed scopes, so their rows keep
+ * emitting the existing `'drafts'`/`'snoozed'` values — same feed, and the behaviour hung off them
+ * (reopening a draft in the composer, the unsnooze action) stays reachable.
  */
 export type InboxSelection =
   | number
@@ -21,6 +40,7 @@ export type InboxSelection =
   | 'attachments'
   | { label: number }
   | { folder: number }
+  | { lane: LaneId }
 
 export interface SidebarProps {
   accounts: AccountSummary[]
@@ -38,6 +58,8 @@ export interface SidebarProps {
   onManageContacts?: () => void
   /** Open the add-account wizard (#214) — also the reconnect path for an expired OAuth grant. */
   onAddAccount?: () => void
+  /** Open the accounts panel: connection health per account, and the reconnect action. */
+  onManageAccounts?: () => void
   /** Open the backup modal (#94): copy the local store to a chosen folder. */
   onBackup?: () => void
   /** Theme preference + its setter (#56): the sidebar hosts the cycle toggle. */
@@ -99,12 +121,27 @@ function FolderInput({
 type FolderEdit = { kind: 'new'; accountId: number } | { kind: 'rename'; folderId: number }
 
 /**
+ * The two lanes that already had a scope before the lanes existed. Their definitions are literally
+ * today's feeds (Drafts = listDrafts, Snoozed = listSnoozed, soonest first), so the lane row
+ * selects the old value rather than a second, parallel path to the same mail — which is also what
+ * keeps the composer reopen (#159) and the unsnooze action (#36) attached to it.
+ */
+const LANE_SCOPE: Partial<Record<LaneId, InboxSelection>> = { drafts: 'drafts', snoozed: 'snoozed' }
+
+/** Is this lane's row the current scope? */
+function laneActive(selected: InboxSelection, lane: LaneId): boolean {
+  const scope = LANE_SCOPE[lane]
+  if (scope !== undefined) return selected === scope
+  return typeof selected === 'object' && 'lane' in selected && selected.lane === lane
+}
+
+/**
  * Accounts navigation: a unified "All accounts" entry plus one row per account (colour
  * square + unread badge). The selected account expands to show its folders, each of which is a
  * drop target (#35.1) and a right-click surface for rename/delete (#35.2); a "+ New folder" action
  * sits at the end. Folder management runs the `folder:*` IPC directly and calls `onFoldersChanged`
- * to refresh — there's no push for folder structure. Selecting a specific folder to scope the feed
- * is still a follow-up (the feed is INBOX-scoped today).
+ * to refresh — there's no push for folder structure. Selecting a folder scopes the feed to it
+ * (#217), and the smart-lane section above scopes it to a lane.
  */
 function Sidebar({
   accounts,
@@ -116,6 +153,7 @@ function Sidebar({
   onManageSignatures,
   onManageContacts,
   onAddAccount,
+  onManageAccounts,
   onBackup,
   onImportMail,
   themePreference,
@@ -140,6 +178,28 @@ function Sidebar({
   const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null)
   const [error, setError] = useState<{ accountId: number; message: string } | null>(null)
 
+  // Smart lanes: which lanes this user keeps in the sidebar (localStorage, like the theme — the
+  // mail process never reads it), whether the "More lanes" list is open, and the unread badges.
+  const [visibleLanes, setVisibleLanes] = useState(() => loadVisibleLanes(window.localStorage))
+  const [moreLanes, setMoreLanes] = useState(false)
+  const [laneCounts, setLaneCounts] = useState<LaneCounts | null>(null)
+
+  // Badges follow the accounts prop: the parent replaces it whenever it re-reads mail, which is
+  // exactly when a lane's unread tally can have moved. No polling — there is none in this app.
+  useEffect(() => {
+    if (accounts.length === 0) return
+    window.mailAPI
+      .laneCounts()
+      .then(setLaneCounts)
+      .catch((e) => console.error('[sidebar] lane counts failed to load:', e))
+  }, [accounts])
+
+  const pinLane = (lane: LaneId): void => {
+    const next = toggleLane(visibleLanes, lane)
+    setVisibleLanes(next)
+    saveVisibleLanes(window.localStorage, next)
+  }
+
   // Run a folder mutation: refresh on success, surface the reason on failure (the IPC rejects with
   // it). The transient state (edit/confirm) is already closed by the caller, so a re-render can't
   // resubmit it.
@@ -163,58 +223,39 @@ function Sidebar({
         aria-current={selected === 'all' ? 'true' : undefined}
         onClick={() => onSelect('all')}
       >
-        <span className="sidebar__square sidebar__square--all" aria-hidden="true" />
+        <Icon name="inbox" className="sidebar__icon" />
         <span className="sidebar__label">All accounts</span>
         <Badge count={totalUnread(accounts)} />
       </button>
 
-      {/* Drafts feed (#159): every account's Drafts folder, one global entry. No count badge —
-          the drafts tally isn't fetched yet (a follow-up); clicking a draft reopens the composer. */}
-      <button
-        type="button"
-        className={`sidebar__item${selected === 'drafts' ? ' sidebar__item--active' : ''}`}
-        aria-current={selected === 'drafts' ? 'true' : undefined}
-        onClick={() => onSelect('drafts')}
-      >
-        <span className="sidebar__square sidebar__square--drafts" aria-hidden="true" />
-        <span className="sidebar__label">Drafts</span>
-      </button>
+      {/* Drafts (#159) and Snoozed (#36) moved into the Smart lanes section below — they ARE two of
+          the eleven lanes, and their rows still select these same scopes. */}
 
-      {/* Snoozed feed (#36): messages hidden from the inbox until their return time, soonest
-          first. Cross-account like Drafts, and likewise unbadged — a waiting message isn't
-          "unread mail to deal with", which is what the badges count. */}
-      <button
-        type="button"
-        className={`sidebar__item${selected === 'snoozed' ? ' sidebar__item--active' : ''}`}
-        aria-current={selected === 'snoozed' ? 'true' : undefined}
-        onClick={() => onSelect('snoozed')}
-      >
-        <span className="sidebar__square sidebar__square--snoozed" aria-hidden="true" />
-        <span className="sidebar__label">Snoozed</span>
-      </button>
-
-      {/* Scheduled feed (#37): messages queued for a chosen moment. Cross-account and unbadged
-          like Drafts and Snoozed — outbound mail waiting on a clock isn't unread mail. */}
+      {/* Scheduled feed (#37): messages queued for a chosen moment. Cross-account and unbadged —
+          outbound mail waiting on a clock isn't unread mail. No lane covers it (Waiting is mail
+          you already sent), so it keeps its own row up here. */}
       <button
         type="button"
         className={`sidebar__item${selected === 'scheduled' ? ' sidebar__item--active' : ''}`}
         aria-current={selected === 'scheduled' ? 'true' : undefined}
         onClick={() => onSelect('scheduled')}
       >
-        <span className="sidebar__square sidebar__square--scheduled" aria-hidden="true" />
+        <Icon name="send" className="sidebar__icon" />
         <span className="sidebar__label">Scheduled</span>
       </button>
 
-      {/* Attachments search (#34.2): a global entry that searches attachment names/types across
-          every account and jumps to the containing message. No badge — it's a search, not a feed. */}
+      {/* Attachment search (#34.2): searches attachment names/types across every account and jumps
+          to the containing message. No badge — it's a search, not a feed. Named for what it does
+          now that the Attachments LANE (a feed of mail carrying files) sits below; same scope
+          value, same view, and the magnifier says which of the two this is. */}
       <button
         type="button"
         className={`sidebar__item${selected === 'attachments' ? ' sidebar__item--active' : ''}`}
         aria-current={selected === 'attachments' ? 'true' : undefined}
         onClick={() => onSelect('attachments')}
       >
-        <span className="sidebar__square sidebar__square--attachments" aria-hidden="true" />
-        <span className="sidebar__label">Attachments</span>
+        <Icon name="search" className="sidebar__icon" />
+        <span className="sidebar__label">Attachment search</span>
       </button>
 
       {accounts.map((account) => (
@@ -226,10 +267,12 @@ function Sidebar({
             onClick={() => onSelect(account.id)}
           >
             <span
-              className="sidebar__square"
+              className="sidebar__avatar"
               style={{ background: accountColor(account.id) }}
               aria-hidden="true"
-            />
+            >
+              {initial(accountLabel(account))}
+            </span>
             <span className="sidebar__label">{accountLabel(account)}</span>
             <Badge count={account.unread} />
           </button>
@@ -352,6 +395,7 @@ function Sidebar({
                         : undefined
                     }
                   >
+                    <Icon name="folder" size={14} className="sidebar__icon" />
                     <span className="sidebar__folder-name">{folder.name}</span>
                     {folder.unread > 0 ? (
                       <span className="sidebar__folder-count">{folder.unread}</span>
@@ -382,7 +426,8 @@ function Sidebar({
                     setEdit({ kind: 'new', accountId: account.id })
                   }}
                 >
-                  + New folder
+                  <Icon name="plus" size={14} className="sidebar__icon" />
+                  New folder
                 </button>
               )}
 
@@ -406,7 +451,7 @@ function Sidebar({
                       <button
                         key={label.id}
                         type="button"
-                        className={`sidebar__label${active ? ' sidebar__label--active' : ''}`}
+                        className={`sidebar__labelrow${active ? ' sidebar__labelrow--active' : ''}`}
                         aria-current={active ? 'true' : undefined}
                         onClick={() => onSelect({ label: label.id })}
                       >
@@ -426,129 +471,197 @@ function Sidebar({
         </div>
       ))}
 
-      {/* Rules (#38): a modal, not a feed scope — every scope above answers "which messages am I
-          looking at", and rules aren't mail. Sits at the end, below the mailboxes it configures. */}
-      {onManageRules ? (
-        <button type="button" className="sidebar__item sidebar__rules" onClick={onManageRules}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Rules…</span>
-        </button>
-      ) : null}
+      {/* Smart lanes (concept §13.3, and the design kit's LANES): the eleven action-shaped scopes,
+          in canon order, between the accounts and the configuration footer. Which lanes show is a
+          per-user preference (lanes.ts); "More lanes" reveals the rest and pins or unpins one.
+          Accounts, their folders and labels above are untouched — a lane is a second way in, not a
+          replacement for the folder tree. */}
+      <div className="sidebar__title sidebar__title--section">Smart lanes</div>
 
-      {/* Signatures (#39): configuration, like Rules — a modal rather than a feed scope. */}
-      {onManageSignatures ? (
-        <button type="button" className="sidebar__item" onClick={onManageSignatures}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Signatures…</span>
-        </button>
-      ) : null}
-
-      {/* Integrations (#43): each embeds a third-party web app beside the mail UI, in its own
-          isolated session. Their own group, above the configuration entries. */}
-      {onOpenCalendar || onManageIntegrations || (integrations && integrations.length > 0) ? (
-        <>
-          <div className="sidebar__title sidebar__title--section">Apps</div>
-          {/* #45: Calendar is first-party — it reads the API with the account's own tokens rather
-              than embedding the web app, so it isn't a catalog entry. */}
-          {onOpenCalendar ? (
+      {(moreLanes ? LANE_IDS : visibleLanes).map((id) => {
+        const lane = LANES[id]
+        const active = laneActive(selected, id)
+        const count = laneCounts?.[id] ?? 0
+        const pinned = visibleLanes.includes(id)
+        return (
+          <div key={id} className="sidebar__lane">
             <button
               type="button"
-              className={`sidebar__item${calendarOpen ? ' sidebar__item--active' : ''}`}
-              aria-current={calendarOpen ? 'true' : undefined}
-              onClick={onOpenCalendar}
+              className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
+              aria-current={active ? 'true' : undefined}
+              // The badge is a bare number — spell out what it counts for a screen reader.
+              aria-label={count > 0 ? `${lane.label}, ${count} unread` : undefined}
+              onClick={() => onSelect(LANE_SCOPE[id] ?? { lane: id })}
             >
-              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                📅
-              </span>
-              <span className="sidebar__label">Calendar</span>
+              <Icon name={lane.icon} className="sidebar__icon" />
+              <span className="sidebar__label">{lane.label}</span>
+              <Badge count={count} />
             </button>
-          ) : null}
-          {(integrations ?? []).map((integration) => {
-            // #46: the app's own unread count, read off its page title in main. Hidden while the
-            // app is open on screen — you're looking at it — and for a null (no information).
-            const unread = integrationBadges?.[integration.id]
-            const showBadge =
-              typeof unread === 'number' && unread > 0 && openIntegration !== integration.id
-            return (
+            {/* Pin toggle, only while the list is open: its own button beside the row, since a
+                button can't nest in a button. The glyph carries the state, never the colour alone. */}
+            {moreLanes ? (
               <button
-                key={integration.id}
                 type="button"
-                className={`sidebar__item${openIntegration === integration.id ? ' sidebar__item--active' : ''}`}
-                aria-current={openIntegration === integration.id ? 'true' : undefined}
-                aria-label={showBadge ? `${integration.name}, ${unread} unread` : integration.name}
-                onClick={() => onOpenIntegration?.(integration.id)}
+                className="sidebar__lane-pin"
+                aria-pressed={pinned}
+                aria-label={
+                  pinned
+                    ? `Unpin ${lane.label} from the sidebar`
+                    : `Pin ${lane.label} to the sidebar`
+                }
+                onClick={() => pinLane(id)}
               >
-                <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                  {integration.icon}
-                </span>
-                <span className="sidebar__label">{integration.name}</span>
-                {showBadge ? (
-                  <span className="sidebar__badge">{unread > 99 ? '99+' : unread}</span>
-                ) : null}
+                <Icon name={pinned ? 'check' : 'plus'} size={14} />
               </button>
-            )
-          })}
-          {onManageIntegrations ? (
-            <button type="button" className="sidebar__item" onClick={onManageIntegrations}>
-              <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                ＋
-              </span>
-              <span className="sidebar__label">Manage apps…</span>
-            </button>
-          ) : null}
-        </>
-      ) : null}
+            ) : null}
+          </div>
+        )
+      })}
 
-      {/* Contacts (#40): configuration alongside Rules and Signatures. */}
-      {onManageContacts ? (
-        <button type="button" className="sidebar__item" onClick={onManageContacts}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Contacts…</span>
-        </button>
-      ) : null}
+      {/* The expander: open, the section lists all eleven with their pin toggles, so pinning and
+          unpinning happen in the same place and rows never jump between two lists. */}
+      <button
+        type="button"
+        className="sidebar__item sidebar__lane-more"
+        aria-expanded={moreLanes}
+        onClick={() => setMoreLanes((open) => !open)}
+      >
+        <Icon name={moreLanes ? 'chevronDown' : 'chevronRight'} className="sidebar__icon" />
+        <span className="sidebar__label">More lanes</span>
+      </button>
 
-      {/* #214: re-running the OAuth flow for a known email refreshes that account's tokens in
-          place (accounts/ipc.ts), so "Add account…" doubles as the reconnect path — reachable
-          with accounts present, which the onboarding-only picker never allowed. */}
-      {onAddAccount ? (
-        <button type="button" className="sidebar__item" onClick={onAddAccount}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Add account…</span>
-        </button>
-      ) : null}
+      {/* Configuration and apps: held to the bottom edge, fenced off from the mail scopes. */}
+      <div className="sidebar__footer">
+        {/* Rules (#38): a modal, not a feed scope — every scope above answers "which messages am I
+            looking at", and rules aren't mail. Sits at the end, below the mailboxes it configures. */}
+        {onManageRules ? (
+          <button type="button" className="sidebar__item" onClick={onManageRules}>
+            <Icon name="settings" className="sidebar__icon" />
+            <span className="sidebar__label">Rules…</span>
+          </button>
+        ) : null}
 
-      {/* #94: copy the local store (DB + attachments) to a chosen folder. */}
-      {onBackup ? (
-        <button type="button" className="sidebar__item" onClick={onBackup}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Backup…</span>
-        </button>
-      ) : null}
+        {/* Signatures (#39): configuration, like Rules — a modal rather than a feed scope. */}
+        {onManageSignatures ? (
+          <button type="button" className="sidebar__item" onClick={onManageSignatures}>
+            <Icon name="pin" className="sidebar__icon" />
+            <span className="sidebar__label">Signatures…</span>
+          </button>
+        ) : null}
 
-      {/* #95: import .eml exports from another client into an account. */}
-      {onImportMail ? (
-        <button type="button" className="sidebar__item" onClick={onImportMail}>
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">Import mail…</span>
-        </button>
-      ) : null}
+        {/* Integrations (#43): each embeds a third-party web app beside the mail UI, in its own
+            isolated session. Their own group, above the configuration entries. */}
+        {onOpenCalendar || onManageIntegrations || (integrations && integrations.length > 0) ? (
+          <>
+            <div className="sidebar__title sidebar__title--section">Apps</div>
+            {/* #45: Calendar is first-party — it reads the API with the account's own tokens rather
+                than embedding the web app, so it isn't a catalog entry. */}
+            {onOpenCalendar ? (
+              <button
+                type="button"
+                className={`sidebar__item${calendarOpen ? ' sidebar__item--active' : ''}`}
+                aria-current={calendarOpen ? 'true' : undefined}
+                onClick={onOpenCalendar}
+              >
+                <Icon name="calendar" className="sidebar__icon" />
+                <span className="sidebar__label">Calendar</span>
+              </button>
+            ) : null}
+            {(integrations ?? []).map((integration) => {
+              // #46: the app's own unread count, read off its page title in main. Hidden while the
+              // app is open on screen — you're looking at it — and for a null (no information).
+              const unread = integrationBadges?.[integration.id]
+              const showBadge =
+                typeof unread === 'number' && unread > 0 && openIntegration !== integration.id
+              return (
+                <button
+                  key={integration.id}
+                  type="button"
+                  className={`sidebar__item${openIntegration === integration.id ? ' sidebar__item--active' : ''}`}
+                  aria-current={openIntegration === integration.id ? 'true' : undefined}
+                  aria-label={
+                    showBadge ? `${integration.name}, ${unread} unread` : integration.name
+                  }
+                  onClick={() => onOpenIntegration?.(integration.id)}
+                >
+                  <span className="sidebar__square sidebar__square--app" aria-hidden="true">
+                    {integration.icon}
+                  </span>
+                  <span className="sidebar__label">{integration.name}</span>
+                  {showBadge ? (
+                    <span className="sidebar__badge">{unread > 99 ? '99+' : unread}</span>
+                  ) : null}
+                </button>
+              )
+            })}
+            {onManageIntegrations ? (
+              <button type="button" className="sidebar__item" onClick={onManageIntegrations}>
+                <Icon name="plus" className="sidebar__icon" />
+                <span className="sidebar__label">Manage apps…</span>
+              </button>
+            ) : null}
+          </>
+        ) : null}
 
-      {/* #56: cycle system → light → dark. Persisted in localStorage; `system` follows the
-          OS live via the matchMedia listener in App. */}
-      {onThemePreference && themePreference ? (
-        <button
-          type="button"
-          className="sidebar__item"
-          onClick={() => {
-            const next = nextPreference(themePreference)
-            saveThemePreference(window.localStorage, next)
-            onThemePreference(next)
-          }}
-        >
-          <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
-          <span className="sidebar__label">{themeLabel(themePreference)}</span>
-        </button>
-      ) : null}
+        {/* Contacts (#40): configuration alongside Rules and Signatures. */}
+        {onManageContacts ? (
+          <button type="button" className="sidebar__item" onClick={onManageContacts}>
+            <Icon name="user" className="sidebar__icon" />
+            <span className="sidebar__label">Contacts…</span>
+          </button>
+        ) : null}
+
+        {/* #214: re-running the OAuth flow for a known email refreshes that account's tokens in
+            place (accounts/ipc.ts), so "Add account…" doubles as the reconnect path — reachable
+            with accounts present, which the onboarding-only picker never allowed. */}
+        {onAddAccount ? (
+          <button type="button" className="sidebar__item" onClick={onAddAccount}>
+            <Icon name="plus" className="sidebar__icon" />
+            <span className="sidebar__label">Add account…</span>
+          </button>
+        ) : null}
+
+        {/* Connected accounts and their connection health; the reconnect lives there. */}
+        {onManageAccounts ? (
+          <button type="button" className="sidebar__item" onClick={onManageAccounts}>
+            <Icon name="atSign" className="sidebar__icon" />
+            <span className="sidebar__label">Accounts…</span>
+          </button>
+        ) : null}
+
+        {/* #94: copy the local store (DB + attachments) to a chosen folder. */}
+        {onBackup ? (
+          <button type="button" className="sidebar__item" onClick={onBackup}>
+            <Icon name="shield" className="sidebar__icon" />
+            <span className="sidebar__label">Backup…</span>
+          </button>
+        ) : null}
+
+        {/* #95: import .eml exports from another client into an account. */}
+        {onImportMail ? (
+          <button type="button" className="sidebar__item" onClick={onImportMail}>
+            <Icon name="mail" className="sidebar__icon" />
+            <span className="sidebar__label">Import mail…</span>
+          </button>
+        ) : null}
+
+        {/* #56: cycle system → light → dark. Persisted in localStorage; `system` follows the
+            OS live via the matchMedia listener in App. */}
+        {onThemePreference && themePreference ? (
+          <button
+            type="button"
+            className="sidebar__item"
+            onClick={() => {
+              const next = nextPreference(themePreference)
+              saveThemePreference(window.localStorage, next)
+              onThemePreference(next)
+            }}
+          >
+            <Icon name={themeIcon(themePreference)} className="sidebar__icon" />
+            <span className="sidebar__label">{themeLabel(themePreference)}</span>
+          </button>
+        ) : null}
+      </div>
 
       {menu ? (
         <ContextMenu

@@ -1,5 +1,6 @@
 import type { AccountSummary, ScheduledMessage } from '@shared/ipc'
 import { accountColor, accountLabel, formatFutureTime } from './util'
+import Icon from './icons'
 
 export interface ScheduledListProps {
   messages: ScheduledMessage[]
@@ -66,7 +67,10 @@ function ScheduledList({
                 <span className="scheduled-row__to">
                   To: {s.message.to.join(', ') || '(nobody)'}
                 </span>
-                <span className="scheduled-row__when">📮 {formatFutureTime(s.sendAt, now)}</span>
+                <span className="scheduled-row__when">
+                  <Icon name="calendar" size={12} />
+                  {formatFutureTime(s.sendAt, now)}
+                </span>
               </span>
               <span className="scheduled-row__subject">
                 {s.message.subject.trim() || '(no subject)'}

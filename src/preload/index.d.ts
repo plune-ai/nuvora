@@ -27,6 +27,8 @@ import type {
   InspectInviteResult,
   IntegrationSummary,
   IpcEventMap,
+  LaneCounts,
+  LaneId,
   MailContact,
   MailContactGroup,
   MailContactInput,
@@ -110,6 +112,10 @@ export interface NuvoraApi {
   listByLabel: (labelId: number) => Promise<InboxMessage[]>
   /** One folder's contents, newest first, for a sidebar folder entry (#217). */
   listFolder: (folderId: number) => Promise<InboxMessage[]>
+  /** One smart lane's feed; pass an accountId to scope it to one account, omit for all. */
+  listLane: (lane: LaneId, accountId?: number) => Promise<InboxMessage[]>
+  /** Unread count per smart lane, for the sidebar badges. */
+  laneCounts: () => Promise<LaneCounts>
   /** Full-text search across all stored mail, with optional filters (FTS5, #33). */
   search: (query: string, filters?: SearchFilters) => Promise<SearchResultMessage[]>
   /** Full-text search over attachment filename + MIME type, with optional filters (FTS5, #34). */
