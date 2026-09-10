@@ -318,18 +318,12 @@ body {
     border-color var(--nv-duration-fast) var(--nv-ease);
 }
 
-button.provider-row {
-  cursor: pointer;
-}
-
-button.provider-row:hover:not(:disabled) {
+.provider-row:hover {
   border-color: var(--nv-border-strong);
-  background: var(--nv-hover);
 }
 
-button.provider-row:disabled {
-  cursor: default;
-  opacity: 0.6;
+.provider-row button.provider-row__action {
+  margin-left: auto;
 }
 
 /* "Later", not "broken": no fill, a dashed edge, and a row that says so in words. */
@@ -371,15 +365,45 @@ button.provider-row:disabled {
   font-size: 12.5px;
 }
 
-.provider-row__chevron {
-  display: flex;
-  color: var(--nv-text-muted);
-}
-
 .provider-row__later {
   color: var(--nv-text-muted);
   font-size: 12.5px;
   font-weight: 600;
+}
+
+/* Action button on the right of an enabled provider row — "Continue" or "Set up". */
+.provider-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.provider-row__action:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+.provider-row__action--primary {
+  border-color: transparent;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.provider-row__action--primary:hover:not(:disabled) {
+  background: var(--nv-action-hover);
 }
 
 /* ---- The one privacy callout ------------------------------------------- */
