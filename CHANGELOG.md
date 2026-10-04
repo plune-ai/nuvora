@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Tracking-pixel detection (#273, the detection slice of #53/#54). The reading pane now names
+  what it blocks: an invisible-by-construction remote image (0–1 px, hidden styling) or one from
+  a known open-tracking host gets reported as "Blocked N tracking pixels (hosts)" with the reason
+  it matters — loading images would tell the sender you opened the mail. Ordinary remote images
+  stay "remote images blocked", not crying wolf. The CSP remains the real gate; this is honest
+  classification over it. A Privacy Hub settings surface remains open on #54.
 - The Inter typeface, vendored (#56 polish). The design system names Inter as the product's
   only face; the renderer now ships it self-hosted — latin and Cyrillic subsets at the four
   weights the DS uses — so the app looks like the mockups on every platform and a local-first
