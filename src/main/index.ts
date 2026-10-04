@@ -1,4 +1,14 @@
-import { app, dialog, session, BrowserWindow, ipcMain, powerMonitor, Notification } from 'electron'
+import {
+  app,
+  dialog,
+  session,
+  BrowserWindow,
+  ipcMain,
+  powerMonitor,
+  Notification,
+  Tray,
+  Menu
+} from 'electron'
 import type { OpenDialogOptions } from 'electron'
 import { join, basename } from 'path'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
@@ -50,6 +60,40 @@ import icon from '../../resources/icon.png?asset'
  * its views are children of the window but not owned by it, so nothing tears them down implicitly.
  */
 let integrationHost: IntegrationHost | undefined
+
+/**
+ * The system tray (#93), held at module scope so the garbage collector can't eat it — a Tray
+ * with no strong reference vanishes from the OS tray area within seconds.
+ */
+let tray: Tray | undefined
+
+/** Create the tray icon (#93): left-click shows and focuses the window; menu is Show + Quit.
+ *  Deliberately conservative — minimize-to-tray on close would be a settings decision and is
+ *  NOT changed here: closing still quits (Windows/Linux) or stays (macOS), as before. */
+function createTray(): void {
+  tray = new Tray(icon)
+  tray.setToolTip('Nuvora')
+  const show = (): void => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) {
+      createWindow()
+      return
+    }
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Show Nuvora', click: show },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.quit() }
+    ])
+  )
+  // Left-click behavior: Windows shows the context menu on click by default with
+  // setContextMenu; a click handler gives macOS/Linux the show affordance too.
+  tray.on('click', show)
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -487,6 +531,7 @@ app.whenReady().then(() => {
   })
 
   createWindow()
+  createTray()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
