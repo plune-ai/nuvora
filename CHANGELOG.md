@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- The Inter typeface, vendored (#56 polish). The design system names Inter as the product's
+  only face; the renderer now ships it self-hosted — latin and Cyrillic subsets at the four
+  weights the DS uses — so the app looks like the mockups on every platform and a local-first
+  mail client never phones a font CDN. Chromium pulls a subset file only when a glyph needs it,
+  so an English UI loads ~10 KB and Ukrainian text adds the ~8 KB Cyrillic file.
 - Smart lanes (#249). The sidebar gained the eleven-lane inbox the concept has always described —
   Inbox, Today, Waiting, Sent, Drafts, Snoozed, Mentions, Attachments, Newsletters, Purchases,
   Travel — above the accounts and their folders, which stay exactly where they were. Seven show by

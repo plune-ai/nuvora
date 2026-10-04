@@ -14,3 +14,8 @@ out
 
 # local, per-machine Claude guidance — not shared with the team
 CLAUDE.md
+
+# Local test artifacts (user's own)
+app-screenshots/
+screenshot_*.py
+*.db.backup
