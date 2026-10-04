@@ -47,6 +47,7 @@ import { createSecretStore } from '@main/accounts/secrets'
 import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
 import { IpcChannel, type DownloadResult, type PickedAttachment } from '@shared/ipc'
+import { buildPrintDocument } from '@shared/print-document'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -302,7 +303,42 @@ app.whenReady().then(() => {
       until == null ? mailSnooze.unsnooze(messageId) : mailSnooze.snooze(messageId, until),
     saveAttachment,
     readAttachment,
-    saveRaw
+    saveRaw,
+    // #275: a hidden sandboxed window renders the same document the reading pane shows
+    // (buildPrintDocument — one source of truth, images allowed: printing is an explicit
+    // user act on an already-fetched body), then opens the system print dialog.
+    printWindow: async (messageId) => {
+      try {
+        await syncManager.fetchBody(messageId)
+      } catch (error) {
+        console.error(`[mail] body fetch for print ${messageId} failed:`, error)
+      }
+      const msg = dao.messages.get(messageId)
+      if (!msg) return { printed: false }
+      const html = buildPrintDocument({ html: msg.body_html, text: msg.body_text })
+
+      const win = new BrowserWindow({
+        show: false,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+      })
+      try {
+        await win.loadURL('about:blank')
+        // document.write keeps the HTML out of a data: URL (no size limit for big mails).
+        await win.webContents.executeJavaScript(
+          `document.open(); document.write(${JSON.stringify(html)}); document.close();`
+        )
+        return await new Promise<{ printed: boolean }>((resolve) => {
+          win.webContents.print({}, (done) => {
+            win.destroy()
+            resolve({ printed: done })
+          })
+        })
+      } catch (error) {
+        console.error('[mail] print failed:', error)
+        win.destroy()
+        return { printed: false }
+      }
+    }
   })
   // Compose/send (#157): send a composed message via SMTP (#156) and let the user attach files.
   // The picker is the one bit that needs Electron's dialog + fs, injected so the handler stays

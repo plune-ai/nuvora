@@ -227,6 +227,8 @@ export interface NuvoraApi {
   runBackup: () => Promise<BackupResult>
   /** Export a message's raw RFC 822 source as .eml to a user-chosen path (#230). */
   exportMessage: (messageId: number) => Promise<DownloadResult>
+  /** Print a message through the system dialog (#275). */
+  printMessage: (messageId: number) => Promise<{ printed: boolean }>
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => Promise<ImportEmlResult>
   /** Cancel an account's in-flight initial sync (#82). */

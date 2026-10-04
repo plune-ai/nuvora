@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Print a message (#275, another slice of #97). A "Print" action in the reading pane opens the
+  system print dialog over a hidden window rendering the same document the pane shows — one
+  source of truth (`buildPrintDocument`, now a shared module), with the images-allowed policy
+  since printing is an explicit act on an already-fetched body — and paper margins via `@page`.
+  A no-HTML message prints its escaped plaintext; nothing can execute in the print window
+  (sandbox, no preload, inner CSP).
 - Tracking-pixel detection (#273, the detection slice of #53/#54). The reading pane now names
   what it blocks: an invisible-by-construction remote image (0–1 px, hidden styling) or one from
   a known open-tracking host gets reported as "Blocked N tracking pixels (hosts)" with the reason

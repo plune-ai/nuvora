@@ -12,15 +12,9 @@
  * HTML sanitizer is needed because the sandbox already neutralizes scripts/handlers/`javascript:`.
  */
 
-const AMP = /&/g
-const LT = /</g
-const GT = />/g
-const QUOT = /"/g
+import { escapeHtml } from '@shared/print-document'
 
-/** Escape a plaintext string for safe interpolation into HTML (the text-only body fallback). */
-export function escapeHtml(text: string): string {
-  return text.replace(AMP, '&amp;').replace(LT, '&lt;').replace(GT, '&gt;').replace(QUOT, '&quot;')
-}
+export { escapeHtml }
 
 /**
  * The Content-Security-Policy for the email iframe, set as a `<meta>` inside the srcdoc.
