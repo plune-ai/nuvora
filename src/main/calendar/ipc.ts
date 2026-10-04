@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 import type { IpcMain } from 'electron'
 import {
   IpcChannel,
@@ -108,7 +109,7 @@ async function readInviteText(
       await fetchBody(att.message_id)
     } catch (error) {
       // Offline / auth lapse — fall through and report honestly rather than throw.
-      console.error(`[calendar] body fetch for invite ${attachmentId} failed:`, error)
+      logger.error(`[calendar] body fetch for invite ${attachmentId} failed:`, error)
     }
     att = dao.attachments.get(attachmentId)
   }

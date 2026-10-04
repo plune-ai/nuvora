@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Cross-cutting error handling and file logging (#59). The main process now keeps a structured
+  JSON log at `<userData>/logs/nuvora.log` — every module's errors (sync, outbox, calendar,
+  imports, Google) land there with scope, message and stack, mirrored to the console for
+  DevTools. Rotation is size-based: 1 MB active file, three backups, oldest dropped. Global
+  `unhandledRejection` / `uncaughtException` handlers log and keep the app alive — the
+  persistence model (outbox, sweeps) means a wedged operation retries on the next tick. The
+  renderer logs its own uncaught errors/rejections for DevTools. Crash reporting (Sentry) is
+  deliberately skipped: a privacy-first client does not ship stack traces to a third party.
 - Print a message (#275, another slice of #97). A "Print" action in the reading pane opens the
   system print dialog over a hidden window rendering the same document the pane shows — one
   source of truth (`buildPrintDocument`, now a shared module), with the images-allowed policy

@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 /**
  * Offline outbox for outbound operations (#31, #32): every send (and, since #32, every read/star
  * flag change) is persisted to `outbox_queue` first, so it is never lost to a dropped connection,
@@ -320,9 +321,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         dao.outbox.update(item.id, { status: 'pending', attempts, last_error: outcome.message })
       else {
         // Leave a trace: the user's action silently didn't reach the server until the next sweep.
-        console.warn(
-          `[outbox] dropping ${item.type} after ${attempts} attempts: ${outcome.message}`
-        )
+        logger.warn(`[outbox] dropping ${item.type} after ${attempts} attempts: ${outcome.message}`)
         dao.outbox.remove(item.id)
       }
       emitCounts()

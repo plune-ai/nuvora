@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 import { simpleParser, type ParsedMail } from 'mailparser'
 
 import type { Dao } from '@main/db/dao'
@@ -218,7 +219,7 @@ export async function importEmlFiles(
       )
       imported += 1
     } catch (e) {
-      console.error(`[import] failed to import ${file.name}:`, e)
+      logger.error(`[import] failed to import ${file.name}:`, e)
       skipped += 1
     }
   }

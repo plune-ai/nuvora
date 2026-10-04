@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 /**
  * Sync manager (#82): the main-process driver behind {@link syncAccount}.
  *
@@ -348,7 +349,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       // dropped — a failed sweep also leaves a valid checkpoint, so the next start resumes
       // it (reconnect/backoff is #86). Either way, clear the account's progress in the UI.
       if (!(error instanceof SyncCancelledError)) {
-        console.error(`[sync] account ${accountId} failed:`, error)
+        logger.error(`[sync] account ${accountId} failed:`, error)
         connError = error instanceof Error ? error.message : String(error) // → global 'error' state (#86)
       }
       emit({ accountId, folder: null, folderIndex: 0, folderCount: 0, stored: 0, done: true })
@@ -406,7 +407,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
           // watchFolder resolved: a clean unwatch (aborted → loop exits) or an unexpected 'close'.
         } catch (error) {
           if (!controller.signal.aborted) {
-            console.error(`[sync] watch for account ${accountId} dropped; retrying:`, error)
+            logger.error(`[sync] watch for account ${accountId} dropped; retrying:`, error)
             connError = error instanceof Error ? error.message : String(error) // → global 'error' (#86)
             publishConn()
           }
@@ -519,7 +520,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
         await client.mailboxClose()
       }
     } catch (error) {
-      console.error(`[sync] raw fetch for message ${messageId} failed:`, error)
+      logger.error(`[sync] raw fetch for message ${messageId} failed:`, error)
       return null
     } finally {
       if (client) {
@@ -565,7 +566,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     } catch (error) {
       // A dofetch failure (offline, auth lapse, gone from server) must not block replying — fall
       // back to the stored row (accurate To, no fresh Cc). The composer opens either way.
-      console.error(`[sync] reply-context fetch failed for message ${messageId}:`, error)
+      logger.error(`[sync] reply-context fetch failed for message ${messageId}:`, error)
       return mergeReplyContext(message, account, null)
     } finally {
       if (client) {
@@ -608,7 +609,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       start(accountId) // sweep so the appended draft syncs into the drafts feed
       return { ok: true }
     } catch (error) {
-      console.error(`[sync] draft save failed for account ${accountId}:`, error)
+      logger.error(`[sync] draft save failed for account ${accountId}:`, error)
       return { ok: false, message: (error as Error)?.message ?? String(error) }
     } finally {
       if (client) {
@@ -651,7 +652,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       deps.dao.messages.remove(messageId) // drop the local row only after the server expunge succeeds
     } catch (error) {
       // Offline / auth lapse: keep the row so a later sync reconciles (offline queue is #31).
-      console.error(`[sync] draft delete failed for message ${messageId}:`, error)
+      logger.error(`[sync] draft delete failed for message ${messageId}:`, error)
     } finally {
       if (client) {
         try {
