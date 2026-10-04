@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 /**
  * Move actions (#32): the main-side service behind `mail:move` and `mail:moveToFolder`.
  *
@@ -88,7 +89,7 @@ export function createMailMoves(deps: MailMovesDeps): MailMoves {
       // ponytail: supported providers advertise these via SPECIAL-USE (#159); a no-target fallback
       // (expunge-in-place for delete, or create-folder) is a follow-up, not worth guessing here.
       if (!dest) {
-        console.warn(`[mail] no '${target}' folder for account ${msg.account_id}; move skipped`)
+        logger.warn(`[mail] no '${target}' folder for account ${msg.account_id}; move skipped`)
         return
       }
       applyMoveTo(msg, dest)

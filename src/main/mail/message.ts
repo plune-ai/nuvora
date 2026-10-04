@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 import type { IpcMain } from 'electron'
 import {
   IpcChannel,
@@ -86,7 +87,7 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
     try {
       await fetchBody(req.messageId)
     } catch (error) {
-      console.error(`[mail] body fetch failed for message ${req.messageId}:`, error)
+      logger.error(`[mail] body fetch failed for message ${req.messageId}:`, error)
     }
     const msg = dao.messages.get(req.messageId)
     if (!msg) {
@@ -145,7 +146,7 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
       try {
         await fetchBody(att.message_id)
       } catch (error) {
-        console.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
+        logger.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
       }
       att = dao.attachments.get(req.attachmentId)
     }
@@ -169,7 +170,7 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
     try {
       await fetchBody(req.messageId)
     } catch (error) {
-      console.error(`[mail] body fetch for print ${req.messageId} failed:`, error)
+      logger.error(`[mail] body fetch for print ${req.messageId} failed:`, error)
     }
     const msg = dao.messages.get(req.messageId)
     if (!msg) return null
@@ -208,7 +209,7 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
         try {
           await fetchBody(att.message_id)
         } catch (error) {
-          console.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
+          logger.error(`[mail] body fetch for attachment ${req.attachmentId} failed:`, error)
         }
         att = dao.attachments.get(req.attachmentId)
       }

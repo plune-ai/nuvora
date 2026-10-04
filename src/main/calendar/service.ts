@@ -1,3 +1,4 @@
+import { logger } from '@main/logger'
 /**
  * The local calendar service (#50): CRUD, invite import and RSVP.
  *
@@ -220,7 +221,7 @@ export function createCalendarService(deps: CalendarServiceDeps): CalendarServic
         } catch (e) {
           // Queueing must not lose the local RSVP — the outbox's own retries own
           // delivery. Log; the reply can be re-sent by answering again.
-          console.error('[calendar] failed to queue RSVP reply:', e)
+          logger.error('[calendar] failed to queue RSVP reply:', e)
         }
       }
       const updated = dao.calendar.get(eventId) ?? event

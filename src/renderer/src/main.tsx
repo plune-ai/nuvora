@@ -21,3 +21,12 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 )
+
+// #59: renderer-side global handlers — log so a DevTools session has a trace; the app
+// keeps running (graceful degradation). Main-side counterparts land in the log file.
+window.addEventListener('error', (e) => {
+  console.error('[renderer] uncaught error:', e.message, e.error)
+})
+window.addEventListener('unhandledrejection', (e) => {
+  console.error('[renderer] unhandled rejection:', e.reason)
+})

@@ -48,6 +48,7 @@ import { createSyncManager } from '@main/sync/manager'
 import { createFsAttachmentStore } from '@main/sync/bodies'
 import { IpcChannel, type DownloadResult, type PickedAttachment } from '@shared/ipc'
 import { buildPrintDocument } from '@shared/print-document'
+import { fileLogger as logger } from './log-sink'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -139,6 +140,19 @@ app.whenReady().then(() => {
       // No local .env (or unreadable) — OAuth just stays unconfigured until the env is set.
     }
   }
+
+  // #59: file logging + global handlers. The sink goes to userData/logs; rotation is
+  // size-based (1 MB × 3 backups). unhandledRejection logs and continues (the queue and
+  // sweeps self-heal); an uncaughtException logs and stays alive too — Electron's default
+  // dialog is replaced by a logged, survivable failure, and the outbox/persistence model
+  // means a wedged operation simply retries on the next sweep.
+  logger.setSink(join(app.getPath('userData'), 'logs'))
+  process.on('unhandledRejection', (reason) => {
+    logger.error('[process] unhandled rejection', reason)
+  })
+  process.on('uncaughtException', (error) => {
+    logger.error('[process] uncaught exception', error)
+  })
 
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
