@@ -277,6 +277,15 @@ function MessageContent({
       .catch((e) => console.error('[inbox] message export failed:', e))
       .finally(() => setBusy((cur) => (cur === id ? null : cur)))
   }
+  // #275: print via the system dialog — main renders the same document in a hidden window.
+  // Fire-and-forget; a failed print simply leaves the reading pane as it was.
+  const print = (id: number): void => {
+    setBusy(id)
+    window.mailAPI
+      .printMessage(id)
+      .catch((e) => console.error('[inbox] message print failed:', e))
+      .finally(() => setBusy((cur) => (cur === id ? null : cur)))
+  }
   const download = (id: number): void => {
     setBusy(id)
     window.mailAPI
@@ -303,6 +312,14 @@ function MessageContent({
           onClick={() => onReply(messageId, 'replyAll')}
         >
           Reply all
+        </button>
+        <button
+          type="button"
+          className="thread-msg__action"
+          disabled={busy === messageId}
+          onClick={() => print(messageId)}
+        >
+          {busy === messageId ? 'Printing…' : 'Print'}
         </button>
         <button
           type="button"

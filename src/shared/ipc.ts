@@ -164,6 +164,10 @@ export const IpcChannel = {
   BackupRun: 'backup:run',
   /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
   MailExportMessage: 'mail:exportMessage',
+  /** Request/response: print a message via the system dialog (#275). */
+  MailPrintMessage: 'mail:printMessage',
+  /** Request/response: the stored body a print window should render (#275). */
+  MailPrintBody: 'mail:printBody',
   /** Request/response: import .eml files (picked natively) into an account (#95/#234). */
   MailImportEml: 'mail:importEml',
   /** Push (main → renderer): new message(s) arrived for an account. */
@@ -1238,6 +1242,8 @@ export interface IpcRequestMap {
   }
   'backup:run': { request: void; response: BackupResult }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
+  'mail:printMessage': { request: { messageId: number }; response: { printed: boolean } }
+  'mail:printBody': { request: { messageId: number }; response: MessageBody | null }
   'mail:importEml': { request: { accountId: number }; response: ImportEmlResult }
   'sync:cancel': { request: { accountId: number }; response: SyncCancelResult }
   'network:changed': { request: NetworkChangedInput; response: NetworkChangedResult }

@@ -60,6 +60,8 @@ export interface MessageHandlerDeps {
   fetchRawSource: (messageId: number) => Promise<Buffer | null>
   /** Save raw bytes under a user-chosen path (#230); the dialog lives in the entry point. */
   saveRaw: (name: string, bytes: Buffer) => Promise<DownloadResult>
+  /** Open a print-ready window and show the system print dialog (#275); Electron shell. */
+  printWindow: (messageId: number) => Promise<{ printed: boolean }>
 }
 
 function toAttachmentMeta(a: Attachment): AttachmentMeta {
@@ -156,6 +158,30 @@ export function registerMessageHandlers(ipcMain: IpcMain, deps: MessageHandlerDe
   // after a body fetch (#80) — but returns them inline instead of copying to a chosen path. Returns
   // null when there's nothing to preview (no file even after the fetch, unreadable, or over the
   // cap), and the renderer falls back to a metadata card + download.
+  // #275: print — the Electron shell (hidden window + system dialog) lives in the entry point.
+  handleIpc(ipcMain, IpcChannel.MailPrintMessage, (req): Promise<{ printed: boolean }> =>
+    deps.printWindow(req.messageId)
+  )
+
+  // #275: the print window fetches the same stored body the reading pane shows. A best-effort
+  // live fetch first (same as the reading pane's on-open fetch), then whatever is stored.
+  handleIpc(ipcMain, IpcChannel.MailPrintBody, async (req): Promise<MessageBody | null> => {
+    try {
+      await fetchBody(req.messageId)
+    } catch (error) {
+      console.error(`[mail] body fetch for print ${req.messageId} failed:`, error)
+    }
+    const msg = dao.messages.get(req.messageId)
+    if (!msg) return null
+    return {
+      id: msg.id,
+      bodyHtml: msg.body_html,
+      bodyText: msg.body_text,
+      fetched: msg.body_fetched === 1,
+      attachments: dao.attachments.listByMessage(msg.id).map(toAttachmentMeta)
+    }
+  })
+
   // #230: export a message as .eml — the raw source fetched on demand (works whether or not the
   // parsed body is cached) and saved through the same user-chosen-path dialog as attachments.
   // The filename is the subject, sanitised; a subjectless message exports as message.eml.
