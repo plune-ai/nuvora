@@ -16,11 +16,11 @@
  * because shadow carries no separation on a dark ground.
  *
  * Fonts: `--nv-font-sans` names Inter first, but no Inter file ships with the app, so it
- * falls through to the platform sans (Segoe UI on Windows). What the CSP blocks is the DS's
- * Google Fonts *import* — `font-src 'self' data:` (src/main/security/csp.ts) — and a
- * local-first mail client should not phone a CDN on every launch anyway. A self-hosted woff2
- * is permitted by that same policy; none has been vendored yet. The fix is to vendor the
- * file, not to widen the CSP.
+ * falls through to the platform sans only for a glyph the vendored subsets miss. The woff2
+ * files are vendored (assets/fonts/, latin + Cyrillic, the four weights the DS uses — see
+ * fonts.css): what the CSP blocks is the DS's Google Fonts *import* — `font-src 'self' data:`
+ * (src/main/security/csp.ts) — and a local-first mail client should not phone a CDN on every
+ * launch anyway. Vendoring was the fix, not widening the CSP.
  */
 
 :root {

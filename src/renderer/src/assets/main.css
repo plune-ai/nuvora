@@ -2,6 +2,7 @@
  * Renderer entry stylesheet: tokens, then a minimal reset. Everything visual reads
  * from `tokens.css` — no colour is spelled out below this line.
  */
+@import './fonts.css';
 @import './tokens.css';
 
 *,
