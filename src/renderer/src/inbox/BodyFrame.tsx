@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { buildEmailDocument, hasRemoteImages } from './reading'
+import { detectTrackers } from './privacy'
 
 export interface BodyFrameProps {
   html: string | null
@@ -17,6 +18,9 @@ export interface BodyFrameProps {
 function BodyFrame({ html, text }: BodyFrameProps): React.JSX.Element {
   const [showImages, setShowImages] = useState(false)
   const remote = useMemo(() => hasRemoteImages(html), [html])
+  // #53: classify what's blocked — a tracking pixel gets named as such, not lumped
+  // in with ordinary remote images the sender legitimately wants displayed.
+  const trackers = useMemo(() => detectTrackers(html), [html])
   const doc = useMemo(
     () => buildEmailDocument({ html, text, allowRemoteImages: showImages }),
     [html, text, showImages]
@@ -26,7 +30,13 @@ function BodyFrame({ html, text }: BodyFrameProps): React.JSX.Element {
     <div className="msg-body">
       {remote && !showImages ? (
         <div className="msg-body__banner">
-          <span>Remote images are blocked to protect your privacy.</span>
+          <span>
+            {trackers.pixels > 0
+              ? `Blocked ${trackers.pixels} tracking pixel${trackers.pixels === 1 ? '' : 's'}` +
+                (trackers.hosts.length > 0 ? ` (${trackers.hosts.join(', ')})` : '') +
+                ' — loading images would tell the sender you opened this mail.'
+              : 'Remote images are blocked to protect your privacy.'}
+          </span>
           <button type="button" className="msg-body__show" onClick={() => setShowImages(true)}>
             Show images
           </button>
