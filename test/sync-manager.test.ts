@@ -1013,3 +1013,72 @@ describe('createSyncManager — apply cross-account move (#32.3)', () => {
     expect(h.logouts()).toBe(1) // only the source connection was opened + released
   })
 })
+
+describe('POP3 wiring (#91)', () => {
+  /** A minimal manager wired for one pop3 account, with counters for both protocols. */
+  function pop3Harness(): {
+    manager: SyncManager
+    openPop3Fake: ReturnType<typeof vi.fn>
+    imapOpens: () => number
+    emitted: Array<{ channel: string; payload: unknown }>
+  } {
+    let imapOpens = 0
+    const emitted: Array<{ channel: string; payload: unknown }> = []
+    const fakeWindow = {
+      webContents: {
+        send: (channel: string, payload: unknown): void => void emitted.push({ channel, payload })
+      }
+    } as unknown as BrowserWindow
+    const openPop3Fake = vi.fn(async () => {
+      throw new Error('pop3 connect refused') // the path's error handling is what we assert
+    })
+    const manager = createSyncManager({
+      dao: {
+        accounts: { get: (id: number) => ({ id, provider: 'pop3' }) }
+      } as unknown as Dao,
+      store: {} as SecretStore,
+      attachmentStore: { save: () => '/x' } as unknown as SyncManagerDeps['attachmentStore'],
+      getWindow: () => fakeWindow,
+      openImap: (async () => {
+        imapOpens += 1
+        throw new Error('IMAP must not open for a pop3 account')
+      }) as unknown as SyncManagerDeps['openImap'],
+      openPop3: openPop3Fake as unknown as SyncManagerDeps['openPop3']
+    })
+    return { manager, openPop3Fake, imapOpens: (): number => imapOpens, emitted }
+  }
+
+  it('routes a pop3 account through the pop3 path — no IMAP open, no watch, progress emitted', async () => {
+    const { manager, imapOpens, emitted } = pop3Harness()
+
+    manager.start(7)
+    await vi.waitFor(() => {
+      // The pop3 branch logs the failure and emits a terminal progress event.
+      expect(
+        emitted.some(
+          (e) =>
+            e.channel === 'sync:progress' &&
+            (e.payload as { accountId: number; done: boolean }).accountId === 7 &&
+            (e.payload as { done: boolean }).done
+        )
+      ).toBe(true)
+    })
+    expect(imapOpens()).toBe(0) // the IMAP client was never opened for a pop3 account
+
+    // No IDLE watch for pop3 accounts — the request is a no-op.
+    manager.watch(7)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(imapOpens()).toBe(0)
+  })
+
+  it('cancelling a pop3 account disarms its poll timer', async () => {
+    const { manager, openPop3Fake } = pop3Harness()
+    manager.start(9)
+    expect(manager.cancel(9)).toBe(true)
+    // The poll was disarmed: without it the failing connect stops being retried, so
+    // the call count freezes.
+    const calls = openPop3Fake.mock.calls.length
+    await new Promise((r) => setTimeout(r, 30))
+    expect(openPop3Fake.mock.calls.length).toBe(calls)
+  })
+})

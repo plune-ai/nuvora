@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- POP3 accounts (#91). The manual account form gains a receive-protocol choice — IMAP
+  (recommended) or POP3 — and POP3 accounts sync by UIDL download: a hand-rolled protocol client
+  (password or OAuth via `AUTH PLAIN` carrying the XOAUTH2 blob, Gmail's POP3 path), new mail
+  fetched into the account's INBOX with bodies and attachments, dedupe by the server's unique-id.
+  The server copy is never deleted — POP3 has no undelete, so "leave mail on server" is the only
+  safe default — and there is no live push in POP3, so these accounts poll every five minutes
+  (plus the usual catch-up on launch). Local deletes keep working: they move mail to the local
+  Trash without touching the server.
 - Cross-cutting error handling and file logging (#59). The main process now keeps a structured
   JSON log at `<userData>/logs/nuvora.log` — every module's errors (sync, outbox, calendar,
   imports, Google) land there with scope, message and stack, mirrored to the console for

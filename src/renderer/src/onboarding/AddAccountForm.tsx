@@ -19,6 +19,7 @@ import {
 import './onboarding.css'
 
 interface FormState {
+  protocol: 'imap' | 'pop3'
   email: string
   displayName: string
   username: string
@@ -32,6 +33,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  protocol: 'imap',
   email: '',
   displayName: '',
   username: '',
@@ -54,6 +56,7 @@ function toInput(f: FormState): ManualAccountInput {
     displayName: f.displayName.trim() || undefined,
     username: f.username.trim() || f.email.trim(),
     password: f.password,
+    protocol: f.protocol,
     imap: { host: f.imapHost.trim(), port: Number(f.imapPort), secure: f.imapSecure },
     smtp: { host: f.smtpHost.trim(), port: Number(f.smtpPort), secure: f.smtpSecure }
   }
@@ -476,9 +479,34 @@ function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): Reac
         </p>
       ) : null}
 
+      {/* #91: receive protocol. POP3 is the honest label for "my provider only gives me
+          POP3" — the incoming server fields are the same, the sync is a UIDL download. */}
+      <div className="onb-protocol" role="radiogroup" aria-label="Receive protocol">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={form.protocol === 'imap'}
+          className={`onb-protocol__opt${form.protocol === 'imap' ? ' onb-protocol__opt--active' : ''}`}
+          onClick={() => set('protocol', 'imap')}
+        >
+          IMAP
+          <span className="onb-protocol__hint">recommended — folders, flags, live push</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={form.protocol === 'pop3'}
+          className={`onb-protocol__opt${form.protocol === 'pop3' ? ' onb-protocol__opt--active' : ''}`}
+          onClick={() => set('protocol', 'pop3')}
+        >
+          POP3
+          <span className="onb-protocol__hint">single inbox, polled every 5 minutes</span>
+        </button>
+      </div>
+
       <ServerFields
         server="IMAP"
-        caption="Incoming · IMAP"
+        caption={`Incoming · ${form.protocol === 'pop3' ? 'POP3' : 'IMAP'}`}
         origin={serverOrigin(detected.imap, {
           host: form.imapHost,
           port: form.imapPort,
