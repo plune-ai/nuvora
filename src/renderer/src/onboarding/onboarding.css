@@ -654,3 +654,37 @@
   color: var(--nv-text-muted);
   font-size: 12.5px;
 }
+
+/* #91: receive-protocol segmented control on the manual form. */
+.onb-protocol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.onb-protocol__opt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 10px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.onb-protocol__opt--active {
+  border-color: var(--nv-action);
+  background: var(--nv-selected);
+}
+
+.onb-protocol__hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--nv-text-muted);
+}

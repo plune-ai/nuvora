@@ -38,6 +38,7 @@ import {
   type SyncProgressEvent
 } from '@shared/ipc'
 import type { Dao } from '@main/db/dao'
+import type { Account } from '@main/db/models'
 import type { SecretStore } from '@main/accounts/secrets'
 import { emitToWindow } from '@main/ipc'
 import { buildMimeMessage } from '@main/mail/send'
@@ -45,6 +46,9 @@ import type { FlagChange, LabelChange, MoveChange } from '@main/mail/outbox'
 import { ensureBody, type AttachmentStore, type BodyClient } from './bodies'
 import { mergeReplyContext, REPLY_ENVELOPE_QUERY, type EnvelopeClient } from './reply-context'
 import { openImap } from './connection'
+import { openPop3 } from '@main/pop3/connection'
+import { pop3SyncAccount } from '@main/pop3/sync'
+import type { Pop3Client } from '@main/pop3/client'
 import { createConnectionLimiter } from './connection-limit'
 import { SyncCancelledError, syncAccount, type SyncClient } from './engine'
 import { watchFolder, type WatchClient } from './idle'
@@ -53,6 +57,8 @@ import { watchFolder, type WatchClient } from './idle'
 const SYNC_CONCURRENCY = 1
 
 /** Push-watcher reconnect backoff (#86): exponential from BASE, doubling up to MAX. */
+const POP3_POLL_MS = 5 * 60_000
+
 const WATCH_BACKOFF_BASE_MS = 1_000
 const WATCH_BACKOFF_MAX_MS = 5 * 60_000
 
@@ -158,6 +164,12 @@ export interface SyncManagerDeps {
   getWindow: () => BrowserWindow | null
   /** Injected for tests (fake IMAP). Defaults to the real {@link openImap}. */
   openImap?: typeof openImap
+  /**
+   * Injected for tests (#91). Defaults to the real POP3 connector — used only for
+   * provider 'pop3' accounts, whose "sweep" is a UIDL download and which have no IDLE
+   * (they poll on a timer instead).
+   */
+  openPop3?: (account: Account) => Promise<Pop3Client>
   /** Injected for tests. Defaults to the real {@link syncAccount}. */
   syncAccount?: typeof syncAccount
   /** Injected for tests (fake IDLE). Defaults to the real {@link watchFolder}. */
@@ -335,6 +347,48 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     const release = await connLimiter.acquire(accountId, controller.signal)
     if (!release) return // cancelled while queued for a connection permit — nothing opened yet
 
+    // #91: POP3 accounts take a UIDL download instead of the IMAP sweep — one synthetic
+    // folder, no server flags, no checkpointing (UIDL dedupe is the whole resume story).
+    if (account.provider === 'pop3') {
+      // Cancelled while queued for the permit → don't open at all (the abort landed
+      // between the entry check and here).
+      if (controller.signal.aborted) {
+        release()
+        return
+      }
+      const pop3 = deps.openPop3 ?? ((a: Account) => openPop3(a, deps.store))
+      try {
+        const client = await pop3(account)
+        try {
+          const stored = await pop3SyncAccount(
+            { dao: deps.dao, attachmentStore: deps.attachmentStore, connect: async () => client },
+            account
+          )
+          connError = undefined
+          // New-mail notification rides the sync:progress emit — feeds reload on it (#82).
+          emit({
+            accountId,
+            folder: 'INBOX',
+            folderIndex: 1,
+            folderCount: 1,
+            stored,
+            done: true
+          })
+        } finally {
+          await client.quit().catch(() => client.close())
+        }
+      } catch (error) {
+        if (!(error instanceof SyncCancelledError)) {
+          logger.error(`[sync] pop3 account ${accountId} failed:`, error)
+          connError = error instanceof Error ? error.message : String(error)
+        }
+        emit({ accountId, folder: null, folderIndex: 0, folderCount: 0, stored: 0, done: true })
+      } finally {
+        release()
+      }
+      return
+    }
+
     let client: Awaited<ReturnType<typeof openImap>> | undefined
     try {
       client = await openConn(account, deps.store)
@@ -370,6 +424,28 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     controllers.set(accountId, new AbortController())
     queue.push(accountId)
     pump()
+    armPop3Poll(accountId)
+  }
+
+  // #91: POP3 has no IDLE, so new mail arrives on a poll. One timer per pop3 account,
+  // armed the first time it starts — each tick is just start() again (the queue dedupes
+  // a tick landing mid-sweep). Cleared with the account's cancel.
+  const pop3Polls = new Map<number, ReturnType<typeof setInterval>>()
+  const armPop3Poll = (accountId: number): void => {
+    if (pop3Polls.has(accountId)) return
+    const account = deps.dao.accounts.get(accountId)
+    if (!account || account.provider !== 'pop3') return
+    pop3Polls.set(
+      accountId,
+      setInterval(() => start(accountId), POP3_POLL_MS)
+    )
+  }
+  const disarmPop3Poll = (accountId: number): void => {
+    const timer = pop3Polls.get(accountId)
+    if (timer != null) {
+      clearInterval(timer)
+      pop3Polls.delete(accountId)
+    }
   }
 
   // #85: hold INBOX open in IDLE on a *dedicated* connection so the server pushes new mail /
@@ -383,6 +459,12 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     void (async (): Promise<void> => {
       const account = deps.dao.accounts.get(accountId)
       if (!account) {
+        watchers.delete(accountId)
+        return
+      }
+      // #91: POP3 has no IDLE — these accounts poll (see the pop3 poll below), so a
+      // watch request is a no-op rather than a broken IMAP connection attempt.
+      if (account.provider === 'pop3') {
         watchers.delete(accountId)
         return
       }
@@ -856,6 +938,7 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
       const controller = controllers.get(accountId)
       if (!controller) return false
       controller.abort()
+      disarmPop3Poll(accountId) // #91: a cancelled pop3 account stops polling
       const queued = queue.indexOf(accountId)
       if (queued !== -1) {
         // Never started → its runOne (and cleanup) won't fire; drop it here.

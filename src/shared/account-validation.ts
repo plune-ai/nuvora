@@ -25,8 +25,10 @@ export function validateManualAccount(input: ManualAccountInput): string[] {
   if (!EMAIL_RE.test(input.email.trim())) errors.push('Enter a valid email address')
   if (!input.username.trim()) errors.push('Username is required')
   if (!input.password) errors.push('Password is required')
-  if (!input.imap.host.trim()) errors.push('IMAP host is required')
-  checkPort('IMAP', input.imap.port, errors)
+  // #91: the incoming-server label follows the chosen receive protocol.
+  const incoming = input.protocol === 'pop3' ? 'POP3' : 'IMAP'
+  if (!input.imap.host.trim()) errors.push(`${incoming} host is required`)
+  checkPort(incoming, input.imap.port, errors)
   if (!input.smtp.host.trim()) errors.push('SMTP host is required')
   checkPort('SMTP', input.smtp.port, errors)
   return errors

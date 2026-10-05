@@ -1,5 +1,6 @@
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
+import { connectPop3 } from '@main/pop3/client'
 import type { ConnectionTestResult, ManualAccountInput, ServerProbe } from '@shared/ipc'
 
 /**
@@ -19,6 +20,8 @@ const CONNECT_TIMEOUT_MS = 10_000
 export interface ProbeDeps {
   connectImap(input: ManualAccountInput): Promise<void>
   verifySmtp(input: ManualAccountInput): Promise<void>
+  /** #91: POP3 accounts probe their incoming server with the POP3 client, not imapflow. */
+  connectPop3Probe(input: ManualAccountInput): Promise<void>
 }
 
 async function realConnectImap(input: ManualAccountInput): Promise<void> {
@@ -55,17 +58,32 @@ async function realVerifySmtp(input: ManualAccountInput): Promise<void> {
   }
 }
 
-const DEFAULT_DEPS: ProbeDeps = { connectImap: realConnectImap, verifySmtp: realVerifySmtp }
+async function realConnectPop3(input: ManualAccountInput): Promise<void> {
+  const client = await connectPop3({
+    host: input.imap.host,
+    port: input.imap.port,
+    secure: input.imap.secure,
+    user: input.username,
+    password: input.password,
+    timeoutMs: CONNECT_TIMEOUT_MS
+  })
+  await client.quit()
+}
 
-/** Probe IMAP and SMTP concurrently; both outcomes are returned as data. */
+const DEFAULT_DEPS: ProbeDeps = {
+  connectImap: realConnectImap,
+  verifySmtp: realVerifySmtp,
+  connectPop3Probe: realConnectPop3
+}
+
+/** Probe the incoming server (IMAP or POP3, #91) and SMTP concurrently; both outcomes are data. */
 export async function testConnection(
   input: ManualAccountInput,
   deps: ProbeDeps = DEFAULT_DEPS
 ): Promise<ConnectionTestResult> {
-  const [imap, smtp] = await Promise.all([
-    toProbe(deps.connectImap(input)),
-    toProbe(deps.verifySmtp(input))
-  ])
+  const incoming =
+    input.protocol === 'pop3' ? deps.connectPop3Probe(input) : deps.connectImap(input)
+  const [imap, smtp] = await Promise.all([toProbe(incoming), toProbe(deps.verifySmtp(input))])
   return { imap, smtp }
 }
 

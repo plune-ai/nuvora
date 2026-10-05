@@ -956,6 +956,27 @@ Sync runs entirely in main; progress and new-mail events reach the renderer over
 push IPC channels (#89), and the UI reads the resulting state from the database
 through the DAO.
 
+### POP3 support (#91)
+
+POP3 lands bottom-up, like the IMAP sync did. The **client** (`src/main/pop3/client.ts`) is a
+hand-rolled line-protocol implementation — greeting, CAPA (best-effort), USER/PASS and
+`AUTH PLAIN` carrying the XOAUTH2 blob (Gmail's POP3 OAuth path), STAT/UIDL/LIST/RETR/TOP/DELE/
+NOOP/RSET/QUIT — with byte-unstuffing and a reply queue; the socket factory is injected so tests
+drive a scripted fake server over loopback. The **sync** (`src/main/pop3/sync.ts`) is UIDL-driven:
+hash the UIDL token to an unsigned-32-bit `uid` (FNV-1a; the (folder, uid) upsert makes the
+collision mode "one mail lost", never corrupt state), RETR only what isn't stored, write into the
+account's synthetic INBOX through the #80 body path, and **never DELE** — POP3 has no undelete,
+so the server copy is sacred.
+
+**Wiring** rides with it: the manual account form gains a receive-protocol choice (IMAP /
+POP3) — a POP3 account's receive server rides the `imap_*` columns while SMTP keeps its own —
+and the probe branches to the POP3 client for the incoming check. In the sync manager, a
+`provider === 'pop3'` account takes the UIDL-download path in place of the IMAP sweep, the IDLE
+watch is a no-op for it (no push in POP3), and a per-account five-minute poll timer drives
+`start()` again (a cancelled account disarms its poll). Credentials resolve through `openPop3` —
+the twin of `openImap`: password from the SecretStore, or a fresh access token from the
+AuthProvider wrapped into the base64 XOAUTH2 blob.
+
 ## Packaging
 
 `electron-builder.yml` configures installers for three platforms: Windows

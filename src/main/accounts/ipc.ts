@@ -80,7 +80,9 @@ function toOutlookAccount(email: string): NewAccount {
 function toNewAccount(input: ManualAccountInput): NewAccount {
   return {
     email: input.email.trim().toLowerCase(),
-    provider: 'imap',
+    // #91: a POP3 account's receive server rides the imap_* columns ("receive server"),
+    // while smtp_* stays the send path — POP3 is receive-only.
+    provider: input.protocol === 'pop3' ? 'pop3' : 'imap',
     auth_type: 'password',
     display_name: input.displayName?.trim() || null,
     imap_host: input.imap.host.trim(),

@@ -391,6 +391,11 @@ export interface ManualAccountInput {
   password: string
   imap: ServerConfig
   smtp: ServerConfig
+  /**
+   * Receive protocol (#91): IMAP by default. POP3 accounts store no server flags and
+   * sync by UIDL download — the imap* fields carry the POP3 server for them.
+   */
+  protocol?: 'imap' | 'pop3'
 }
 
 /** Outcome of probing a single server. Expected failures are data, not throws. */
