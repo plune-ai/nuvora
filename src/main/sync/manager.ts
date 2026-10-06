@@ -435,10 +435,11 @@ export function createSyncManager(deps: SyncManagerDeps): SyncManager {
     if (pop3Polls.has(accountId)) return
     const account = deps.dao.accounts.get(accountId)
     if (!account || account.provider !== 'pop3') return
-    pop3Polls.set(
-      accountId,
-      setInterval(() => start(accountId), POP3_POLL_MS)
-    )
+    const timer = setInterval(() => start(accountId), POP3_POLL_MS)
+    // Never hold the process open for a poll: the app's own windows/lifecycle keep it
+    // alive in production, and unit tests must not hang on a pending interval (#62).
+    timer.unref?.()
+    pop3Polls.set(accountId, timer)
   }
   const disarmPop3Poll = (accountId: number): void => {
     const timer = pop3Polls.get(accountId)

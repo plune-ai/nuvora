@@ -144,6 +144,12 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+// #62: E2E hook — redirect userData to a throwaway dir BEFORE anything reads it (the DB,
+// the logs sink, safeStorage). Playwright sets this per test instance; production never does.
+if (process.env['NUVORA_E2E_USER_DATA']) {
+  app.setPath('userData', process.env['NUVORA_E2E_USER_DATA'])
+}
+
 app.whenReady().then(() => {
   // Dev-only: pull the gitignored `.env` into process.env so the OAuth flow (#21)
   // sees GOOGLE_OAUTH_CLIENT_ID under `npm run dev`. Node auto-loads nothing. A
