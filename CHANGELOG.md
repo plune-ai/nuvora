@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Close-to-tray setting (#280, closing #93). A sidebar toggle cycles "Close: quit" /
+  "Close: to tray" — with tray mode, closing the window hides it (the tray's Show restores it),
+  while real quits (menu Quit, Cmd+Q) are never intercepted. The choice persists across
+  restarts; the default stays "quit", the semantics the app always had.
 - POP3 accounts (#91). The manual account form gains a receive-protocol choice — IMAP
   (recommended) or POP3 — and POP3 accounts sync by UIDL download: a hand-rolled protocol client
   (password or OAuth via `AUTH PLAIN` carrying the XOAUTH2 blob, Gmail's POP3 path), new mail

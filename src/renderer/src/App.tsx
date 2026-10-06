@@ -4,6 +4,7 @@ import { useIpcEvent } from './hooks/useIpcEvent'
 import AddAccount from './onboarding/AddAccount'
 import InboxApp from './inbox/InboxApp'
 import { applyTheme, loadThemePreference, resolveTheme, type ThemePreference } from './inbox/theme'
+import { loadCloseBehavior, type CloseBehavior } from './inbox/close-behavior'
 import SyncProgress from './components/SyncProgress'
 import SyncStatus from './components/SyncStatus'
 import OutboxStatus from './components/OutboxStatus'
@@ -16,6 +17,10 @@ function App(): React.JSX.Element | null {
   // `auto` follows the OS live via the matchMedia listener.
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     loadThemePreference(window.localStorage)
+  )
+  // #280: close behavior — localStorage is the store; InboxApp re-pushes it to main on boot.
+  const [closeBehavior, setCloseBehavior] = useState<CloseBehavior>(() =>
+    loadCloseBehavior(window.localStorage)
   )
 
   const refreshAccounts = useCallback((): void => {
@@ -62,7 +67,12 @@ function App(): React.JSX.Element | null {
       {accounts.length === 0 ? (
         <AddAccount themePreference={themePreference} onThemePreference={setThemePreference} />
       ) : (
-        <InboxApp themePreference={themePreference} onThemePreference={setThemePreference} />
+        <InboxApp
+          themePreference={themePreference}
+          onThemePreference={setThemePreference}
+          closeBehavior={closeBehavior}
+          onCloseBehavior={setCloseBehavior}
+        />
       )}
       <SyncStatus />
       <OutboxStatus />

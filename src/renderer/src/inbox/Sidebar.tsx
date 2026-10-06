@@ -14,6 +14,12 @@ import {
   themeLabel,
   type ThemePreference
 } from './theme'
+import {
+  closeBehaviorLabel,
+  saveCloseBehavior,
+  toggleCloseBehavior,
+  type CloseBehavior
+} from './close-behavior'
 import { LANES, loadVisibleLanes, saveVisibleLanes, toggleLane } from './lanes'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
@@ -65,6 +71,9 @@ export interface SidebarProps {
   /** Theme preference + its setter (#56): the sidebar hosts the cycle toggle. */
   themePreference?: ThemePreference
   onThemePreference?: (preference: ThemePreference) => void
+  /** Close behavior + setter (#280): the sidebar hosts the toggle; main is notified. */
+  closeBehavior: CloseBehavior
+  onCloseBehavior: (value: CloseBehavior) => void
   /** Open the .eml import modal (#95): parse exported messages into an account. */
   onImportMail?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
@@ -158,6 +167,8 @@ function Sidebar({
   onImportMail,
   themePreference,
   onThemePreference,
+  closeBehavior,
+  onCloseBehavior,
   integrations,
   openIntegration,
   onOpenIntegration,
@@ -659,6 +670,26 @@ function Sidebar({
           >
             <Icon name={themeIcon(themePreference)} className="sidebar__icon" />
             <span className="sidebar__label">{themeLabel(themePreference)}</span>
+          </button>
+        ) : null}
+
+        {/* #280: what closing the window does. Persisted here like the keymap/theme; main is
+            notified over shell:setCloseBehavior (main can't read this storage). */}
+        {onCloseBehavior ? (
+          <button
+            type="button"
+            className="sidebar__item"
+            onClick={() => {
+              const next = toggleCloseBehavior(closeBehavior)
+              saveCloseBehavior(window.localStorage, next)
+              onCloseBehavior(next)
+              window.mailAPI
+                .setCloseBehavior(next)
+                .catch((e) => console.error('[inbox] setCloseBehavior failed:', e))
+            }}
+          >
+            <Icon name="moon" className="sidebar__icon" />
+            <span className="sidebar__label">{closeBehaviorLabel(closeBehavior)}</span>
           </button>
         ) : null}
       </div>

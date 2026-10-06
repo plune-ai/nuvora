@@ -69,6 +69,14 @@ let integrationHost: IntegrationHost | undefined
  */
 let tray: Tray | undefined
 
+/**
+ * Close-to-tray (#280): when set (from the sidebar toggle), the main window's close hides it
+ * instead of quitting. A real quit — menu Quit, `app.quit()` — sets `quitting` first and is
+ * never intercepted.
+ */
+let closeToTray = false
+let quitting = false
+
 /** Create the tray icon (#93): left-click shows and focuses the window; menu is Show + Quit.
  *  Deliberately conservative — minimize-to-tray on close would be a settings decision and is
  *  NOT changed here: closing still quits (Windows/Linux) or stays (macOS), as before. */
@@ -110,6 +118,15 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+  })
+
+  // #280: with close-to-tray, a window close hides it — the tray's Show brings it back.
+  // Real quits set `quitting` via before-quit and pass straight through.
+  mainWindow.on('close', (event) => {
+    if (closeToTray && !quitting) {
+      event.preventDefault()
+      mainWindow.hide()
+    }
   })
 
   // Block in-app navigation away from the app origin and deny popup windows (#10).
@@ -464,6 +481,11 @@ app.whenReady().then(() => {
     // hasn't landed on disk yet fetches its message body first.
     readAttachment
   })
+  // #280: the sidebar's close-behavior toggle drives this flag; the default stays 'quit'.
+  handleIpc(ipcMain, IpcChannel.ShellSetCloseBehavior, ({ close }) => {
+    closeToTray = close === 'tray'
+  })
+
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)
@@ -588,6 +610,11 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// A real quit is starting — the window's close interception must stand down (#280).
+app.on('before-quit', () => {
+  quitting = true
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

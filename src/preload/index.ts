@@ -339,6 +339,10 @@ const mailAPI: NuvoraApi = {
   /** Print a message through the system dialog (#275). */
   printMessage: (messageId: number) => invokeIpc(IpcChannel.MailPrintMessage, { messageId }),
 
+  /** Set what closing the window does — quit, or hide to the tray (#280). */
+  setCloseBehavior: (close: 'quit' | 'tray') =>
+    invokeIpc(IpcChannel.ShellSetCloseBehavior, { close }),
+
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),
 
