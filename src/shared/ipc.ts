@@ -164,6 +164,8 @@ export const IpcChannel = {
   BackupRun: 'backup:run',
   /** Request/response: set what closing the window does — quit or hide to the tray (#280). */
   ShellSetCloseBehavior: 'shell:setCloseBehavior',
+  /** Fire-and-forget: open a message in its own window (#97). */
+  ShellOpenMessageWindow: 'shell:openMessageWindow',
   /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
   MailExportMessage: 'mail:exportMessage',
   /** Request/response: print a message via the system dialog (#275). */
@@ -1249,6 +1251,7 @@ export interface IpcRequestMap {
   }
   'backup:run': { request: void; response: BackupResult }
   'shell:setCloseBehavior': { request: { close: 'quit' | 'tray' }; response: void }
+  'shell:openMessageWindow': { request: { messageId: number }; response: void }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
   'mail:printMessage': { request: { messageId: number }; response: { printed: boolean } }
   'mail:printBody': { request: { messageId: number }; response: MessageBody | null }
