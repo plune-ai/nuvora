@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- In-app Help and a written user guide (#63/#64 slice). A sidebar "Help…" opens a modal with the
+  quick answers — accounts and re-auth, mail and import, calendar and invitations, privacy and
+  backups — written in the product's voice. The full guide lives at docs/user-guide.md: first
+  run, reading and replying, organization, accounts/backup, and a troubleshooting section
+  (expired Google sign-in, queued mail, calendar API errors, where the logs live).
 - E2E smoke tests with Playwright (#62, the foundation slice). Three Electron tests launch the
   real app against a throwaway profile and assert what the unit suite structurally cannot: the
   window boots to the provider-first onboarding (catching the "white rectangle" and broken-preload

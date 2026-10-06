@@ -2492,3 +2492,42 @@
   width: 18px;
   height: 18px;
 }
+
+/* Help modal (#64). */
+
+.help-modal {
+  width: min(560px, 100%);
+}
+
+.help-modal__body {
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.help-modal__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-modal__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.help-modal__list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--nv-text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-modal__footnote {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--nv-text-faint);
+}

@@ -32,6 +32,7 @@ import AddAccount from '../onboarding/AddAccount'
 import UndoSendBar from './UndoSendBar'
 import BackupModal from './BackupModal'
 import ImportMailModal from './ImportMailModal'
+import HelpModal from './HelpModal'
 import AccountsPanel from './AccountsPanel'
 import Icon from './icons'
 import { UNDO_SEND_SECONDS } from './undo-send'
@@ -195,6 +196,8 @@ function InboxApp({
   const [backingUp, setBackingUp] = useState(false)
   // #95: the .eml import modal — choose an account, pick files, main parses and stores.
   const [importingMail, setImportingMail] = useState(false)
+  // #64: the in-app help modal.
+  const [showingHelp, setShowingHelp] = useState(false)
   // #280: re-push the stored close behavior on boot — main can't read this storage and
   // holds the flag only in memory (per-session default stays 'quit').
   useEffect(() => {
@@ -921,6 +924,7 @@ function InboxApp({
         onManageAccounts={() => setManagingAccounts(true)}
         onBackup={() => setBackingUp(true)}
         onImportMail={() => setImportingMail(true)}
+        onHelp={() => setShowingHelp(true)}
         themePreference={themePreference}
         onThemePreference={onThemePreference}
         closeBehavior={closeBehavior}
@@ -1308,6 +1312,7 @@ function InboxApp({
       {importingMail ? (
         <ImportMailModal accounts={accounts} onClose={() => setImportingMail(false)} />
       ) : null}
+      {showingHelp ? <HelpModal onClose={() => setShowingHelp(false)} /> : null}
       {/* #214: the accounts panel — every account, how it signs in, and the one that needs a hand. */}
       {managingAccounts ? (
         <AccountsPanel
