@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { IntegrationSummary } from '@shared/ipc'
 import Icon from './icons'
+import { isIconName } from './icon-shapes'
 
 /**
  * The integration panel (#43): a placeholder box that reserves space for an embedded view.
@@ -57,7 +58,11 @@ function IntegrationPanel({ integration, onClose }: IntegrationPanelProps): Reac
     <section className="integration" aria-label={integration.name}>
       <header className="integration__header">
         <span className="integration__icon" aria-hidden="true">
-          {integration.icon}
+          {isIconName(integration.icon) ? (
+            <Icon name={integration.icon} className="integration__icon-svg" />
+          ) : (
+            integration.icon
+          )}
         </span>
         <span className="integration__name">{integration.name}</span>
         {integration.permissions.length > 0 ? (

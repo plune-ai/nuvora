@@ -3,6 +3,7 @@ import { useEscapeToClose } from '../hooks/useEscapeToClose'
 import type { CatalogIntegration } from '@shared/ipc'
 import { errorText } from './util'
 import Icon from './icons'
+import { isIconName } from './icon-shapes'
 
 /**
  * The integration catalog manager (#44): every app the sidebar could show, enabled or not, plus a
@@ -181,7 +182,11 @@ function IntegrationManager({ onChanged, onClose }: IntegrationManagerProps): Re
                     />
                   </label>
                   <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                    {entry.icon}
+                    {isIconName(entry.icon) ? (
+                      <Icon name={entry.icon} className="integration__icon-svg" />
+                    ) : (
+                      entry.icon
+                    )}
                   </span>
                   <span className="rules__item-body">
                     <span className="rules__item-name">{entry.name}</span>

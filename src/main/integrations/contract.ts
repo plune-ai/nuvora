@@ -26,7 +26,11 @@ export interface Integration {
   name: string
   /** The page to embed. Must be `https:` — see {@link isEmbeddableUrl}. */
   url: string
-  /** Emoji shown in the sidebar. Emoji rather than a remote image: no third-party fetch to render a button. */
+  /**
+   * Sidebar glyph. A Lucide line-icon NAME for the built-ins (the DS forbids emoji as
+   * icons); the renderer draws a known name via the icon set and falls back to raw text
+   * for anything else — custom apps may still carry a user-chosen glyph.
+   */
   icon: string
   /** Which permissions the integration is allowed to be granted; everything else is refused. */
   permissions: IntegrationPermission[]
@@ -41,21 +45,21 @@ export const BUILT_IN_INTEGRATIONS: Integration[] = [
     id: 'slack',
     name: 'Slack',
     url: 'https://app.slack.com/client',
-    icon: '💬',
+    icon: 'hash',
     permissions: ['notifications']
   },
   {
     id: 'telegram',
     name: 'Telegram',
     url: 'https://web.telegram.org/',
-    icon: '✈️',
+    icon: 'send',
     permissions: ['notifications']
   },
   {
     id: 'whatsapp',
     name: 'WhatsApp',
     url: 'https://web.whatsapp.com/',
-    icon: '🟢',
+    icon: 'messageCircle',
     permissions: ['notifications']
   },
   // The embedded "Google Calendar" built-in was removed (#222): signed out, calendar.google.com
@@ -66,21 +70,21 @@ export const BUILT_IN_INTEGRATIONS: Integration[] = [
     id: 'asana',
     name: 'Asana',
     url: 'https://app.asana.com/',
-    icon: '🔺',
+    icon: 'triangle',
     permissions: ['notifications']
   },
   {
     id: 'todoist',
     name: 'Todoist',
     url: 'https://app.todoist.com/',
-    icon: '✅',
+    icon: 'squareCheck',
     permissions: ['notifications']
   },
   {
     id: 'trello',
     name: 'Trello',
     url: 'https://trello.com/',
-    icon: '📋',
+    icon: 'trello',
     permissions: ['notifications']
   }
 ]

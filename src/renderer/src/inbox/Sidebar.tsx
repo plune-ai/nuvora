@@ -24,6 +24,7 @@ import { LANES, loadVisibleLanes, saveVisibleLanes, toggleLane } from './lanes'
 import { MESSAGE_DRAG_TYPE, readMessageDrag } from './dnd'
 import ContextMenu from './ContextMenu'
 import Icon from './icons'
+import { isIconName } from './icon-shapes'
 
 /**
  * What the message feed is scoped to: every account's INBOX, one account's INBOX, all drafts
@@ -596,7 +597,11 @@ function Sidebar({
                   onClick={() => onOpenIntegration?.(integration.id)}
                 >
                   <span className="sidebar__square sidebar__square--app" aria-hidden="true">
-                    {integration.icon}
+                    {isIconName(integration.icon) ? (
+                      <Icon name={integration.icon} className="sidebar__icon" />
+                    ) : (
+                      integration.icon
+                    )}
                   </span>
                   <span className="sidebar__label">{integration.name}</span>
                   {showBadge ? (
