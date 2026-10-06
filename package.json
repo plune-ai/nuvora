@@ -23,7 +23,8 @@
     "build:unpack": "npm run pack",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
-    "build:linux": "electron-vite build && electron-builder --linux"
+    "build:linux": "electron-vite build && electron-builder --linux",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@azure/msal-node": "^6.0.0",
@@ -42,6 +43,7 @@
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@electron/rebuild": "^4.2.0",
     "@fontsource-variable/inter": "^5.3.0",
+    "@playwright/test": "^1.63.0",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.3",
     "@types/nodemailer": "^8.0.1",

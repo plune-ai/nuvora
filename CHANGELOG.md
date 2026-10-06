@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- E2E smoke tests with Playwright (#62, the foundation slice). Three Electron tests launch the
+  real app against a throwaway profile and assert what the unit suite structurally cannot: the
+  window boots to the provider-first onboarding (catching the "white rectangle" and broken-preload
+  classes of regression), the theme toggle walks its cycle through the document root, and the
+  manual account form validates before storing anything — targeted by row label so a test never
+  starts a real OAuth flow. The main process honors a `NUVORA_E2E_USER_DATA` redirect set before
+  launch. Runs as `npm run test:e2e` locally and as an xvfb job in CI on Linux.
 - Line icons for the app catalog (#259, scope 3). The design system forbids emoji as icons; the
   built-in apps (Slack, Telegram, WhatsApp, Asana, Todoist, Trello) now carry Lucide line-icon
   names in the catalog seed — five shapes added to the icon set — and the sidebar, panels and the
