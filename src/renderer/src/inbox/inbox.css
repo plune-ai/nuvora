@@ -2486,3 +2486,9 @@
   color: var(--nv-text-muted);
   font-size: 12px;
 }
+
+/* Integration glyph rendered as a line icon (built-ins) rather than a text glyph. */
+.integration__icon-svg {
+  width: 18px;
+  height: 18px;
+}

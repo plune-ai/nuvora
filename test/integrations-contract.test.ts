@@ -165,3 +165,12 @@ describe('the productivity built-ins (#49)', () => {
     expect(new Set(partitions).size).toBe(partitions.length)
   })
 })
+
+describe('built-in icons as line-icon names (#259 scope 3)', () => {
+  it('names a line icon per built-in — no emoji glyphs in the catalog seed', () => {
+    for (const built of BUILT_IN_INTEGRATIONS) {
+      expect(built.icon).toMatch(/^[a-z][a-zA-Z]+$/)
+      expect(built.icon).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+    }
+  })
+})

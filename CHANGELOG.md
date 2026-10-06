@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Line icons for the app catalog (#259, scope 3). The design system forbids emoji as icons; the
+  built-in apps (Slack, Telegram, WhatsApp, Asana, Todoist, Trello) now carry Lucide line-icon
+  names in the catalog seed — five shapes added to the icon set — and the sidebar, panels and the
+  catalog manager draw a known name through the icon set, falling back to raw text for custom
+  apps that carry a user-chosen glyph. The seed refresh updates existing installs on launch.
+- Line icons for the app catalog (#259, scope 3). The design system forbids emoji as icons; the
+  built-in apps (Slack, Telegram, WhatsApp, Asana, Todoist, Trello) now carry Lucide line-icon
+  names in the catalog seed — five shapes added to the icon set — and the sidebar, panels and the
+  catalog manager draw a known name through the icon set, falling back to raw text for custom
+  apps that carry a user-chosen glyph. The seed refresh updates existing installs on launch.
 - Open a message in its own window (#282, the last slice of #97). An "Open in window" action in
   the reading pane pops the message out — keep one mail visible while scanning others. The window
   runs the same renderer (hash-routed to a standalone reading view, so tokens, themes and the
