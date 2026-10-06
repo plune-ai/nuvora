@@ -486,6 +486,29 @@ app.whenReady().then(() => {
     closeToTray = close === 'tray'
   })
 
+  // #97: open a message in its own window — the same renderer, hash-routed to a standalone
+  // reading view. Same security posture as the main window; close-to-tray deliberately
+  // applies only to the MAIN window (a message window's close is a plain close).
+  const openMessageWindows = new Set<BrowserWindow>()
+  handleIpc(ipcMain, IpcChannel.ShellOpenMessageWindow, ({ messageId }) => {
+    const win = new BrowserWindow({
+      width: 720,
+      height: 800,
+      show: false,
+      autoHideMenuBar: true,
+      webPreferences: secureWebPreferences(join(__dirname, '../preload/index.js'))
+    })
+    openMessageWindows.add(win)
+    win.on('closed', () => openMessageWindows.delete(win))
+    installNavigationGuards(win.webContents)
+    win.on('ready-to-show', () => win.show())
+    void (
+      is.dev && process.env['ELECTRON_RENDERER_URL']
+        ? win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#message=${messageId}`)
+        : win.loadFile(join(__dirname, '../renderer/index.html'), { hash: `message=${messageId}` })
+    ).catch((e) => console.error('[mail] message window load failed:', e))
+  })
+
   // Cancel an in-flight initial sync (#82) — the checkpoint keeps partial state resumable.
   handleIpc(ipcMain, IpcChannel.SyncCancel, ({ accountId }) => ({
     cancelled: syncManager.cancel(accountId)

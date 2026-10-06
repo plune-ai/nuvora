@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Open a message in its own window (#282, the last slice of #97). An "Open in window" action in
+  the reading pane pops the message out — keep one mail visible while scanning others. The window
+  runs the same renderer (hash-routed to a standalone reading view, so tokens, themes and the
+  font all apply), renders the thread like the pane — bodies, attachments, invite cards, and
+  working Print/Export — and is deliberately read-focused: replying stays in the main window's
+  composer, which owns drafts, signatures and the outbox surface. Disposable by design: closing
+  it loses nothing.
 - Close-to-tray setting (#280, closing #93). A sidebar toggle cycles "Close: quit" /
   "Close: to tray" — with tray mode, closing the window hides it (the tray's Show restores it),
   while real quits (menu Quit, Cmd+Q) are never intercepted. The choice persists across

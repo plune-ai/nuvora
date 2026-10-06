@@ -286,6 +286,12 @@ function MessageContent({
       .catch((e) => console.error('[inbox] message print failed:', e))
       .finally(() => setBusy((cur) => (cur === id ? null : cur)))
   }
+  // #97: pop this message out into its own window — keep it visible while scanning others.
+  const openInWindow = (id: number): void => {
+    void window.mailAPI
+      .openMessageWindow(id)
+      .catch((e) => console.error('[inbox] open window failed:', e))
+  }
   const download = (id: number): void => {
     setBusy(id)
     window.mailAPI
@@ -312,6 +318,13 @@ function MessageContent({
           onClick={() => onReply(messageId, 'replyAll')}
         >
           Reply all
+        </button>
+        <button
+          type="button"
+          className="thread-msg__action"
+          onClick={() => openInWindow(messageId)}
+        >
+          Open in window
         </button>
         <button
           type="button"

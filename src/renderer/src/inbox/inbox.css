@@ -2421,3 +2421,68 @@
   outline: 2px solid var(--nv-action);
   outline-offset: 2px;
 }
+
+/* Standalone message window (#97). */
+
+.msg-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+}
+
+.msg-window__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+}
+
+.msg-window__subject {
+  flex: 1 1 auto;
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-window__body {
+  flex: 1 1 auto;
+  padding: 8px 16px 24px;
+}
+
+.msg-window__row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid var(--nv-border);
+  background: transparent;
+  color: var(--nv-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.msg-window__row:hover {
+  background: var(--nv-hover);
+}
+
+.msg-window__sender {
+  font-weight: 600;
+}
+
+.msg-window__date {
+  margin-left: auto;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}

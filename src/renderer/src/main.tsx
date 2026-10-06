@@ -4,6 +4,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from '@renderer/App'
 import { applyTheme, loadThemePreference, resolveTheme } from '@renderer/inbox/theme'
+import MessageWindow from '@renderer/inbox/MessageWindow'
+import { messageIdFromHash } from '@renderer/inbox/message-route'
 
 // #56: stamp the resolved theme before the first paint. App applies it too, but from an effect
 // that runs after mount — long enough to flash the light palette on a dark launch. Same storage
@@ -16,9 +18,13 @@ applyTheme(
   )
 )
 
+// #97: a message window was opened with #message=<id> — render the standalone reading
+// view instead of the app shell. Same renderer, same tokens/theme stamp above.
+const messageRoute = messageIdFromHash(window.location.hash)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {messageRoute != null ? <MessageWindow messageId={messageRoute} /> : <App />}
   </StrictMode>
 )
 

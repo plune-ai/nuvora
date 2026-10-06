@@ -231,6 +231,8 @@ export interface NuvoraApi {
   printMessage: (messageId: number) => Promise<{ printed: boolean }>
   /** Set what closing the window does — quit, or hide to the tray (#280). */
   setCloseBehavior: (close: 'quit' | 'tray') => Promise<void>
+  /** Open a message in its own window (#97). */
+  openMessageWindow: (messageId: number) => Promise<void>
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => Promise<ImportEmlResult>
   /** Cancel an account's in-flight initial sync (#82). */

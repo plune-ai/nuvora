@@ -343,6 +343,10 @@ const mailAPI: NuvoraApi = {
   setCloseBehavior: (close: 'quit' | 'tray') =>
     invokeIpc(IpcChannel.ShellSetCloseBehavior, { close }),
 
+  /** Open a message in its own window (#97). */
+  openMessageWindow: (messageId: number) =>
+    invokeIpc(IpcChannel.ShellOpenMessageWindow, { messageId }),
+
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),
 
