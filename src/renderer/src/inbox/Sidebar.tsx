@@ -77,6 +77,8 @@ export interface SidebarProps {
   onCloseBehavior: (value: CloseBehavior) => void
   /** Open the .eml import modal (#95): parse exported messages into an account. */
   onImportMail?: () => void
+  /** Open the in-app user guide (#64). */
+  onHelp?: () => void
   /** Integrations available to embed (#43); each is a button that opens its panel. */
   integrations?: IntegrationSummary[]
   /** Which integration's panel is open, if any. */
@@ -166,6 +168,7 @@ function Sidebar({
   onManageAccounts,
   onBackup,
   onImportMail,
+  onHelp,
   themePreference,
   onThemePreference,
   closeBehavior,
@@ -650,6 +653,14 @@ function Sidebar({
           <button type="button" className="sidebar__item" onClick={onBackup}>
             <Icon name="shield" className="sidebar__icon" />
             <span className="sidebar__label">Backup…</span>
+          </button>
+        ) : null}
+
+        {/* #64: the user guide, in-app. */}
+        {onHelp ? (
+          <button type="button" className="sidebar__item" onClick={onHelp}>
+            <span className="sidebar__square sidebar__square--rules" aria-hidden="true" />
+            <span className="sidebar__label">Help…</span>
           </button>
         ) : null}
 
