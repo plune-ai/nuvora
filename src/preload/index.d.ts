@@ -229,6 +229,8 @@ export interface NuvoraApi {
   exportMessage: (messageId: number) => Promise<DownloadResult>
   /** Print a message through the system dialog (#275). */
   printMessage: (messageId: number) => Promise<{ printed: boolean }>
+  /** Set what closing the window does — quit, or hide to the tray (#280). */
+  setCloseBehavior: (close: 'quit' | 'tray') => Promise<void>
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => Promise<ImportEmlResult>
   /** Cancel an account's in-flight initial sync (#82). */

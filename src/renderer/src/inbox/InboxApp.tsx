@@ -36,6 +36,7 @@ import AccountsPanel from './AccountsPanel'
 import Icon from './icons'
 import { UNDO_SEND_SECONDS } from './undo-send'
 import type { ThemePreference } from './theme'
+import { loadCloseBehavior, type CloseBehavior } from './close-behavior'
 import { loadKeyMap, resolveAction, saveKeyMap, type KeyMap } from './shortcuts'
 import { applyFlagsEvent } from './flags'
 import { applyLabelsEvent } from './labels'
@@ -137,9 +138,17 @@ export interface InboxAppProps {
   /** Theme preference + setter (#56), owned by App; the sidebar hosts the toggle. */
   themePreference?: ThemePreference
   onThemePreference?: (preference: ThemePreference) => void
+  /** Close behavior + setter (#280), owned here (localStorage); the sidebar hosts the toggle. */
+  closeBehavior: CloseBehavior
+  onCloseBehavior: (value: CloseBehavior) => void
 }
 
-function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.JSX.Element {
+function InboxApp({
+  themePreference,
+  onThemePreference,
+  closeBehavior,
+  onCloseBehavior
+}: InboxAppProps): React.JSX.Element {
   const [accounts, setAccounts] = useState<AccountSummary[]>([])
   const [messages, setMessages] = useState<ListMessage[]>([])
   const [selected, setSelected] = useState<InboxSelection>('all')
@@ -186,6 +195,15 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
   const [backingUp, setBackingUp] = useState(false)
   // #95: the .eml import modal — choose an account, pick files, main parses and stores.
   const [importingMail, setImportingMail] = useState(false)
+  // #280: re-push the stored close behavior on boot — main can't read this storage and
+  // holds the flag only in memory (per-session default stays 'quit').
+  useEffect(() => {
+    const stored = loadCloseBehavior(window.localStorage)
+    onCloseBehavior(stored)
+    window.mailAPI
+      .setCloseBehavior(stored)
+      .catch((e) => console.error('[inbox] boot setCloseBehavior failed:', e))
+  }, [onCloseBehavior])
   // #41: the message whose thread should open with its inline reply box already up. Cleared once
   // the pane has consumed it, so re-opening the same thread later doesn't reopen the box.
   const [replyOnOpen, setReplyOnOpen] = useState<number | null>(null)
@@ -905,6 +923,8 @@ function InboxApp({ themePreference, onThemePreference }: InboxAppProps): React.
         onImportMail={() => setImportingMail(true)}
         themePreference={themePreference}
         onThemePreference={onThemePreference}
+        closeBehavior={closeBehavior}
+        onCloseBehavior={onCloseBehavior}
         integrations={integrations}
         openIntegration={activeIntegration ? activeIntegration.id : null}
         integrationBadges={integrationBadges}
