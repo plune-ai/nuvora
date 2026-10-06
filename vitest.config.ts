@@ -17,6 +17,9 @@ export default defineConfig({
     pool: 'forks',
     poolOptions: {
       forks: { execArgv: ['--experimental-sqlite'] }
-    }
+    },
+    // The Playwright specs under e2e/ run in Electron via `npm run test:e2e`, not here —
+    // without this exclusion Vitest picks up `*.spec.ts` and crashes on its test API.
+    exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**']
   }
 })

@@ -1069,6 +1069,7 @@ describe('POP3 wiring (#91)', () => {
     manager.watch(7)
     await new Promise((r) => setTimeout(r, 20))
     expect(imapOpens()).toBe(0)
+    manager.cancel(7) // hygiene: disarm the poll timer
   })
 
   it('cancelling a pop3 account disarms its poll timer', async () => {
