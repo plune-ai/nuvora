@@ -233,6 +233,8 @@ export interface NuvoraApi {
   setCloseBehavior: (close: 'quit' | 'tray') => Promise<void>
   /** Open a message in its own window (#97). */
   openMessageWindow: (messageId: number) => Promise<void>
+  /** Stage a backup restore; the app quits and applies on next launch (#94). */
+  startRestore: () => Promise<RestoreStartResult>
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => Promise<ImportEmlResult>
   /** Cancel an account's in-flight initial sync (#82). */

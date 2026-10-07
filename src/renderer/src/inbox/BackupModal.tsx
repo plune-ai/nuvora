@@ -15,6 +15,32 @@ function BackupModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [result, setResult] = useState<
     { ok: true; path: string } | { ok: false; message: string } | null
   >(null)
+  // #94: the restore half — stage the chosen backup and quit; it applies on next launch.
+  const [restoring, setRestoring] = useState(false)
+  const [restoreNote, setRestoreNote] = useState<string | null>(null)
+
+  const runRestore = (): void => {
+    setRestoring(true)
+    setRestoreNote(null)
+    window.mailAPI
+      .startRestore()
+      .then((r) => {
+        setRestoring(false)
+        if (r.ok && r.staged) {
+          setRestoreNote('Restore staged — Nuvora will close now. Reopen it to finish the restore.')
+          // Give the note a beat to render, then quit via the staged path's own quit.
+          setTimeout(() => window.close(), 1200)
+        } else if (r.ok) {
+          setRestoreNote('Restore cancelled.')
+        } else {
+          setRestoreNote(r.message)
+        }
+      })
+      .catch((e) => {
+        setRestoring(false)
+        setRestoreNote(errorText(e))
+      })
+  }
 
   const run = (): void => {
     setRunning(true)
@@ -73,6 +99,28 @@ function BackupModal({ onClose }: { onClose: () => void }): React.JSX.Element {
           </button>
           <button type="button" className="compose__send" disabled={running} onClick={run}>
             {running ? 'Backing up…' : result?.ok ? 'Back up again' : 'Choose folder…'}
+          </button>
+        </footer>
+        <footer className="compose__footer cal-editor__footer backup-modal__restore">
+          <div className="backup-modal__restore-text">
+            <strong>Restore from backup…</strong>
+            <span>
+              Replaces the current mail store with a backup on the next launch. The current store is
+              kept in a safety folder. Nuvora closes to apply it.
+            </span>
+            {restoreNote ? (
+              <span className="backup-modal__restore-note" role="status">
+                {restoreNote}
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="inbox-bulkbar__btn"
+            disabled={restoring}
+            onClick={runRestore}
+          >
+            {restoring ? 'Staging…' : 'Restore…'}
           </button>
         </footer>
       </div>

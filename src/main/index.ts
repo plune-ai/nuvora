@@ -49,6 +49,7 @@ import { createFsAttachmentStore } from '@main/sync/bodies'
 import { IpcChannel, type DownloadResult, type PickedAttachment } from '@shared/ipc'
 import { buildPrintDocument } from '@shared/print-document'
 import { fileLogger as logger } from './log-sink'
+import { applyPendingRestore, defaultFs as restoreFs, stageRestore } from './restore'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -182,6 +183,14 @@ app.whenReady().then(() => {
 
   // Apply the baseline Content-Security-Policy to all renderer responses (#10).
   installContentSecurityPolicy(session.defaultSession, is.dev)
+
+  // #94: apply a staged backup restore BEFORE the database opens — replacing a live
+  // SQLite file is how you corrupt a store. Failures log and boot normally (the safety
+  // copies keep the previous state reversible).
+  const restored = applyPendingRestore(restoreFs, app.getPath('userData'))
+  if (!restored.ok) logger.error(`[restore] ${restored.message}`)
+  else if (restored.safetyDir)
+    logger.info(`[restore] applied; previous store kept at ${restored.safetyDir}`)
 
   // Open the local SQLite engine in the main process (#11). Schema/DAO are #17/#18.
   const dao = createDao(initDatabase())
@@ -490,6 +499,32 @@ app.whenReady().then(() => {
   // #280: the sidebar's close-behavior toggle drives this flag; the default stays 'quit'.
   handleIpc(ipcMain, IpcChannel.ShellSetCloseBehavior, ({ close }) => {
     closeToTray = close === 'tray'
+  })
+
+  // #94: stage a backup restore into restore-pending/ and quit — the next launch applies
+  // it before the database opens. The dialog is the injected seam (like backup's).
+  handleIpc(ipcMain, IpcChannel.RestoreStart, async () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const options: OpenDialogOptions = {
+      title: 'Choose the backup folder to restore',
+      properties: ['openDirectory']
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { ok: true, staged: false }
+    }
+    const result = stageRestore(restoreFs, {
+      userData: app.getPath('userData'),
+      backupDir: picked.filePaths[0]
+    })
+    if (result.ok) {
+      logger.info(`[restore] staged from ${picked.filePaths[0]}; quitting to apply`)
+      // A real quit: before-quit stands down the close-to-tray interception (#280).
+      app.quit()
+    }
+    return result.ok ? { ok: true, staged: true } : { ok: false, message: result.message }
   })
 
   // #97: open a message in its own window — the same renderer, hash-routed to a standalone

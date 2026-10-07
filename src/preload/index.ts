@@ -347,6 +347,9 @@ const mailAPI: NuvoraApi = {
   openMessageWindow: (messageId: number) =>
     invokeIpc(IpcChannel.ShellOpenMessageWindow, { messageId }),
 
+  /** Stage a backup restore; the app quits and applies on next launch (#94). */
+  startRestore: () => invokeIpc(IpcChannel.RestoreStart, undefined),
+
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),
 

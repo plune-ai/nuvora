@@ -12,7 +12,7 @@ const SECTIONS: { title: string; items: string[] }[] = [
     items: [
       'Add account… connects another mailbox — Google, Microsoft, or any IMAP/POP3 server.',
       'A Google sign-in that expired is fixed by signing in again via Add account… — your mail is not affected.',
-      'Backup… copies your mail database and attachments to a folder you choose. Run it now and then.'
+      'Backup… copies your mail database and attachments to a folder you choose. Restore… puts a chosen backup back — Nuvora closes, applies it on the next launch, and keeps the replaced store in a safety folder.'
     ]
   },
   {

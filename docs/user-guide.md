@@ -39,7 +39,9 @@ lives on this machine, and nothing is sent anywhere except your own mail servers
 - **Add account…** connects another mailbox any time. Re-running sign-in for an
   account whose Google login expired refreshes it — nothing is lost.
 - **Backup…** copies your mail database and attachments to a folder you choose.
-  Do it now and then; the backup restores on this machine.
+  Do it now and then. **Restore** puts a chosen backup back: Nuvora stages it, closes,
+  and applies it on the next launch — the current store is kept in a safety folder, so
+  a restore is reversible. Restores work on the machine that made the backup.
 - Settings (**⚙ Close / theme** rows in the sidebar) — the theme follows your system
   or can be pinned light/dark; closing the window can quit the app or hide it to the
   tray.
