@@ -164,6 +164,8 @@ export const IpcChannel = {
   BackupRun: 'backup:run',
   /** Request/response: set what closing the window does — quit or hide to the tray (#280). */
   ShellSetCloseBehavior: 'shell:setCloseBehavior',
+  /** Request/response: stage a backup restore; the app quits and applies on next launch (#94). */
+  RestoreStart: 'restore:start',
   /** Fire-and-forget: open a message in its own window (#97). */
   ShellOpenMessageWindow: 'shell:openMessageWindow',
   /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
@@ -1006,6 +1008,12 @@ export interface InvitePreview {
 export type BackupResult = { ok: true; path: string } | { ok: false; message: string }
 
 /**
+ * Result of staging a backup restore (#94): `staged` means the app will close and apply
+ * the restore on next launch; a refusal (not a backup folder, staging failure) is data.
+ */
+export type RestoreStartResult = { ok: true; staged: boolean } | { ok: false; message: string }
+
+/**
  * Result of an .eml import (#95/#234): how many files became messages, how many were
  * skipped (malformed or already imported — a cancel also lands here with zeros), and
  * which folder received them.
@@ -1252,6 +1260,7 @@ export interface IpcRequestMap {
   'backup:run': { request: void; response: BackupResult }
   'shell:setCloseBehavior': { request: { close: 'quit' | 'tray' }; response: void }
   'shell:openMessageWindow': { request: { messageId: number }; response: void }
+  'restore:start': { request: void; response: RestoreStartResult }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
   'mail:printMessage': { request: { messageId: number }; response: { printed: boolean } }
   'mail:printBody': { request: { messageId: number }; response: MessageBody | null }

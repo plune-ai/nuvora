@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Backup restore (#296, closing #94). The backup modal gains a restore half: pick a backup
+  folder, and Nuvora stages it — copying the database and attachments into a pending directory
+  — then closes; the next launch applies the staging _before_ the database opens (replacing a
+  live SQLite file is how you corrupt a store). The current store is kept in a timestamped
+  safety folder, so a restore is reversible; a bare backup leaves no attachments behind (the
+  restored state matches the backup exactly), and a broken hand-off clears itself and boots
+  normally. The safeStorage caveat carries over: backups restore on the machine that made them.
 - In-app Help and a written user guide (#63/#64 slice). A sidebar "Help…" opens a modal with the
   quick answers — accounts and re-auth, mail and import, calendar and invitations, privacy and
   backups — written in the product's voice. The full guide lives at docs/user-guide.md: first
