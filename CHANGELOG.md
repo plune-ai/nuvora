@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Speed Reader (#55). A "Speed read" action in the reading pane opens a full-screen RSVP
+  overlay that flashes the message one word at a time — the pacing is weighted, so sentence
+  ends pause and long words hold longer, with paragraph breaks as beats of their own. Quoted
+  replies, quote lead-ins and signature blocks are stripped before reading. Space toggles
+  play/pause, Escape closes, the slider sets 200–800 words per minute, and the progress bar
+  tracks the pass.
 - AI assistance (#51/#52). A provider layer reads `AI_PROVIDER` (anthropic, openai, or
   openrouter — the OpenAI-compatible format), the matching key and model from the environment;
   the key stays in the main process and never crosses to the renderer. Two affordances, violet

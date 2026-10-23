@@ -2602,3 +2602,100 @@
   border-left-color: var(--nv-danger);
   color: var(--nv-danger);
 }
+
+/* Speed Reader (#55): full-screen RSVP overlay. */
+
+.speed-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+}
+
+.speed-reader__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.speed-reader__wpm,
+.speed-reader__progress-label {
+  font-size: 13px;
+  color: var(--nv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-reader__stage {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 10%;
+}
+
+.speed-reader__word {
+  font-size: 44px;
+  font-weight: 600;
+  text-align: center;
+  word-break: break-word;
+}
+
+.speed-reader__word--beat {
+  color: var(--nv-text-faint);
+  font-size: 28px;
+}
+
+.speed-reader__done {
+  font-size: 16px;
+  color: var(--nv-text-muted);
+}
+
+.speed-reader__controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.speed-reader__play {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--nv-border);
+  border-radius: 50%;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  cursor: pointer;
+}
+
+.speed-reader__play:hover {
+  background: var(--nv-hover);
+}
+
+.speed-reader__slider {
+  flex: 0 0 180px;
+}
+
+.speed-reader__bar {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--nv-border);
+  overflow: hidden;
+}
+
+.speed-reader__bar-fill {
+  height: 100%;
+  background: var(--nv-action);
+  transition: width 120ms linear;
+}
