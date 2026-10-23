@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Privacy Hub preferences (#54). The "Show images" opt-in now remembers per message —
+  re-opening the same message loads its images without asking again — and offers "Always for
+  <sender>", an allow-list of trusted senders whose images always load. Both live in
+  localStorage; the CSP remains the gate, and tracking-pixel detection still reports what was
+  blocked whenever images stay blocked.
 - Speed Reader (#55). A "Speed read" action in the reading pane opens a full-screen RSVP
   overlay that flashes the message one word at a time — the pacing is weighted, so sentence
   ends pause and long words hold longer, with paragraph breaks as beats of their own. Quoted

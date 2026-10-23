@@ -223,6 +223,7 @@ function ThreadView({
                   <MessageContent
                     state={bodies[m.id]}
                     messageId={m.id}
+                    fromAddress={m.fromAddress}
                     onReply={onReply}
                     onQuickReply={setReplyingTo}
                     replying={replyingTo === m.id}
@@ -243,6 +244,7 @@ function ThreadView({
 function MessageContent({
   state,
   messageId,
+  fromAddress,
   onReply,
   onQuickReply,
   replying,
@@ -251,6 +253,7 @@ function MessageContent({
 }: {
   state: BodyState | undefined
   messageId: number
+  fromAddress: string | null
   onReply: (messageId: number, mode: ReplyMode, text?: string) => void
   /** Open the inline reply box under this message (#41). */
   onQuickReply: (messageId: number) => void
@@ -388,7 +391,12 @@ function MessageContent({
           onSent={onSent}
         />
       ) : null}
-      <BodyFrame html={body.bodyHtml} text={body.bodyText} />
+      <BodyFrame
+        html={body.bodyHtml}
+        text={body.bodyText}
+        messageId={messageId}
+        fromAddress={fromAddress}
+      />
       {/* #50: an .ics / text-calendar attachment is an invitation — parsed and offered
           as RSVP buttons (or a plain "Add to calendar") above the file list. The file
           itself stays downloadable below either way. */}
