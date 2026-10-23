@@ -153,7 +153,12 @@ function MessageWindow({ messageId }: { messageId: number }): React.JSX.Element 
                   ) : null}
                   {b.status === 'ready' && b.body ? (
                     <>
-                      <BodyFrame html={b.body.bodyHtml} text={b.body.bodyText} />
+                      <BodyFrame
+                        html={b.body.bodyHtml}
+                        text={b.body.bodyText}
+                        messageId={m.id}
+                        fromAddress={m.fromAddress}
+                      />
                       {invites.length > 0 ? (
                         <div className="invite-cards">
                           {invites.map((a) => (
