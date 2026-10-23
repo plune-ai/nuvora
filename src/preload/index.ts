@@ -350,6 +350,11 @@ const mailAPI: NuvoraApi = {
   /** Stage a backup restore; the app quits and applies on next launch (#94). */
   startRestore: () => invokeIpc(IpcChannel.RestoreStart, undefined),
 
+  /** AI (#51/#52): availability, a thread summary, a drafted reply. */
+  aiAvailable: () => invokeIpc(IpcChannel.AiAvailable, undefined),
+  aiSummarize: (messageId: number) => invokeIpc(IpcChannel.AiSummarize, { messageId }),
+  aiDraftReply: (messageId: number) => invokeIpc(IpcChannel.AiDraftReply, { messageId }),
+
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),
 

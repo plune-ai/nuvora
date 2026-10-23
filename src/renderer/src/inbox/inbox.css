@@ -2556,3 +2556,49 @@
 .backup-modal__restore-note {
   color: var(--nv-attention) !important;
 }
+
+/* AI affordances (#51/#52): violet is reserved for AI by the design system. */
+
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  margin-left: auto;
+  border: 1px solid var(--nv-ai);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nv-ai);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-chip:hover:not(:disabled) {
+  background: var(--nv-ai-bg);
+}
+
+.ai-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ai-block {
+  margin: 8px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--nv-border);
+  border-left: 3px solid var(--nv-ai);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ai-block--error {
+  border-left-color: var(--nv-danger);
+  color: var(--nv-danger);
+}

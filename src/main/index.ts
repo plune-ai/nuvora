@@ -50,6 +50,8 @@ import { IpcChannel, type DownloadResult, type PickedAttachment } from '@shared/
 import { buildPrintDocument } from '@shared/print-document'
 import { fileLogger as logger } from './log-sink'
 import { applyPendingRestore, defaultFs as restoreFs, stageRestore } from './restore'
+import { createAiService } from '@main/ai/service'
+import { registerAiHandlers } from '@main/ai/ipc'
 import { secureWebPreferences } from '@main/security/webPreferences'
 import { installNavigationGuards } from '@main/security/navigation'
 import { installContentSecurityPolicy } from '@main/security/csp'
@@ -653,6 +655,11 @@ app.whenReady().then(() => {
   }
   sweepTimers()
   setInterval(sweepTimers, 30_000)
+  // AI (#51/#52): summaries and reply drafts. The config comes from the environment
+  // (AI_PROVIDER + provider key + model); without it the service reports unavailable
+  // and the UI hides the affordances — the key never crosses to the renderer.
+  const aiService = createAiService({ dao, env: process.env })
+  registerAiHandlers(ipcMain, aiService)
   // Onboarding: autoconfig, connection probe, add-account (#20/#90); on add, auto-starts the
   // initial sync (#82) and begins IMAP-IDLE push (#85) so later mail arrives without re-syncing.
   // ponytail: watch here (the one sync trigger) — resuming watch for pre-existing accounts on
