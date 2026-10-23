@@ -15,6 +15,7 @@ import InlineReply from './InlineReply'
 import InviteCard from './InviteCard'
 import Icon from './icons'
 import { isCalendarInvite } from './attachments'
+import SpeedReader from './SpeedReader'
 import { AiBlock, AiChip } from './ai-chip'
 import { runAi, useAiAvailable, type AiChipState } from './ai-hooks'
 
@@ -259,6 +260,9 @@ function MessageContent({
   onSent: () => void
 }): React.JSX.Element {
   const [busy, setBusy] = useState<number | null>(null)
+  // #55: the Speed Reader overlay over this message's fetched plaintext. Hooks stay
+  // above the early returns below.
+  const [speedReading, setSpeedReading] = useState(false)
 
   if (!state || state.status === 'loading') {
     return (
@@ -317,6 +321,9 @@ function MessageContent({
 
   return (
     <div className="thread-msg__content">
+      {speedReading ? (
+        <SpeedReader text={body.bodyText ?? ''} onClose={() => setSpeedReading(false)} />
+      ) : null}
       <div className="thread-msg__actions">
         {/* #41: Reply opens the inline box; the full composer is one click further in, from
             "Open composer" there. A short reply is the common case, so it gets the short path. */}
@@ -340,6 +347,9 @@ function MessageContent({
           onClick={() => openInWindow(messageId)}
         >
           Open in window
+        </button>
+        <button type="button" className="thread-msg__action" onClick={() => setSpeedReading(true)}>
+          Speed read
         </button>
         <button
           type="button"
