@@ -24,7 +24,8 @@
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
     "build:linux": "electron-vite build && electron-builder --linux",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bench": "node --experimental-sqlite scripts/perf-bench.mjs"
   },
   "dependencies": {
     "@azure/msal-node": "^6.0.0",
