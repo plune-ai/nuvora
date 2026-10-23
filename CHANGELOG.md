@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- AI tone controls and continue (#51, the remaining slices). The quick-reply box gains a
+  tone select (neutral / formal / casual / friendly / concise) that restyles a fresh draft, and
+  a ✨ Continue button that extends half-written text instead of starting over — the model picks
+  up exactly where the writing stops.
 - Performance benchmark (#58, the measurement slice). `npm run bench` seeds 40 000 synthetic
   messages (FTS triggers included) and times the hot queries — inbox feed, FTS search, attachment
   search, contacts stats, thread assembly, unread counts — reporting min/median/max over five

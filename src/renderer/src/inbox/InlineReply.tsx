@@ -40,13 +40,24 @@ function InlineReply({
   // #52: smart reply — an AI-drafted reply fills the box for the user to edit before sending.
   const aiAvailable = useAiAvailable()
   const [ai, setAi] = useState<AiChipState>({ running: false, text: null, error: null })
-  const draftAi = (): void =>
-    void runAi(setAi, () => window.mailAPI.aiDraftReply(messageId)).then(() =>
+  // #51: tone select + continue — the two small AI controls. Tone restyles a fresh
+  // draft; Continue extends whatever is half-written in the box instead of starting over.
+  const [tone, setTone] = useState('neutral')
+  const draftAi = (continueFrom?: string): void => {
+    void runAi(setAi, () =>
+      window.mailAPI.aiDraftReply(messageId, {
+        tone: tone !== 'neutral' ? tone : undefined,
+        continueFrom: continueFrom?.trim() ? continueFrom : undefined
+      })
+    ).then(() =>
       setAi((cur) => {
-        if (cur.text != null && !text) setText(cur.text)
+        if (cur.text != null) {
+          setText(continueFrom?.trim() ? `${continueFrom.trim()} ${cur.text}` : cur.text)
+        }
         return cur
       })
     )
+  }
 
   const send = useCallback(async (): Promise<void> => {
     if (sending || !canSendReply(text)) return
@@ -78,7 +89,38 @@ function InlineReply({
 
   return (
     <div className="inline-reply">
-      <AiChip available={aiAvailable} running={ai.running} label="Draft reply" onClick={draftAi} />
+      <div className="ai-row">
+        <AiChip
+          available={aiAvailable}
+          running={ai.running}
+          label="Draft reply"
+          onClick={() => draftAi()}
+        />
+        {text.trim() && aiAvailable ? (
+          <button
+            type="button"
+            className="ai-chip"
+            disabled={ai.running}
+            onClick={() => draftAi(text)}
+          >
+            ✨ Continue
+          </button>
+        ) : null}
+        {aiAvailable ? (
+          <select
+            className="ai-tone"
+            aria-label="Reply tone"
+            value={tone}
+            onChange={(e) => setTone(e.target.value)}
+          >
+            <option value="neutral">Neutral</option>
+            <option value="formal">Formal</option>
+            <option value="casual">Casual</option>
+            <option value="friendly">Friendly</option>
+            <option value="concise">Concise</option>
+          </select>
+        ) : null}
+      </div>
       <AiBlock state={ai} />
       <textarea
         className="inline-reply__text"

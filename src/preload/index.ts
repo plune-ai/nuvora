@@ -353,7 +353,8 @@ const mailAPI: NuvoraApi = {
   /** AI (#51/#52): availability, a thread summary, a drafted reply. */
   aiAvailable: () => invokeIpc(IpcChannel.AiAvailable, undefined),
   aiSummarize: (messageId: number) => invokeIpc(IpcChannel.AiSummarize, { messageId }),
-  aiDraftReply: (messageId: number) => invokeIpc(IpcChannel.AiDraftReply, { messageId }),
+  aiDraftReply: (messageId: number, options?: { tone?: string; continueFrom?: string }) =>
+    invokeIpc(IpcChannel.AiDraftReply, { messageId, ...options }),
 
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => invokeIpc(IpcChannel.MailImportEml, { accountId }),

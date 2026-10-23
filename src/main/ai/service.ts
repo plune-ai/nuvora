@@ -49,8 +49,15 @@ export interface AiService {
   unavailableReason(): string | null
   /** #52: a short summary of the thread containing `messageId`. */
   summarize(messageId: number): Promise<AiResult>
-  /** #51/#52: a drafted reply to the thread, as plain text for the composer. */
-  draftReply(messageId: number): Promise<AiResult>
+  /**
+   * #51/#52: a drafted reply to the thread, as plain text for the composer. `tone`
+   * restyles the draft; `continueFrom` extends the user's half-written text instead of
+   * starting over.
+   */
+  draftReply(
+    messageId: number,
+    options?: { tone?: string; continueFrom?: string }
+  ): Promise<AiResult>
 }
 
 export interface AiServiceDeps {
@@ -82,16 +89,22 @@ export function createAiService(deps: AiServiceDeps): AiService {
       )
     },
 
-    async draftReply(messageId: number): Promise<AiResult> {
+    async draftReply(
+      messageId: number,
+      options?: { tone?: string; continueFrom?: string }
+    ): Promise<AiResult> {
       if (!config) return { ok: false, message: loaded.ok === false ? loaded.reason : '' }
       const thread = threadText(deps.dao, messageId)
       if (!thread) return { ok: false, message: 'That message no longer exists.' }
+      const toneLine = options?.tone ? ` Write in a ${options.tone} tone.` : ''
+      const prompt = options?.continueFrom
+        ? `Continue this half-written reply to the email thread ("${thread.subject}").${toneLine} ` +
+          `Do not repeat what is already written — pick up exactly where it stops:\n\n` +
+          `---\n${options.continueFrom}\n---\n\nThe thread being replied to:\n\n${thread.text}`
+        : `Draft a reply to this email thread ("${thread.subject}") from the recipient's point of view.${toneLine} The last message is the one to answer:\n\n${thread.text}`
       return complete(
         { config, fetchFn: (deps as { fetchFn?: typeof fetch }).fetchFn },
-        {
-          system: REPLY_SYSTEM,
-          prompt: `Draft a reply to this email thread ("${thread.subject}") from the recipient's point of view. The last message is the one to answer:\n\n${thread.text}`
-        }
+        { system: REPLY_SYSTEM, prompt }
       )
     }
   }
