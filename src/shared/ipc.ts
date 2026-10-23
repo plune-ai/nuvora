@@ -168,6 +168,12 @@ export const IpcChannel = {
   RestoreStart: 'restore:start',
   /** Fire-and-forget: open a message in its own window (#97). */
   ShellOpenMessageWindow: 'shell:openMessageWindow',
+  /** Request/response: an AI summary of the thread containing the message (#52). */
+  AiSummarize: 'ai:summarize',
+  /** Request/response: an AI-drafted reply to the thread (#51/#52). */
+  AiDraftReply: 'ai:draftReply',
+  /** Request/response: is the AI configured (a provider + key + model present)? */
+  AiAvailable: 'ai:available',
   /** Request/response: export a message's raw RFC 822 source as .eml (#230). */
   MailExportMessage: 'mail:exportMessage',
   /** Request/response: print a message via the system dialog (#275). */
@@ -1008,6 +1014,12 @@ export interface InvitePreview {
 export type BackupResult = { ok: true; path: string } | { ok: false; message: string }
 
 /**
+ * Result of an AI call (#51/#52): the generated text, or why it failed (no config,
+ * provider refusal, rate limit, network). Failures are data — the UI shows the reason.
+ */
+export type AiTextResult = { ok: true; text: string } | { ok: false; message: string }
+
+/**
  * Result of staging a backup restore (#94): `staged` means the app will close and apply
  * the restore on next launch; a refusal (not a backup folder, staging failure) is data.
  */
@@ -1261,6 +1273,9 @@ export interface IpcRequestMap {
   'shell:setCloseBehavior': { request: { close: 'quit' | 'tray' }; response: void }
   'shell:openMessageWindow': { request: { messageId: number }; response: void }
   'restore:start': { request: void; response: RestoreStartResult }
+  'ai:summarize': { request: { messageId: number }; response: AiTextResult }
+  'ai:draftReply': { request: { messageId: number }; response: AiTextResult }
+  'ai:available': { request: void; response: { available: boolean; reason: string | null } }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
   'mail:printMessage': { request: { messageId: number }; response: { printed: boolean } }
   'mail:printBody': { request: { messageId: number }; response: MessageBody | null }

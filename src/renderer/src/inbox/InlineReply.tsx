@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import { AiBlock, AiChip } from './ai-chip'
+import { runAi, useAiAvailable, type AiChipState } from './ai-hooks'
 import { toComposedMessage } from './compose'
 import { buildReplyDraft } from './reply'
 import { canSendReply, QUICK_TEMPLATES, withReplyText } from './quick-reply'
@@ -35,6 +37,16 @@ function InlineReply({
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // #52: smart reply — an AI-drafted reply fills the box for the user to edit before sending.
+  const aiAvailable = useAiAvailable()
+  const [ai, setAi] = useState<AiChipState>({ running: false, text: null, error: null })
+  const draftAi = (): void =>
+    void runAi(setAi, () => window.mailAPI.aiDraftReply(messageId)).then(() =>
+      setAi((cur) => {
+        if (cur.text != null && !text) setText(cur.text)
+        return cur
+      })
+    )
 
   const send = useCallback(async (): Promise<void> => {
     if (sending || !canSendReply(text)) return
@@ -66,6 +78,8 @@ function InlineReply({
 
   return (
     <div className="inline-reply">
+      <AiChip available={aiAvailable} running={ai.running} label="Draft reply" onClick={draftAi} />
+      <AiBlock state={ai} />
       <textarea
         className="inline-reply__text"
         autoFocus

@@ -15,6 +15,8 @@ import InlineReply from './InlineReply'
 import InviteCard from './InviteCard'
 import Icon from './icons'
 import { isCalendarInvite } from './attachments'
+import { AiBlock, AiChip } from './ai-chip'
+import { runAi, useAiAvailable, type AiChipState } from './ai-hooks'
 
 type BodyState =
   | { status: 'loading' }
@@ -126,6 +128,12 @@ function ThreadView({
     setThread((t) => (t ? { ...t, messages: applyLabelsEvent(t.messages, evt) } : t))
   )
 
+  // #52: the thread's AI summary. Availability is asked once per pane mount; without a
+  // config the chip doesn't render at all. Hooks stay above the early returns below.
+  const aiAvailable = useAiAvailable()
+  const [ai, setAi] = useState<AiChipState>({ running: false, text: null, error: null })
+  const summarize = (): void => void runAi(setAi, () => window.mailAPI.aiSummarize(messageId))
+
   if (error) {
     return (
       <section className="thread-view thread-view--state" role="alert">
@@ -161,7 +169,14 @@ function ThreadView({
         {thread.messages.length > 1 ? (
           <span className="thread-view__count">{thread.messages.length}</span>
         ) : null}
+        <AiChip
+          available={aiAvailable}
+          running={ai.running}
+          label="Summarize"
+          onClick={summarize}
+        />
       </header>
+      <AiBlock state={ai} />
       <div className="thread-view__messages">
         {thread.messages.map((m) => {
           const open = m.id === openId

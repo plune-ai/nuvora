@@ -75,6 +75,10 @@
   --nv-danger: #e22c36;
   --nv-danger-bg: #ffeff0;
 
+  /* AI — violet is reserved for AI features only, never decoration. */
+  --nv-ai: #7c5cfc;
+  --nv-ai-bg: #f1ecfe;
+
   /* Account hues (inbox/util.ts `ACCOUNT_COLORS`) — eight calm, distinct grounds for avatar
      monograms, label chips and row stripes. Every one carries white ink (--nv-on-accent) at
      10–14px, so every one clears AA against white: 4.65–4.74:1 measured. One set for both
@@ -127,6 +131,8 @@
   --nv-text-faint: #84909d;
   --nv-on-accent: #ffffff;
 
+  --nv-ai: #ac98ff; /* violet-600 lifted for dark (from the approved dark token table) */
+  --nv-ai-bg: #251f45;
   --nv-border: #222c36;
   --nv-border-strong: #2e3945;
 

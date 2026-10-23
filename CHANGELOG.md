@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- AI assistance (#51/#52). A provider layer reads `AI_PROVIDER` (anthropic, openai, or
+  openrouter — the OpenAI-compatible format), the matching key and model from the environment;
+  the key stays in the main process and never crosses to the renderer. Two affordances, violet
+  (the DS reserves it for AI): **✨ Summarize** in the reading pane condenses the whole thread
+  into a few sentences, and **✨ Draft reply** in the quick-reply box writes a draft the user
+  edits before sending. Both answer in the thread's language, run against the user's own
+  configured provider, and treat every failure — refused key, rate limit, network — as plain
+  text in place. Without a config the affordances simply don't exist.
 - Backup restore (#296, closing #94). The backup modal gains a restore half: pick a backup
   folder, and Nuvora stages it — copying the database and attachments into a pending directory
   — then closes; the next launch applies the staging _before_ the database opens (replacing a

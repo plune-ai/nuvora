@@ -15,6 +15,18 @@ lives on this machine, and nothing is sent anywhere except your own mail servers
      your provider offers nothing else.
 3. The first sync runs immediately — progress shows under the toolbar.
 
+## AI help (optional)
+
+Set three environment variables before launching — `AI_PROVIDER` (anthropic, openai or
+openrouter), the matching API key (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` /
+`OPENROUTER_API_KEY`) and `AI_MODEL` — and two violet buttons appear:
+
+- **✨ Summarize** in a conversation condenses the whole thread into a few sentences.
+- **✨ Draft reply** in the quick-reply box writes a draft you edit before sending.
+
+The key stays on this machine (in the main process); the mail text goes only to the
+provider you configured. Without these variables the buttons simply don't appear.
+
 ## Reading and replying
 
 - Click a message to open its thread in the reading pane.
