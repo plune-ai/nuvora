@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Performance benchmark (#58, the measurement slice). `npm run bench` seeds 40 000 synthetic
+  messages (FTS triggers included) and times the hot queries — inbox feed, FTS search, attachment
+  search, contacts stats, thread assembly, unread counts — reporting min/median/max over five
+  runs. On the current schema everything lands well under 20 ms at that scale; the numbers are
+  the baseline future optimizations diff against. The one known scaling path (the inbox feed
+  materializes a whole folder; a windowed read is the fix if accounts ever grow past it) is
+  documented in the script.
 - Privacy Hub preferences (#54). The "Show images" opt-in now remembers per message —
   re-opening the same message loads its images without asking again — and offers "Always for
   <sender>", an allow-list of trusted senders whose images always load. Both live in
