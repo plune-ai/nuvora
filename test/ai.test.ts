@@ -213,6 +213,20 @@ describe('createAiService — thread assembly (#52)', () => {
     expect(captured[0].prompt).toContain('Draft a reply')
   })
 
+  it('carries tone and continueFrom into the prompt (#51)', async () => {
+    const { service, captured } = harness()
+    await service.draftReply(1, { tone: 'formal', continueFrom: 'Thanks for the update —' })
+    expect(captured[0].prompt).toContain('formal tone')
+    expect(captured[0].prompt).toContain('Continue this half-written reply')
+    expect(captured[0].prompt).toContain('Thanks for the update —')
+  })
+
+  it('omits the tone line for neutral', async () => {
+    const { service, captured } = harness()
+    await service.draftReply(1)
+    expect(captured[0].prompt).not.toContain('tone')
+  })
+
   it('reports a missing message as data', async () => {
     const { service } = harness()
     expect((await service.summarize(999)).ok).toBe(false)

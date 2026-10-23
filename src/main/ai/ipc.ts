@@ -16,6 +16,6 @@ export function registerAiHandlers(ipcMain: IpcMain, service: AiService): void {
     service.summarize(req.messageId)
   )
   handleIpc(ipcMain, IpcChannel.AiDraftReply, (req): Promise<AiTextResult> =>
-    service.draftReply(req.messageId)
+    service.draftReply(req.messageId, { tone: req.tone, continueFrom: req.continueFrom })
   )
 }

@@ -238,7 +238,10 @@ export interface NuvoraApi {
   /** AI (#51/#52): availability, a thread summary, a drafted reply. */
   aiAvailable: () => Promise<{ available: boolean; reason: string | null }>
   aiSummarize: (messageId: number) => Promise<AiTextResult>
-  aiDraftReply: (messageId: number) => Promise<AiTextResult>
+  aiDraftReply: (
+    messageId: number,
+    options?: { tone?: string; continueFrom?: string }
+  ) => Promise<AiTextResult>
   /** Import .eml files (picked natively) into the given account (#95/#234). */
   importEml: (accountId: number) => Promise<ImportEmlResult>
   /** Cancel an account's in-flight initial sync (#82). */

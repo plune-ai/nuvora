@@ -1274,7 +1274,10 @@ export interface IpcRequestMap {
   'shell:openMessageWindow': { request: { messageId: number }; response: void }
   'restore:start': { request: void; response: RestoreStartResult }
   'ai:summarize': { request: { messageId: number }; response: AiTextResult }
-  'ai:draftReply': { request: { messageId: number }; response: AiTextResult }
+  'ai:draftReply': {
+    request: { messageId: number; tone?: string; continueFrom?: string }
+    response: AiTextResult
+  }
   'ai:available': { request: void; response: { available: boolean; reason: string | null } }
   'mail:exportMessage': { request: { messageId: number }; response: DownloadResult }
   'mail:printMessage': { request: { messageId: number }; response: { printed: boolean } }

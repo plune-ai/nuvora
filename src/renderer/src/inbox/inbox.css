@@ -2699,3 +2699,22 @@
   background: var(--nv-action);
   transition: width 120ms linear;
 }
+
+/* AI tone row (#51). */
+
+.ai-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-tone {
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: 8px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 12px;
+  cursor: pointer;
+}

@@ -49,8 +49,15 @@ export interface AiService {
   unavailableReason(): string | null
   /** #52: a short summary of the thread containing `messageId`. */
   summarize(messageId: number): Promise<AiResult>
-  /** #51/#52: a drafted reply to the thread, as plain text for the composer. */
-  draftReply(messageId: number): Promise<AiResult>
+  /**
+   * #51/#52: a drafted reply to the thread, as plain text for the composer. `tone`
+   * restyles the draft; `continueFrom` extends the user's half-written text instead of
+   * starting over.
+   */
+  draftReply(
+    messageId: number,
+    options?: { tone?: string; continueFrom?: string }
+  ): Promise<AiResult>
 }
 
 export interface AiServiceDeps {
