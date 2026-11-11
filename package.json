@@ -28,15 +28,15 @@
     "bench": "node --experimental-sqlite scripts/perf-bench.mjs"
   },
   "dependencies": {
-    "@azure/msal-node": "^7.1.1",
+    "@azure/msal-node": "^7.2.1",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "better-sqlite3": "^13.0.3",
     "imapflow": "^1.7.8",
-    "mailparser": "^3.14.1",
+    "mailparser": "^3.14.2",
     "nodemailer": "^9.0.3",
-    "playwright": "^1.64.1",
-    "react-window": "^2.5.2"
+    "playwright": "^1.65.0",
+    "react-window": "^2.5.3"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.1",
@@ -44,7 +44,7 @@
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@electron/rebuild": "^4.2.1",
     "@fontsource-variable/inter": "^5.3.0",
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "^1.65.0",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.6",
     "@types/nodemailer": "^8.0.1",
@@ -60,12 +60,12 @@
     "eslint-plugin-react-refresh": "^0.5.7",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
-    "playwright-core": "^1.64.1",
+    "playwright-core": "^1.65.0",
     "prettier": "^3.9.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
     "vite": "^7.2.6",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.0"
   }
 }
