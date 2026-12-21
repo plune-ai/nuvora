@@ -46,17 +46,22 @@
     })
   const themeButton = () => all('.sidebar__item').find((e) => e.textContent.startsWith('Theme:'))
 
-  async function addAccount() {
+  async function addAccount(email, protocol, port) {
     await click('the provider list', () =>
       named('.provider-row__label', 'Other mailbox')
         ?.closest('.provider-row')
         .querySelector('button')
     )
-    await type('#email', 'me@example.test')
-    await type('#username', 'me@example.test')
+    await type('#email', email)
+    if (protocol === 'pop3') {
+      all('.onb-protocol__opt')
+        .find((e) => e.textContent.startsWith('POP3'))
+        .click()
+    }
+    await type('#username', email)
     await type('#password', 'correct horse')
     await type('#imap-host', 'localhost')
-    await type('#imap-port', String(ports[0]))
+    await type('#imap-port', String(port))
     await type('#smtp-host', 'localhost')
     await type('#smtp-port', String(ports[1]))
     for (const server of ['imap', 'smtp']) {
@@ -74,7 +79,7 @@
   }
 
   async function firstLaunch() {
-    await addAccount()
+    await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
     await until('the exported theme', () => document.documentElement.dataset.theme === 'dark')
 
@@ -109,10 +114,19 @@
 
     await click('the theme button', themeButton)
     await until('the system theme', () => themeButton().textContent.trim() === 'Theme: system')
+
+    await click('the add account button', () => named('.sidebar__label', 'Add account…'))
+    await addAccount('old@example.test', 'pop3', ports[2])
+    await click('the POP3 account', () => named('.sidebar__label', 'old@example.test'))
+    await showing('Old mailbox')
+    row('Old mailbox').click()
+    await bodyShows('Fetched over POP3.')
   }
 
   async function secondLaunch() {
-    await showing('Design review')
+    await showing('Design review', 'Old mailbox')
+    row('Old mailbox').click()
+    await bodyShows('Fetched over POP3.')
     row('Design review').click()
     await bodyShows('Please review the layout.')
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {

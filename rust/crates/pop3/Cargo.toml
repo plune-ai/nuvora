@@ -1,0 +1,19 @@
+[package]
+name = "nuvora-pop3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+nuvora-core.workspace = true
+nuvora-net.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+nuvora-conformance.workspace = true

@@ -6,7 +6,7 @@
 
 use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
-use nuvora_conformance::{FakeImap, FakeSmtp};
+use nuvora_conformance::{FakeImap, FakePop3, FakeSmtp};
 use nuvora_net::Tls;
 use std::{
     collections::HashMap,
@@ -45,6 +45,7 @@ impl SecretStore for Memory {
 struct Servers {
     imap: FakeImap,
     smtp: FakeSmtp,
+    pop3: FakePop3,
 }
 
 fn mail(subject: &str, headers: &str, body: &str) -> String {
@@ -59,6 +60,9 @@ fn mail(subject: &str, headers: &str, body: &str) -> String {
 async fn servers() -> Servers {
     let imap = FakeImap::start().await;
     let smtp = FakeSmtp::beside(&imap).await;
+    let pop3 = FakePop3::beside(&imap).await;
+    let old = mail("Old mailbox", "", "Fetched over POP3.");
+    pop3.state().deliver("old-1", old);
     {
         let mut state = imap.state();
         state.add_folder("Sent", "\\Sent");
@@ -69,7 +73,7 @@ async fn servers() -> Servers {
         state.deliver("INBOX", mail("Design review", html_type, html));
         state.deliver("INBOX", mail("Roadmap notes", "", "The notes are here."));
     }
-    Servers { imap, smtp }
+    Servers { imap, smtp, pop3 }
 }
 
 pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
@@ -82,8 +86,8 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         Some(servers) => (
             servers.imap.tls.clone(),
             format!(
-                "[{}, {}]",
-                servers.imap.server.port, servers.smtp.server.port
+                "[{}, {}, {}]",
+                servers.imap.server.port, servers.smtp.server.port, servers.pop3.server.port
             ),
         ),
         None => (Tls::system()?, "null".into()),
@@ -123,6 +127,9 @@ fn delivered(servers: &Servers) -> Result<(), String> {
     let accepted = servers.smtp.state().accepted.len();
     if accepted != 1 {
         return Err(format!("{accepted} messages were sent instead of 1"));
+    }
+    if servers.pop3.state().messages.len() != 1 {
+        return Err("the POP3 server lost its copy".into());
     }
     let mut imap = servers.imap.state();
     for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 1), ("Drafts", 1)] {

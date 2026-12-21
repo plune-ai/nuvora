@@ -9,6 +9,7 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{ComposedMessage, Credentials, FolderRole, ServerConfig};
 use nuvora_imap::{Error as ImapError, ImapClient};
 use nuvora_net::Tls;
+use nuvora_pop3::{Error as Pop3Error, Pop3Client};
 use nuvora_providers::Source;
 use nuvora_smtp::Delivery;
 use nuvora_store::{
@@ -214,8 +215,6 @@ pub struct ManualAccount {
     protocol: Option<String>,
 }
 
-const NO_POP3: &str = "POP3 accounts are not available in this version yet.";
-
 impl ManualAccount {
     fn is_pop3(&self) -> bool {
         self.protocol.as_deref() == Some("pop3")
@@ -226,6 +225,14 @@ impl ManualAccount {
 pub struct ConnectionTest {
     imap: Outcome<Works>,
     smtp: Outcome<Works>,
+}
+
+fn network_code(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::ConnectionRefused => "ECONNREFUSED",
+        ErrorKind::TimedOut => "ETIMEDOUT",
+        _ => "NETWORK",
+    }
 }
 
 #[tauri::command]
@@ -240,25 +247,32 @@ pub async fn test_connection(
     };
     let (incoming, outgoing) = (input.imap.into(), input.smtp.into());
     let imap = async {
-        if pop3 {
-            return Outcome::Problem(problem("UNSUPPORTED", NO_POP3));
-        }
-        match ImapClient::connect(&mail.tls, &incoming, &credentials).await {
-            Ok(client) => {
-                client.logout().await;
-                Outcome::Done(Works { ok: true })
+        let failed = if pop3 {
+            match Pop3Client::connect(&mail.tls, &incoming, &credentials).await {
+                Ok(client) => {
+                    client.quit().await;
+                    None
+                }
+                Err(error) => Some(match error {
+                    Pop3Error::Auth => problem("AUTH", error),
+                    Pop3Error::Network(kind) => problem(network_code(kind), error),
+                    _ => problem("PROTOCOL", error),
+                }),
             }
-            Err(error) => {
-                let code = match error {
-                    ImapError::Auth => "AUTH",
-                    ImapError::Network(ErrorKind::ConnectionRefused) => "ECONNREFUSED",
-                    ImapError::Network(ErrorKind::TimedOut) => "ETIMEDOUT",
-                    ImapError::Network(_) => "NETWORK",
-                    _ => "PROTOCOL",
-                };
-                Outcome::Problem(problem(code, error))
+        } else {
+            match ImapClient::connect(&mail.tls, &incoming, &credentials).await {
+                Ok(client) => {
+                    client.logout().await;
+                    None
+                }
+                Err(error) => Some(match error {
+                    ImapError::Auth => problem("AUTH", error),
+                    ImapError::Network(kind) => problem(network_code(kind), error),
+                    _ => problem("PROTOCOL", error),
+                }),
             }
-        }
+        };
+        failed.map_or(Outcome::Done(Works { ok: true }), Outcome::Problem)
     };
     let smtp = async {
         match nuvora_smtp::check(&mail.tls, &outgoing, &credentials).await {
@@ -278,15 +292,13 @@ pub async fn test_connection(
 
 #[tauri::command]
 pub async fn add_account(mail: State<'_, Mail>, input: ManualAccount) -> Result<Outcome<Added>> {
-    if input.is_pop3() {
-        return Ok(Outcome::Problem(problem("UNSUPPORTED", NO_POP3)));
-    }
+    let provider = if input.is_pop3() { "pop3" } else { "imap" };
     let email = input.email.trim().to_lowercase();
     let name = input.display_name.map(|name| name.trim().to_owned());
     let account = NewAccount {
         email: email.clone(),
         display_name: name.filter(|name| !name.is_empty()),
-        provider: "imap".into(),
+        provider: provider.into(),
         auth: AuthType::Password,
         incoming: input.imap.into(),
         smtp: input.smtp.into(),

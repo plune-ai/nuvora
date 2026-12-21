@@ -4,6 +4,7 @@
 use crate::{Engine, Failure, Result};
 use nuvora_core::{Address, ComposedMessage, FolderRole, Headers};
 use nuvora_imap::{Error as ImapError, ImapClient};
+use nuvora_mime::ParsedMessage;
 use nuvora_store::{AccountSettings, Body, MessageLocation, SavedFile};
 use serde::Serialize;
 use std::{
@@ -42,9 +43,7 @@ pub struct ReplyContext {
 /// and the compiler cannot prove such a future `Send`, which the desktop commands need.
 macro_rules! with_reader {
     ($engine:expr, $account:expr, |$client:ident| $work:expr) => {{
-        let signals = $engine
-            .signals($account.id)
-            .ok_or_else(|| Failure::Refused("The account is not running.".into()))?;
+        let signals = $engine.running_signals($account.id)?;
         let mut slot = signals.reader.0.lock().await;
         let cached = slot
             .take()
@@ -91,6 +90,9 @@ impl Engine {
         let Some((account, place)) = self.locate(message)? else {
             return Ok(None);
         };
+        if account.is_pop3() {
+            return self.pop3_source(&account, place.uid).await;
+        }
         with_reader!(self, account, |client| client
             .body(&place.folder, place.uid_validity, place.uid)
             .await)
@@ -103,15 +105,22 @@ impl Engine {
             return Ok(());
         }
         if let Some(raw) = self.source(message).await? {
-            self.save_body(message, raw).await?;
+            let parsed = tokio::task::spawn_blocking(move || nuvora_mime::parse_message(&raw));
+            let parsed = parsed
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| Failure::Refused("The message could not be read.".into()))?;
+            self.save_parts(message, parsed).await?;
         }
         Ok(())
     }
 
-    pub(crate) async fn save_body(&self, message: i64, raw: Vec<u8>) -> Result<()> {
+    /// Cache the body and write the attachments to disk.
+    pub(crate) async fn save_parts(&self, message: i64, parsed: ParsedMessage) -> Result<()> {
         let directory = self.0.files.join(message.to_string());
-        // Parsing and writing megabytes would hold up the other accounts.
-        let saved = tokio::task::spawn_blocking(move || write_parts(&raw, directory))
+        // Writing megabytes would hold up the other accounts.
+        let saved = tokio::task::spawn_blocking(move || write_parts(parsed, directory))
             .await
             .map_err(|_| Failure::Refused("The message could not be read.".into()))?;
         let (body, files) = saved?;
@@ -150,6 +159,9 @@ impl Engine {
         let Some((account, place)) = self.locate(message)? else {
             return Ok(None);
         };
+        if account.is_pop3() {
+            return self.pop3_headers(&account, place.uid).await;
+        }
         let page = with_reader!(self, account, |client| {
             let opened = client.examine(&place.folder).await?;
             if place
@@ -261,9 +273,7 @@ fn folder_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-fn write_parts(raw: &[u8], directory: PathBuf) -> Result<(Body, Vec<SavedFile>)> {
-    let unreadable = || Failure::Refused("The message could not be read.".into());
-    let message = nuvora_mime::parse_message(raw).ok_or_else(unreadable)?;
+fn write_parts(message: ParsedMessage, directory: PathBuf) -> Result<(Body, Vec<SavedFile>)> {
     let mut files = Vec::new();
     for (index, part) in message
         .attachments

@@ -4,9 +4,11 @@
 //! interruption of every operation that could lose or duplicate mail.
 
 mod imap;
+mod pop3;
 mod smtp;
 
 pub use imap::{FakeFolder, FakeImap, FakeMessage, ImapState};
+pub use pop3::{FakePop3, Pop3State};
 pub use smtp::{FakeSmtp, SmtpState};
 
 use nuvora_net::Tls;
