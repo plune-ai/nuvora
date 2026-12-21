@@ -1,0 +1,45 @@
+appId: ai.plune.nuvora
+productName: Nuvora
+copyright: © plune-ai
+directories:
+  buildResources: build
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!scripts/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+# better-sqlite3 (#11) ships a native .node binary that cannot run from inside the
+# asar; keep it (and any other native addon) unpacked so it loads at runtime.
+asarUnpack:
+  - resources/**
+  - '**/*.node'
+  - node_modules/better-sqlite3/**
+win:
+  executableName: nuvora
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+mac:
+  target: dmg
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSCameraUsageDescription: Application requests access to the device's camera.
+    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+  notarize: false
+dmg:
+  artifactName: ${name}-${version}.${ext}
+linux:
+  target: AppImage
+  category: Utility
+appImage:
+  artifactName: ${name}-${version}.${ext}
+# better-sqlite3 is rebuilt against Electron's ABI by @electron/rebuild in the
+# `postinstall` hook (#11); electron-builder must not rebuild it a second time.
+npmRebuild: false

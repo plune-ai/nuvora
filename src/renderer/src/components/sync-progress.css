@@ -1,0 +1,75 @@
+/*
+ * Fixed bottom banner: one row per syncing account (#82). It floats over the app, so it keeps a
+ * top border for separation and reads its colour from `assets/tokens.css` in both themes.
+ */
+.sync-progress {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  /* One above the two status pills that share this edge: while a sync is actually running, the
+     banner's per-account detail supersedes the pill's one word. */
+  z-index: 51;
+}
+
+.sync-progress__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--nv-text);
+  background: var(--nv-surface);
+  border-top: 1px solid var(--nv-border-strong);
+}
+
+.sync-progress__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+}
+
+.sync-progress__spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--nv-border-strong);
+  border-top-color: var(--nv-action);
+  border-radius: 50%;
+  animation: sync-progress-spin 0.8s linear infinite;
+}
+
+@keyframes sync-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sync-progress__cancel {
+  flex: none;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--nv-text);
+  cursor: pointer;
+  background: var(--nv-raised);
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.sync-progress__cancel:hover {
+  background: var(--nv-hover);
+}
+
+/* Respect reduced-motion: freeze the spinner rather than animate it. */
+@media (prefers-reduced-motion: reduce) {
+  .sync-progress__spinner {
+    animation: none;
+  }
+}

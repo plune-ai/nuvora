@@ -1,0 +1,41 @@
+/*
+ * Renderer entry stylesheet: tokens, then a minimal reset. Everything visual reads
+ * from `tokens.css` — no colour is spelled out below this line.
+ */
+@import './fonts.css';
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  font-weight: normal;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  overflow: hidden;
+  color: var(--nv-text);
+  background: var(--nv-bg);
+  font-family: var(--nv-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+/* Focus is always visible (#96): one ring, drawn from the token, never removed. This is a 2px
+   action outline rather than the DS's 3px halo — an outline needs no room in the layout and
+   never collides with a component's own shadow. There is deliberately no separate ring token. */
+:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}

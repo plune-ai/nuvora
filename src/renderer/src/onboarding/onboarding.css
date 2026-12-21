@@ -1,0 +1,690 @@
+/*
+ * First-run onboarding (#136) — "04 First Run Onboarding.dc.html".
+ *
+ * Three screens on one shell: the provider picker, the manual IMAP/SMTP form, and the
+ * confirmation that doubles as the reconnect receipt. The wizard also renders inside
+ * the inbox's "Add account…" modal, so the shell is a centred column that never
+ * assumes the viewport: `max-width` caps it, `max-height` lets first run scroll, and
+ * inside the modal both are inert because the modal is already the smaller box.
+ *
+ * Every colour, radius and duration comes from assets/tokens.css, so the dark theme
+ * is the same stylesheet with different values. Cards are 1px borders, not shadows;
+ * the only saturated accent per region is the one carrying meaning — green for the
+ * privacy callout and a passing probe, red for a failure, blue for the primary CTA.
+ */
+
+.onboarding {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 604px;
+  max-height: 100vh;
+  margin: 0 auto;
+  padding: 32px 22px 40px;
+  overflow-y: auto;
+  color: var(--nv-text);
+  font-family: var(--nv-font-sans);
+}
+
+/* #56: the theme cycle toggle. Onboarding is where a dark-OS user meets the app. */
+.onboarding__theme {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  height: 28px;
+  margin-bottom: -12px;
+  padding: 0 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.onboarding__theme:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+/* ---- Screen heading ---------------------------------------------------- */
+
+.onb-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onb-head__title {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.onb-head__sub {
+  color: var(--nv-text-muted);
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+/* Inside a card the heading is the card's, not the screen's — a step down. */
+.onb-card .onb-head__title {
+  font-size: 24px;
+}
+
+.onb-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  margin: -4px 0 -12px -6px;
+  padding: 4px 8px 4px 6px;
+  border: none;
+  border-radius: var(--nv-radius-sm);
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.onb-back:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+/* ---- Provider picker --------------------------------------------------- */
+
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.provider-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  text-align: left;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.provider-row:hover {
+  border-color: var(--nv-border-strong);
+}
+
+.provider-row button.provider-row__action {
+  margin-left: auto;
+}
+
+/* "Later", not "broken": no fill, a dashed edge, and a row that says so in words. */
+.provider-row--later {
+  border-style: dashed;
+  border-color: var(--nv-border-strong);
+  background: transparent;
+}
+
+.provider-row__mark {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.provider-row__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.provider-row__label {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.provider-row__hint {
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+.provider-row__later {
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Action button on the right of an enabled provider row — "Continue" or "Set up". */
+.provider-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.provider-row__action:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+.provider-row__action--primary {
+  border-color: transparent;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.provider-row__action--primary:hover:not(:disabled) {
+  background: var(--nv-action-hover);
+}
+
+/* ---- The one privacy callout ------------------------------------------- */
+
+.onb-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--nv-privacy) 24%, transparent);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-privacy-bg);
+}
+
+.onb-callout__glyph {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--nv-privacy);
+}
+
+.onb-callout__title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.onb-callout__body {
+  margin-top: 4px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* ---- Inline notices: status, attention, failure ------------------------ */
+
+.onb-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.onb-notice__glyph {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--nv-text-muted);
+}
+
+.onb-notice--attention {
+  background: var(--nv-attention-bg);
+}
+
+.onb-notice--attention .onb-notice__glyph {
+  color: var(--nv-attention);
+}
+
+.onb-notice--error {
+  background: var(--nv-danger-bg);
+}
+
+.onb-notice--error .onb-notice__glyph {
+  color: var(--nv-danger);
+}
+
+.onb-notice__meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+/* ---- Cards ------------------------------------------------------------- */
+
+.onb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-xl);
+  background: var(--nv-surface);
+}
+
+/* ---- Manual account form ----------------------------------------------- */
+
+.onb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.onb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.onb-field__label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.onb-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  user-select: text;
+  transition: border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.onb-input::placeholder {
+  color: var(--nv-text-muted);
+}
+
+/* Autoconfig put this value here: filled in, and still an ordinary editable input. */
+.onb-input--filled {
+  border-color: var(--nv-border);
+  background: var(--nv-sunken);
+}
+
+.onb-input--invalid {
+  border-color: var(--nv-danger);
+}
+
+/* The red border is never the whole marker: the glyph and the sentence carry it. */
+.onb-field__problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: var(--nv-danger);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.onb-field__glyph {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* Reveal control, drawn inside the password field. */
+.onb-reveal {
+  position: relative;
+  display: block;
+}
+
+.onb-reveal .onb-input {
+  padding-right: 40px;
+}
+
+.onb-reveal__btn {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--nv-radius-sm);
+  background: transparent;
+  color: var(--nv-text-muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.onb-reveal__btn:hover,
+.onb-reveal__btn[aria-pressed='true'] {
+  color: var(--nv-text);
+}
+
+.onb-select {
+  position: relative;
+  display: block;
+}
+
+.onb-select select {
+  padding-right: 32px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.onb-select__glyph {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: flex;
+  color: var(--nv-text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.onb-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.onb-servers__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.onb-eyebrow {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.onb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.onb-servers__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(72px, 1fr) minmax(116px, 1.2fr);
+  gap: 12px;
+}
+
+/* Each server answers for itself, under its own fields. */
+.onb-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--nv-radius-md);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.onb-result__glyph {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.onb-result__hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+.onb-result--pending {
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+}
+
+.onb-result--pending .onb-result__glyph {
+  color: var(--nv-text-muted);
+}
+
+.onb-result--ok {
+  background: var(--nv-privacy-bg);
+}
+
+.onb-result--ok .onb-result__glyph {
+  color: var(--nv-privacy);
+}
+
+.onb-result--error {
+  background: var(--nv-danger-bg);
+}
+
+.onb-result--error .onb-result__glyph {
+  color: var(--nv-danger);
+}
+
+.onb-oauth {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-sunken);
+}
+
+.onb-oauth__text {
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.onb-form__footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.onb-form__verdict {
+  flex: 1;
+  min-width: 120px;
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+/* ---- Buttons ----------------------------------------------------------- */
+
+.onb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.onb-btn:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+.onb-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.onb-btn--primary {
+  height: 40px;
+  padding: 0 20px;
+  border-color: var(--nv-action-solid);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.onb-btn--primary:hover:not(:disabled) {
+  border-color: var(--nv-action-hover);
+  background: var(--nv-action-hover);
+}
+
+.onb-btn--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--nv-action);
+}
+
+.onb-btn--quiet:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nv-action) 10%, transparent);
+}
+
+/* ---- Confirmation: added, or reconnected ------------------------------- */
+
+.onb-done__seal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-privacy-bg);
+  color: var(--nv-privacy);
+}
+
+.onb-next {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-sunken);
+}
+
+.onb-next li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.onb-next__glyph {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--nv-text-muted);
+}
+
+.onb-next__glyph--done {
+  color: var(--nv-privacy);
+}
+
+.onb-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Shown only when the wizard has no exit of its own to offer (see AddAccount). */
+.onb-done__exit {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+/* #91: receive-protocol segmented control on the manual form. */
+.onb-protocol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.onb-protocol__opt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: 10px;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.onb-protocol__opt--active {
+  border-color: var(--nv-action);
+  background: var(--nv-selected);
+}
+
+.onb-protocol__hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--nv-text-muted);
+}

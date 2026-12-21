@@ -1,0 +1,7 @@
+body { font: 16px system-ui; margin: 2rem; color: #17253b; background: #f4f7fb; }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+section, article { padding: 1rem; background: white; border: 1px solid #cbd7e6; border-radius: .7rem; }
+button { font: inherit; padding: .4rem; }
+ul { list-style: none; padding: 0; }
+li button { text-align: left; margin-bottom: .4rem; width: 100%; }
+#body { white-space: pre-wrap; }

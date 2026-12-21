@@ -1,0 +1,47 @@
+{
+  "productName": "Nuvora Rust Preview",
+  "version": "0.1.0",
+  "identifier": "ai.plune.nuvora.rust-preview",
+  "build": {
+    "frontendDist": "./renderer-dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "preview-reads",
+          "windows": [
+            "preview"
+          ],
+          "permissions": [
+            "allow-accounts",
+            "allow-folder",
+            "allow-inbox",
+            "allow-thread",
+            "allow-message",
+            "allow-search",
+            "allow-search-attachments",
+            "allow-set-flags",
+            "allow-move-local",
+            "allow-local-drafts",
+            "allow-local-draft",
+            "allow-save-local-draft",
+            "allow-add-rehearsal-account",
+            "allow-scheduled",
+            "allow-smoke-result",
+            "allow-refresh-fixture"
+          ]
+        }
+      ],
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "../../build/icon.ico"
+    ]
+  }
+}

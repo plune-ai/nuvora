@@ -1,0 +1,314 @@
+/*
+ * Accounts panel + the expired-sign-in state (#214).
+ *
+ * Two surfaces share this sheet on purpose: the panel row and the composer's notice tell the
+ * same story in the same words, so they are built from the same ground, border and glyph. The
+ * flagged state is amber (`--nv-attention`), never red — red is for alerts with no fix, and this
+ * one is a chore with a single button.
+ *
+ * Colour never carries the meaning alone: every flagged element also has a glyph and the words.
+ * Chip text stays `--nv-text` on a tinted ground rather than a saturated ink, because the amber
+ * and green inks are ~3:1 on their own tints — legible as a 12px glyph, not as 11px words.
+ */
+
+/* Wins over `.compose` / `.compose__form` in inbox.css whatever order the sheets load in. */
+.compose.accounts-panel {
+  width: min(720px, 100%);
+}
+
+.compose__form.accounts-panel__body {
+  gap: 12px;
+  padding: 20px 22px 22px;
+}
+
+/* The header ✕ holds an icon rather than a text glyph, so it has to centre it. */
+.compose__close.acct-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Pill buttons: bordered is the quiet one, filled the single primary action of the row. */
+.acct-btn {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.acct-btn:hover {
+  background: var(--nv-hover);
+}
+
+.acct-btn--primary {
+  border-color: transparent;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.acct-btn--primary:hover {
+  background: var(--nv-action-hover);
+}
+
+.acct-btn:focus-visible,
+.acct-notice__action:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
+
+.acct-lead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nv-text-muted);
+}
+
+.acct-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--nv-text-muted);
+}
+
+/* The calm healthy state: nothing to do, said once, in green. */
+.acct-healthy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+}
+
+.acct-healthy__mark {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-privacy-bg);
+  color: var(--nv-privacy);
+}
+
+.acct-healthy__text,
+.acct-empty__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.acct-healthy__title,
+.acct-empty__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.acct-healthy__sub,
+.acct-empty__sub {
+  font-size: 12.5px;
+  color: var(--nv-text-muted);
+}
+
+.acct-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One account. A card with a 1px border — the shadow in this app belongs to the modal itself. */
+.acct-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+}
+
+.acct-row--attention {
+  border-color: color-mix(in srgb, var(--nv-attention) 34%, transparent);
+  background: var(--nv-attention-bg);
+}
+
+.acct-row__top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.acct-row__mark {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* On the amber ground the sunken tile disappears, so the mark takes the card surface instead. */
+.acct-row--attention .acct-row__mark {
+  border: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+}
+
+.acct-row__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.acct-row__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.acct-row__email {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acct-row__meta {
+  font-size: 12.5px;
+  color: var(--nv-text-muted);
+}
+
+/* Muted grey is chosen against the card surface; on the amber ground it reads as full ink. */
+.acct-row--attention .acct-row__meta {
+  color: var(--nv-text);
+}
+
+.acct-row__hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--nv-text);
+}
+
+/* Status chips: 8px radius, a glyph, and the words. Never the colour on its own. */
+.acct-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--nv-radius-sm);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.acct-chip--ok {
+  background: var(--nv-privacy-bg);
+  color: var(--nv-text);
+}
+
+.acct-chip--ok svg {
+  color: var(--nv-privacy);
+}
+
+.acct-chip--attention {
+  border: 1px solid color-mix(in srgb, var(--nv-attention) 34%, transparent);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+}
+
+.acct-chip--attention svg {
+  color: var(--nv-attention);
+}
+
+.acct-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-sunken);
+}
+
+.acct-empty__text {
+  flex: 1 1 auto;
+}
+
+/*
+ * The same state where the failure actually happens: the composer footer. Same ground, same
+ * glyph, same sentence — with the fix one press away instead of a trip to settings.
+ */
+.acct-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--nv-attention) 34%, transparent);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-attention-bg);
+}
+
+.acct-notice__mark {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--nv-attention);
+}
+
+.acct-notice__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.acct-notice__text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--nv-text);
+}
+
+.acct-notice__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--nv-radius-xs);
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acct-notice__action:hover {
+  color: var(--nv-action-hover);
+}

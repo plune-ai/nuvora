@@ -1,0 +1,6 @@
+# Run on staged files at commit time (see .husky/pre-commit)
+'*.{js,jsx,mjs,cjs,ts,tsx}':
+  - eslint --fix
+  - prettier --write
+'*.{json,yaml,yml,md,css,html}':
+  - prettier --write

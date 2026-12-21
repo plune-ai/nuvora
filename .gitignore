@@ -1,0 +1,25 @@
+node_modules
+dist
+out
+.DS_Store
+.eslintcache
+*.tsbuildinfo
+*.log*
+
+# secrets / local env — never commit (safeStorage handles real secrets at runtime)
+.env
+.env.*
+!.env.example
+*.local
+
+# local, per-machine Claude guidance — not shared with the team
+CLAUDE.md
+
+# Local test artifacts (user's own)
+app-screenshots/
+screenshot_*.py
+*.db.backup
+
+# Playwright artifacts
+test-results/
+playwright-report/
