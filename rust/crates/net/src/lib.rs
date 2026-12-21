@@ -1,4 +1,5 @@
-//! Verified TLS connections to mail servers. There is no way to get a plaintext stream here.
+//! Verified connections: TLS streams to mail servers and an HTTPS client. There is no way to
+//! get a plaintext mail stream here.
 
 use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use std::{io, sync::Arc, time::Duration};
@@ -73,6 +74,16 @@ impl Tls {
             .connect(name, stream)
             .await
     }
+}
+
+/// A client for web APIs. Redirects are refused: these requests carry codes and tokens.
+pub fn http() -> io::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Nuvora")
+        .build()
+        .map_err(io::Error::other)
 }
 
 fn builder() -> io::Result<rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier>> {

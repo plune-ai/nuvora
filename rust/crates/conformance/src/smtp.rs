@@ -2,7 +2,10 @@ use crate::{Cut, HOST, Identity, Wire, identity};
 use nuvora_core::ServerConfig;
 use nuvora_net::Tls;
 use std::sync::{Arc, Mutex, MutexGuard};
-use tokio::{io::BufReader, net::TcpListener};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Accepted {
@@ -31,17 +34,31 @@ pub struct FakeSmtp {
 
 impl FakeSmtp {
     pub async fn start() -> Self {
+        Self::listen(None).await
+    }
+
+    /// A server that starts in plaintext. `injected` is what an attacker on the path adds
+    /// right behind the server's agreement to encrypt.
+    pub async fn starttls(injected: &'static str) -> Self {
+        Self::listen(Some(injected)).await
+    }
+
+    async fn listen(starttls: Option<&'static str>) -> Self {
         let Identity { acceptor, client } = identity();
         let listener = TcpListener::bind((HOST, 0)).await.expect("listener");
         let port = listener.local_addr().expect("address").port();
         let state = Arc::new(Mutex::new(SmtpState::default()));
         let shared = state.clone();
         tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
+            while let Ok((mut socket, _)) = listener.accept().await {
                 let (acceptor, state) = (acceptor.clone(), shared.clone());
                 tokio::spawn(async move {
+                    if let Some(injected) = starttls {
+                        plaintext(&mut socket, injected).await;
+                    }
                     if let Ok(stream) = acceptor.accept(socket).await {
-                        serve(Wire(BufReader::new(stream)), state).await;
+                        let greets = starttls.is_none();
+                        serve(Wire(BufReader::new(stream)), state, greets).await;
                     }
                 });
             }
@@ -50,7 +67,7 @@ impl FakeSmtp {
             server: ServerConfig {
                 host: HOST.into(),
                 port,
-                implicit_tls: true,
+                implicit_tls: starttls.is_none(),
             },
             tls: client,
             state,
@@ -62,8 +79,20 @@ impl FakeSmtp {
     }
 }
 
-async fn serve(mut wire: Wire, state: Arc<Mutex<SmtpState>>) -> Option<()> {
-    wire.send("220 ready\r\n").await?;
+async fn plaintext(socket: &mut TcpStream, injected: &str) {
+    let agreed = format!("220 go ahead\r\n{injected}");
+    let _ = socket.write_all(b"220 ready\r\n").await;
+    for reply in ["250-fake\r\n250 STARTTLS\r\n", &agreed] {
+        let mut command = [0; 64];
+        let _ = socket.read(&mut command).await;
+        let _ = socket.write_all(reply.as_bytes()).await;
+    }
+}
+
+async fn serve(mut wire: Wire, state: Arc<Mutex<SmtpState>>, greets: bool) -> Option<()> {
+    if greets {
+        wire.send("220 ready\r\n").await?;
+    }
     let mut mail = Accepted {
         from: String::new(),
         to: Vec::new(),

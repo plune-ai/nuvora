@@ -166,3 +166,23 @@ async fn builds_rich_mail_with_files_and_refuses_bad_input() {
         ComposeError::NoRecipients
     );
 }
+
+#[tokio::test]
+async fn starttls_sends_nothing_private_before_encryption() {
+    let fake = FakeSmtp::starttls("").await;
+    let result = send(&fake.tls, &fake.server, &password(), &built().await).await;
+    assert_eq!(result, Delivery::Accepted);
+    assert_eq!(fake.state().accepted.len(), 1);
+
+    let attacked = FakeSmtp::starttls("250 injected\r\n").await;
+    let result = send(&attacked.tls, &attacked.server, &password(), &built().await).await;
+    assert!(matches!(result, Delivery::Retry(_)), "{result:?}");
+    assert!(attacked.state().sign_ins.is_empty());
+
+    // A TLS-only server never offers the plaintext prologue, so nothing is sent to it.
+    let mut wrong = FakeSmtp::start().await;
+    wrong.server.implicit_tls = false;
+    let result = send(&wrong.tls, &wrong.server, &password(), &built().await).await;
+    assert!(matches!(result, Delivery::Retry(_)), "{result:?}");
+    assert!(wrong.state().sign_ins.is_empty());
+}
