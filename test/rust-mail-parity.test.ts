@@ -102,7 +102,7 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
         const scopedInbox = dao.messages.listInbox({ accountId: 1 }).map(normalize)
         // Match the user-facing original mailbox projections, including two
         // distinct accounts, cached drafts and per-folder unread counts.
-        const folderMessages = (folder: number) =>
+        const folderMessages = (folder: number): (InboxListRow & { visible_unread: number })[] =>
           db
             .prepare(
               `SELECT *, (snooze_until IS NULL AND seen = 0) AS visible_unread
@@ -155,7 +155,7 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
       }
 
       const before = readFileSync(path)
-      const reopen = () =>
+      const reopen = (): string =>
         execFileSync(
           'cargo',
           [
@@ -165,6 +165,8 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
             '--offline',
             '--manifest-path',
             'rust/Cargo.toml',
+            '-p',
+            'nuvora-store',
             '--example',
             'parity_fixture',
             '--',

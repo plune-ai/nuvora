@@ -7,3 +7,7 @@ tsconfig.*.json
 
 # Design drop — vendored canvases, not source
 docs/Nuvora-design
+rust/target
+rust/desktop/gen
+rust/desktop/renderer-dist
+rust/desktop/permissions

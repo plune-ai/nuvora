@@ -12,9 +12,7 @@
       "capabilities": [
         {
           "identifier": "preview-reads",
-          "windows": [
-            "preview"
-          ],
+          "windows": ["preview"],
           "permissions": [
             "allow-accounts",
             "allow-folder",
@@ -40,8 +38,6 @@
   },
   "bundle": {
     "active": false,
-    "icon": [
-      "../../build/icon.ico"
-    ]
+    "icon": ["../../build/icon.png", "../../build/icon.ico"]
   }
 }

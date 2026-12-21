@@ -1,4 +1,4 @@
-use nuvora_core::{InboxRow, MailStore, SearchFilters};
+use nuvora_store::{InboxRow, MailStore, SearchFilters};
 use serde_json::{Value, json};
 
 fn row(row: InboxRow) -> Value {
@@ -13,7 +13,7 @@ fn row(row: InboxRow) -> Value {
 fn pages(
     store: &MailStore,
     account: Option<i64>,
-) -> Result<Vec<Vec<Value>>, nuvora_core::StoreError> {
+) -> Result<Vec<Vec<Value>>, nuvora_store::StoreError> {
     let mut result = Vec::new();
     let mut cursor = None;
     loop {
@@ -46,9 +46,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let folders = store.list_folders(account.id)?.into_iter().map(|folder| {
             let messages = store.list_folder(folder.id)?.into_iter().map(row).collect::<Vec<_>>();
             Ok(json!({ "id": folder.id, "name": folder.name, "unread": folder.unread, "messages": messages }))
-        }).collect::<Result<Vec<_>, nuvora_core::StoreError>>()?;
+        }).collect::<Result<Vec<_>, nuvora_store::StoreError>>()?;
         Ok(json!({ "id": account.id, "email": account.email, "folders": folders }))
-    }).collect::<Result<Vec<_>, nuvora_core::StoreError>>()?;
+    }).collect::<Result<Vec<_>, nuvora_store::StoreError>>()?;
     let draft = store.read_plain_message(1, 8)?.and_then(|m| m.body_text);
     println!(
         "{}",

@@ -1,26 +1,29 @@
-[package]
-name = "nuvora-core"
+[workspace]
+resolver = "3"
+members = ["crates/*", "desktop"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/plune-ai/nuvora"
 publish = false
 
-[dependencies]
+[workspace.dependencies]
+nuvora-mime = { path = "crates/mime" }
+nuvora-net = { path = "crates/net" }
+nuvora-store = { path = "crates/store" }
+
+mail-parser = "1.0.1"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
-rustls = { version = "=0.23.49", default-features = false, features = ["std", "ring"], optional = true }
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
-mail-parser = { version = "=1.0.1", optional = true }
-
-[dev-dependencies]
-rcgen = { version = "=0.14.12", default-features = false, features = ["ring"] }
-imap = { version = "=2.4.1", default-features = false }
-serde_json = '1'
-
-[features]
-demo = []
-mime = ["dep:mail-parser"]
-loopback-tls = ["dep:rustls"]
-
-[[example]]
-name = "preview_mail"
-required-features = ["demo"]
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

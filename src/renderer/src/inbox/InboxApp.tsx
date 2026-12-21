@@ -666,22 +666,24 @@ function InboxApp({
   const openDraft = useCallback((messageId: number): void => {
     const getLocalDraft = window.mailAPI.getLocalDraft
     if (getLocalDraft) {
-      getLocalDraft(messageId).then((draft) => {
-        if (!draft) return
-        setComposing({
-          kind: 'draft',
-          originDraftId: messageId,
-          draft: {
-            accountId: draft.accountId,
-            to: draft.to.join(', '),
-            cc: draft.cc?.join(', ') ?? '',
-            bcc: draft.bcc?.join(', ') ?? '',
-            subject: draft.subject,
-            body: draft.text ?? '',
-            attachments: []
-          }
+      getLocalDraft(messageId)
+        .then((draft) => {
+          if (!draft) return
+          setComposing({
+            kind: 'draft',
+            originDraftId: messageId,
+            draft: {
+              accountId: draft.accountId,
+              to: draft.to.join(', '),
+              cc: draft.cc?.join(', ') ?? '',
+              bcc: draft.bcc?.join(', ') ?? '',
+              subject: draft.subject,
+              body: draft.text ?? '',
+              attachments: []
+            }
+          })
         })
-      }).catch((e) => console.error('[inbox] local draft open failed:', e))
+        .catch((e) => console.error('[inbox] local draft open failed:', e))
       return
     }
     Promise.all([
@@ -1036,8 +1038,15 @@ function InboxApp({
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
               {window.mailAPI.refreshOfflineFixture ? (
-                <button type="button" className="inbox-header__compose" aria-label="Refresh offline fixture"
-                  disabled={offlineRefreshBusy} onClick={() => void refreshOffline()}>Refresh (offline)</button>
+                <button
+                  type="button"
+                  className="inbox-header__compose"
+                  aria-label="Refresh offline fixture"
+                  disabled={offlineRefreshBusy}
+                  onClick={() => void refreshOffline()}
+                >
+                  Refresh (offline)
+                </button>
               ) : null}
               <span className="inbox-header__scope">{searching ? '' : scopeLabel}</span>
               <button
@@ -1386,7 +1395,14 @@ function InboxApp({
                   both name it, so the screen they open must not go vague. */}
               <AddAccount
                 reconnectEmail={accounts.find((a) => a.id === reconnecting)?.email}
-                onClose={window.mailAPI.offlineAccountRehearsal ? () => { setAddingAccount(false); reload() } : undefined}
+                onClose={
+                  window.mailAPI.offlineAccountRehearsal
+                    ? () => {
+                        setAddingAccount(false)
+                        reload()
+                      }
+                    : undefined
+                }
               />
             </div>
           </div>

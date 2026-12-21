@@ -1,9 +1,14 @@
 name: CI
 
+# A pull request into a release branch gets the short checks on Linux. The release branch itself
+# and the pull request into main get every platform.
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
+
+permissions:
+  contents: read
 
 # Cancel superseded runs on the same ref to save CI minutes.
 concurrency:
@@ -14,10 +19,11 @@ jobs:
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
 
     steps:
       - uses: actions/checkout@v7
@@ -43,6 +49,7 @@ jobs:
   # xvfb provides the display; Windows E2E would double the minutes for the same signal.
   e2e:
     name: e2e
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS_BROWSER || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v7

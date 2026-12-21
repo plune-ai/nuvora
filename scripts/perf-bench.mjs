@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type -- benchmark script, plain .mjs */
 // Performance benchmark (#58): seeds a large synthetic mailbox into node:sqlite
 // (same SQL surface as production better-sqlite3) and measures the hot queries the
 // UI runs every day — inbox feed, FTS search, attachment search, contacts, thread

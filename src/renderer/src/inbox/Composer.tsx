@@ -293,7 +293,7 @@ function Composer({
         setStatus({ kind: 'error', message: errorText(err) })
       }
     },
-    [draft, busy, originDraftId, activeSignature, onUndoScheduled]
+    [draft, busy, originDraftId, activeSignature]
   )
 
   // Save the current draft to the server's Drafts folder (#159). Unlike Send, a draft needn't be
@@ -641,7 +641,11 @@ function Composer({
               >
                 {saving ? 'Saving…' : 'Save draft'}
               </button>
-              <button type="submit" className="compose__send" disabled={busy || saveLocalDraft !== undefined}>
+              <button
+                type="submit"
+                className="compose__send"
+                disabled={busy || saveLocalDraft !== undefined}
+              >
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </footer>

@@ -8,12 +8,18 @@ export default defineConfig({
   base: './',
   envPrefix: 'NUVORA_PUBLIC_RENDERER_',
   resolve: { alias: { '@renderer': path('./src/renderer/src'), '@shared': path('./src/shared') } },
-  plugins: [react(), {
-    name: 'nuvora-rust-entry',
-    transformIndexHtml: {
-      order: 'pre',
-      handler: (html) => html.replace('/src/main.tsx', '/src/rust-host.ts').replace('<title>Electron</title>', '<title>Nuvora</title>')
+  plugins: [
+    react(),
+    {
+      name: 'nuvora-rust-entry',
+      transformIndexHtml: {
+        order: 'pre',
+        handler: (html) =>
+          html
+            .replace('/src/main.tsx', '/src/rust-host.ts')
+            .replace('<title>Electron</title>', '<title>Nuvora</title>')
+      }
     }
-  }],
+  ],
   build: { outDir: path('./rust/desktop/renderer-dist'), emptyOutDir: true }
 })
