@@ -10,16 +10,36 @@ repository = "https://github.com/plune-ai/nuvora"
 publish = false
 
 [workspace.dependencies]
+nuvora-auth = { path = "crates/auth" }
+nuvora-conformance = { path = "crates/conformance" }
+nuvora-core = { path = "crates/core" }
+nuvora-imap = { path = "crates/imap" }
 nuvora-mime = { path = "crates/mime" }
 nuvora-net = { path = "crates/net" }
+nuvora-providers = { path = "crates/providers" }
+nuvora-smtp = { path = "crates/smtp" }
 nuvora-store = { path = "crates/store" }
+nuvora-sync = { path = "crates/sync" }
 
+ammonia = "4.2"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+base64 = "0.22"
+getrandom = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+keyring = "4.2"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1"] }
 mail-parser = "1.0.1"
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "http2", "json", "rustls", "system-proxy"] }
+roxmltree = "0.21"
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+rustls-platform-verifier = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

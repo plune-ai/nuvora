@@ -1,0 +1,140 @@
+// Works the interface the way a person does and reports through the window title.
+// `__SMOKE_PORTS__` holds the ports of the mail servers on the first launch and is null on the
+// second one, which runs without any server.
+;(() => {
+  if (window.top !== window) return
+  const ports = window.__SMOKE_PORTS__
+  let step = 'start'
+
+  const all = (selector) => [...document.querySelectorAll(selector)]
+  const one = (selector) => document.querySelector(selector)
+  const named = (selector, text) => all(selector).find((e) => e.textContent.trim() === text)
+  const row = (subject) => named('.msg-row__subject', subject)?.closest('.msg-row')
+
+  async function until(what, check) {
+    step = what
+    const deadline = performance.now() + 30_000
+    for (;;) {
+      const found = check()
+      if (found) return found
+      if (performance.now() > deadline) {
+        throw new Error(
+          `never happened: ${what}. On screen: ${document.body.innerText.slice(0, 900)}`
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+  const click = async (what, find) => (await until(what, find)).click()
+  async function type(selector, text) {
+    const input = await until(`the field ${selector}`, () => one(selector))
+    // The native setter: React ignores a value that is assigned directly.
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const openFolder = (name) =>
+    click(`the folder ${name}`, () => named('.sidebar__folder-name', name))
+  const showing = (...subjects) =>
+    until(`the list ${subjects.join(', ')}`, () => {
+      const shown = all('.msg-row__subject').map((e) => e.textContent.trim())
+      return shown.sort().join('|') === subjects.sort().join('|')
+    })
+  const bodyShows = (text) =>
+    until(`the body "${text}"`, () => {
+      const frame = one('.msg-body__frame')
+      return frame?.getAttribute('sandbox') === '' && frame.srcdoc.includes(text) && frame
+    })
+  const themeButton = () => all('.sidebar__item').find((e) => e.textContent.startsWith('Theme:'))
+
+  async function addAccount() {
+    await click('the provider list', () =>
+      named('.provider-row__label', 'Other mailbox')
+        ?.closest('.provider-row')
+        .querySelector('button')
+    )
+    await type('#email', 'me@example.test')
+    await type('#username', 'me@example.test')
+    await type('#password', 'correct horse')
+    await type('#imap-host', 'localhost')
+    await type('#imap-port', String(ports[0]))
+    await type('#smtp-host', 'localhost')
+    await type('#smtp-port', String(ports[1]))
+    for (const server of ['imap', 'smtp']) {
+      const security = one(`#${server}-security`)
+      if (security.value !== 'tls') throw new Error(`${server} security is ${security.value}`)
+    }
+    one('.onb-form button[type="submit"]').click()
+  }
+
+  async function compose(subject, text) {
+    await click('the compose button', () => one('.inbox-header__compose:not(:disabled)'))
+    await type('#compose-to', 'ann@example.test')
+    await type('.compose__form input.compose__input[type="text"]', subject)
+    await type('.compose__body', text)
+  }
+
+  async function firstLaunch() {
+    await addAccount()
+    await showing('Design review', 'Roadmap notes')
+    await until('the exported theme', () => document.documentElement.dataset.theme === 'dark')
+
+    row('Design review').click()
+    const frame = await bodyShows('Please review the layout.')
+    if (/<script/i.test(frame.srcdoc)) throw new Error('a script from the message was kept')
+    await until('the opened message to be read', () =>
+      row('Design review')?.querySelector('[aria-label="Mark as unread"]')
+    )
+    row('Design review').querySelector('[aria-label="Star"]').click()
+    await until('the star', () => row('Design review').querySelector('[aria-label="Remove star"]'))
+
+    row('Roadmap notes').click()
+    await bodyShows('The notes are here.')
+    row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
+    await showing('Design review')
+
+    await compose('Smoke draft', 'Not finished yet.')
+    one('.compose__save-draft').click()
+    await until('the draft to be saved', () => !one('.compose__form'))
+    await compose('Smoke answer', 'Sent from the smoke run.')
+    one('.compose__send[type="submit"]').click()
+
+    await click('the account', () => named('.sidebar__label', 'me@example.test'))
+    await openFolder('Archive')
+    await showing('Roadmap notes')
+    await openFolder('Drafts')
+    await showing('Smoke draft')
+    // Sending waits for the undo time; then the copy goes to the Sent folder.
+    await openFolder('Sent')
+    await showing('Smoke answer')
+
+    await click('the theme button', themeButton)
+    await until('the system theme', () => themeButton().textContent.trim() === 'Theme: system')
+  }
+
+  async function secondLaunch() {
+    await showing('Design review')
+    row('Design review').click()
+    await bodyShows('Please review the layout.')
+    if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
+      throw new Error('the star is lost')
+    }
+    // The exported theme is imported once. A later choice must win over it.
+    await until('the chosen theme', () => themeButton()?.textContent.trim() === 'Theme: system')
+    await click('the account', () => named('.sidebar__label', 'me@example.test'))
+    await openFolder('Archive')
+    await showing('Roadmap notes')
+    await openFolder('Drafts')
+    await showing('Smoke draft')
+    await openFolder('Sent')
+    await showing('Smoke answer')
+    await type('input[aria-label="Search mail"]', 'layout')
+    await showing('Design review')
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    ;(ports ? firstLaunch() : secondLaunch()).then(
+      () => (document.title = 'SMOKE PASS'),
+      (error) => (document.title = `SMOKE FAIL ${step}: ${error}`.replace(/\s+/g, ' '))
+    )
+  })
+})()

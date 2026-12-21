@@ -1,4 +1,5 @@
 use super::{MailStore, StoreError};
+use nuvora_core::ComposedMessage;
 use rusqlite::{OptionalExtension, params};
 
 #[derive(Debug, Eq, PartialEq)]
@@ -33,7 +34,152 @@ pub struct RecoveredSends {
     pub delivery_unknown: Vec<i64>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QueuedSend {
+    pub id: i64,
+    pub account_id: i64,
+    /// Epoch milliseconds; zero when the message is due now.
+    pub send_at: i64,
+    pub message: ComposedMessage,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OutboxCounts {
+    pub queued: i64,
+    pub sending: i64,
+    pub failed: i64,
+}
+
 impl MailStore {
+    /// Queue a message: for `send_at`, or for now. It is on disk before anything is sent.
+    pub fn queue_send(
+        &self,
+        account: i64,
+        message: &ComposedMessage,
+        send_at: Option<i64>,
+    ) -> Result<i64, StoreError> {
+        let payload = serde_json::to_string(message).map_err(|_| StoreError::Missing)?;
+        let status = if send_at.is_some() {
+            "scheduled"
+        } else {
+            "pending"
+        };
+        Ok(self.db.query_row(
+            "INSERT INTO outbox_queue(account_id, type, payload, status, send_at)
+             VALUES (?1, 'send', ?2, ?3, ?4) RETURNING id",
+            params![account, payload, status, send_at],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Sends in `status`, oldest first. A row whose content cannot be read is marked failed.
+    fn sends(&self, status: &str) -> Result<Vec<QueuedSend>, StoreError> {
+        let rows = self
+            .db
+            .prepare(
+                "SELECT id, account_id, coalesce(send_at, 0), payload FROM outbox_queue
+                 WHERE type = 'send' AND status = ?1 ORDER BY send_at, id",
+            )?
+            .query_map([status], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut sends = Vec::with_capacity(rows.len());
+        for (id, account_id, send_at, payload) in rows {
+            match serde_json::from_str(&payload) {
+                Ok(message) => sends.push(QueuedSend {
+                    id,
+                    account_id,
+                    send_at,
+                    message,
+                }),
+                Err(_) => {
+                    self.db.execute(
+                        "UPDATE outbox_queue SET status = 'failed',
+                             last_error = 'unreadable payload' WHERE id = ?1",
+                        [id],
+                    )?;
+                }
+            }
+        }
+        Ok(sends)
+    }
+
+    pub fn pending_sends(&self) -> Result<Vec<QueuedSend>, StoreError> {
+        self.sends("pending")
+    }
+
+    pub fn scheduled_sends(&self) -> Result<Vec<QueuedSend>, StoreError> {
+        self.sends("scheduled")
+    }
+
+    /// Accepted by the server, but not yet copied to the Sent folder.
+    pub fn delivered_sends(&self, account: i64) -> Result<Vec<QueuedSend>, StoreError> {
+        let mut sends = self.sends("delivered")?;
+        sends.retain(|send| send.account_id == account);
+        Ok(sends)
+    }
+
+    /// Take a scheduled message back, for editing. `None` when its sending already began.
+    pub fn cancel_scheduled(&self, id: i64) -> Result<Option<QueuedSend>, StoreError> {
+        let row = self
+            .db
+            .query_row(
+                "DELETE FROM outbox_queue WHERE id = ?1 AND type = 'send' AND status = 'scheduled'
+                 RETURNING account_id, coalesce(send_at, 0), payload",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(account_id, send_at, payload)| {
+            Some(QueuedSend {
+                id,
+                account_id,
+                send_at,
+                message: serde_json::from_str(&payload).ok()?,
+            })
+        }))
+    }
+
+    pub fn delete_send(&self, id: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "DELETE FROM outbox_queue WHERE id = ?1 AND type = 'send'",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// Remember why an attempt failed. The text is shown to people and must hold no secret.
+    pub fn note_send_error(&self, id: i64, reason: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE outbox_queue SET last_error = ?2 WHERE id = ?1 AND type = 'send'",
+            params![id, reason],
+        )?;
+        Ok(())
+    }
+
+    pub fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
+        Ok(self.db.query_row(
+            "SELECT count(*) FILTER (WHERE status = 'pending'),
+                    count(*) FILTER (WHERE status IN ('claimed_unsent', 'sending')),
+                    count(*) FILTER (WHERE status IN ('failed', 'delivery_unknown'))
+             FROM outbox_queue WHERE type = 'send'",
+            [],
+            |row| {
+                Ok(OutboxCounts {
+                    queued: row.get(0)?,
+                    sending: row.get(1)?,
+                    failed: row.get(2)?,
+                })
+            },
+        )?)
+    }
+
     /// Read up to 100 scheduled sends ordered by due time and ID, without returning
     /// recipient/body payloads or claiming, retrying, or modifying anything in the queue.
     pub fn list_scheduled_sends(
@@ -346,7 +492,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "demo")]
     #[test]
     fn reopening_a_profile_holds_a_send_if_acceptance_was_not_recorded() {
         use std::fs;
@@ -361,16 +506,26 @@ mod tests {
         fs::create_dir(&folder).unwrap();
         let file = folder.join("profile.sqlite");
         {
-            let store = crate::demo::open_synthetic_profile(&file).unwrap();
-            assert_eq!(store.release_due_sends(i64::MAX).unwrap(), [1, 2]);
+            let store = MailStore::open_profile(&file).unwrap();
+            store
+                .db
+                .execute_batch(
+                    "INSERT INTO accounts(id, email, provider, auth_type)
+                     VALUES (1, 'me@example.test', 'imap', 'password');",
+                )
+                .unwrap();
+            for id in [1, 2] {
+                let message = ComposedMessage::default();
+                assert_eq!(store.queue_send(1, &message, None).unwrap(), id);
+            }
             store.claim_send(1, 1).unwrap().unwrap(); // no transport permission issued
-            let armed = store.claim_send(2, 2).unwrap().unwrap();
+            let armed = store.claim_send(1, 2).unwrap().unwrap();
             assert!(store.arm_send_delivery(armed).unwrap());
             // Model shutdown before the acceptance acknowledgement could be
             // committed locally. This test never contacts any provider.
         }
         {
-            let store = crate::demo::open_synthetic_profile(&file).unwrap();
+            let store = MailStore::open_profile(&file).unwrap();
             assert_eq!(
                 store.recover_interrupted_sends().unwrap(),
                 RecoveredSends {
@@ -379,10 +534,9 @@ mod tests {
                 }
             );
             assert!(store.claim_send(1, 1).unwrap().is_some());
-            assert_eq!(store.claim_send(2, 2).unwrap(), None);
+            assert_eq!(store.claim_send(1, 2).unwrap(), None);
         }
-        fs::remove_file(file).unwrap();
-        fs::remove_dir(folder).unwrap();
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -10,14 +10,27 @@ publish.workspace = true
 workspace = true
 
 [features]
-refresh-eval = ["mime-smoke"]
-mime-smoke = []
+# Drives the real app against mail servers inside the process. See `src/smoke.rs`.
+smoke = ["dep:nuvora-conformance"]
 
 [build-dependencies]
 tauri-build = "2.8.1"
 
 [dependencies]
+base64.workspace = true
+nuvora-auth.workspace = true
+nuvora-conformance = { workspace = true, optional = true }
+nuvora-core.workspace = true
+nuvora-imap.workspace = true
 nuvora-mime.workspace = true
-nuvora-store = { workspace = true, features = ["demo"] }
+nuvora-net.workspace = true
+nuvora-providers.workspace = true
+nuvora-smtp.workspace = true
+nuvora-store.workspace = true
+nuvora-sync.workspace = true
+open = "5.4.5"
+reqwest.workspace = true
+rfd = "0.18"
 serde.workspace = true
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
+tokio.workspace = true

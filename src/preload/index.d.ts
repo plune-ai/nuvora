@@ -64,9 +64,6 @@ import type {
 export interface NuvoraApi {
   /** Request/response: fetch static app/runtime facts from main. */
   getInfo: () => Promise<AppInfo>
-  /** Rust preview uses an explicit offline test account form, not provider sign-in. */
-  offlineAccountRehearsal?: true
-  refreshOfflineFixture?: () => Promise<void>
   /** Guess IMAP/SMTP settings for an email domain (#90). */
   autoconfigAccount: (email: string) => Promise<AutoconfigResult>
   /** Probe IMAP + SMTP login with the entered credentials (#20). */
@@ -97,14 +94,6 @@ export interface NuvoraApi {
   pickAttachments: () => Promise<PickedAttachment[]>
   /** Save a composed message as an IMAP draft for the given account (#159). */
   saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
-  /** Rust preview only: create or update a local draft atomically, without IMAP. */
-  saveLocalDraft?: (
-    accountId: number,
-    message: ComposedMessage,
-    existingId?: number
-  ) => Promise<SaveDraftResult>
-  /** Rust preview only: one consistent body/envelope read from its separate draft store. */
-  getLocalDraft?: (id: number) => Promise<(ComposedMessage & { accountId: number }) | null>
   /** Delete a stored draft — server expunge + local remove (#159). */
   deleteDraft: (messageId: number) => Promise<void>
   /** Queue a composed message for delivery at `sendAt` (epoch ms) instead of now (#37). */

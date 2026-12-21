@@ -1,20 +1,26 @@
-//! First Rust migration slice: legacy SQLite schema checks and the local inbox.
-//! This module does not start sync, unlock credentials, or render message HTML.
+//! The local mail store: the shipped SQLite schema, reads for the interface, and the writes
+//! that synchronization and mailbox actions make. It opens no connection and holds no secret.
 
-#[cfg(feature = "demo")]
-pub mod demo;
-#[cfg(feature = "demo")]
-pub mod drafts;
-#[cfg(feature = "demo")]
-pub mod onboarding;
+mod accounts;
+mod actions;
+mod bodies;
+mod lists;
+mod mailbox;
 mod outbox;
-mod read_mail;
-#[cfg(feature = "demo")]
-pub mod uid_sync;
-pub use outbox::{DeliveryOutcome, RecoveredSends, ScheduledSendSummary, SendClaim};
-pub use read_mail::{AttachmentSearchHit, LocalFlags, PlainMessage, SearchFilters, SearchHit};
+mod profile;
+mod search;
+mod threads;
+pub use accounts::{AccountSettings, AuthType, NewAccount};
+pub use actions::{LocalFlags, Operation, QueuedOperation};
+pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
+pub use lists::{InboxCursor, InboxPage, InboxRow, Lane, MailAccount, MailFolder, MailLabel};
+pub use mailbox::{FolderRecord, FolderState};
+pub use outbox::{
+    DeliveryOutcome, OutboxCounts, QueuedSend, RecoveredSends, ScheduledSendSummary, SendClaim,
+};
+pub use search::{AttachmentSearchHit, SearchFilters, SearchHit};
 
-use rusqlite::{Connection, OpenFlags, Row, params};
+use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};
 
 const LEGACY: &[(&str, &str)] = &[
@@ -93,6 +99,8 @@ pub enum StoreError {
     Sql(rusqlite::Error),
     IncompatibleHistory,
     InvalidPageSize,
+    DuplicateAccount,
+    Missing,
 }
 
 impl fmt::Display for StoreError {
@@ -101,6 +109,8 @@ impl fmt::Display for StoreError {
             Self::Sql(_) => f.write_str("SQLite operation failed"),
             Self::IncompatibleHistory => f.write_str("unsupported Nuvora schema migration history"),
             Self::InvalidPageSize => f.write_str("Inbox page size must be in 1..=200"),
+            Self::DuplicateAccount => f.write_str("this account is already added"),
+            Self::Missing => f.write_str("the record no longer exists"),
         }
     }
 }
@@ -109,7 +119,7 @@ impl Error for StoreError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Sql(error) => Some(error),
-            Self::IncompatibleHistory | Self::InvalidPageSize => None,
+            _ => None,
         }
     }
 }
@@ -123,49 +133,6 @@ pub struct MailStore {
     db: Connection,
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct InboxRow {
-    pub id: i64,
-    pub account_id: i64,
-    pub thread_id: Option<i64>,
-    pub subject: Option<String>,
-    pub from_name: Option<String>,
-    pub from_address: Option<String>,
-    pub date: Option<i64>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub has_attachments: bool,
-    pub snippet: Option<String>,
-}
-
-/// A display-safe account projection; no server settings or credentials.
-#[derive(Debug, Eq, PartialEq)]
-pub struct MailAccount {
-    pub id: i64,
-    pub email: String,
-    pub display_name: Option<String>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct MailFolder {
-    pub id: i64,
-    pub name: String,
-    pub unread: i64,
-}
-
-/// Position in descending (date, id) order. An undated message sorts last.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct InboxCursor {
-    pub date: Option<i64>,
-    pub id: i64,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct InboxPage {
-    pub rows: Vec<InboxRow>,
-    pub next: Option<InboxCursor>,
-}
-
 impl MailStore {
     /// Validate a legacy snapshot without creating or modifying its database.
     /// An offline snapshot must include any uncheckpointed WAL data before copying.
@@ -175,139 +142,36 @@ impl MailStore {
         check_history(&db)?;
         Ok(Self { db })
     }
-
-    pub fn list_accounts(&self) -> Result<Vec<MailAccount>, StoreError> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT id, email, display_name FROM accounts ORDER BY id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok(MailAccount {
-                id: row.get(0)?,
-                email: row.get(1)?,
-                display_name: row.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_folders(&self, account: i64) -> Result<Vec<MailFolder>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT f.id, f.name, count(m.id) FROM folders f
-             LEFT JOIN messages m ON m.folder_id = f.id AND m.account_id = f.account_id
-                 AND m.seen = 0 AND m.deleted = 0 AND m.snooze_until IS NULL
-             WHERE f.account_id = ?1 GROUP BY f.id, f.name ORDER BY f.name, f.id",
-        )?;
-        let rows = stmt.query_map([account], |r| {
-            Ok(MailFolder {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                unread: r.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_folder(&self, folder: i64) -> Result<Vec<InboxRow>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
-                    m.date, m.seen, m.flagged, m.has_attachments, m.snippet
-             FROM messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id
-             WHERE f.id = ?1 AND m.deleted = 0 ORDER BY m.date DESC, m.id DESC",
-        )?;
-        let rows = stmt.query_map([folder], inbox_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_inbox(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
-        self.inbox_rows(account, None, -1)
-    }
-
-    /// Fetch one bounded page. Reuse the returned cursor only in the same Inbox scope.
-    pub fn inbox_page(
-        &self,
-        account: Option<i64>,
-        after: Option<InboxCursor>,
-        size: u16,
-    ) -> Result<InboxPage, StoreError> {
-        if !(1..=200).contains(&size) {
-            return Err(StoreError::InvalidPageSize);
-        }
-        let mut rows = self.inbox_rows(account, after, i64::from(size) + 1)?;
-        let next = if rows.len() > usize::from(size) {
-            rows.pop();
-            rows.last().map(|row| InboxCursor {
-                date: row.date,
-                id: row.id,
-            })
-        } else {
-            None
-        };
-        Ok(InboxPage { rows, next })
-    }
-
-    fn inbox_rows(
-        &self,
-        account: Option<i64>,
-        after: Option<InboxCursor>,
-        limit: i64,
-    ) -> Result<Vec<InboxRow>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
-                    m.date, m.seen, m.flagged, m.has_attachments, m.snippet
-             FROM messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id
-             WHERE f.name = 'INBOX' AND m.deleted = 0 AND m.snooze_until IS NULL
-                   AND (?1 IS NULL OR m.account_id = ?1)
-                   AND (?2 IS NULL OR m.date < ?3
-                        OR (m.date = ?3 AND m.id < ?2)
-                        OR (m.date IS NULL AND (?3 IS NOT NULL OR m.id < ?2)))
-             ORDER BY m.date DESC, m.id DESC LIMIT ?4",
-        )?;
-        let rows = stmt.query_map(
-            params![
-                account,
-                after.map(|c| c.id),
-                after.and_then(|c| c.date),
-                limit
-            ],
-            inbox_row,
-        )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
 }
 
-fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
-    Ok(InboxRow {
-        id: row.get(0)?,
-        account_id: row.get(1)?,
-        thread_id: row.get(2)?,
-        subject: row.get(3)?,
-        from_name: row.get(4)?,
-        from_address: row.get(5)?,
-        date: row.get(6)?,
-        seen: row.get(7)?,
-        flagged: row.get(8)?,
-        has_attachments: row.get(9)?,
-        snippet: row.get(10)?,
-    })
-}
-
-fn check_history(db: &Connection) -> Result<(), StoreError> {
+/// How many shipped migrations a database has. Anything but an exact prefix is refused.
+fn applied_migrations(db: &Connection) -> Result<usize, StoreError> {
     let mut stmt = db.prepare("SELECT version, name FROM schema_migrations ORDER BY version")?;
     let rows = stmt
         .query_map([], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if rows.len() != LEGACY.len()
-        || rows.iter().zip(LEGACY).enumerate().any(
-            |(i, ((version, recorded_name), (expected_name, _)))| {
-                *version != (i + 1) as i64 || recorded_name != expected_name
-            },
-        )
-    {
-        return Err(StoreError::IncompatibleHistory);
+    let known =
+        rows.len() <= LEGACY.len()
+            && rows.iter().zip(LEGACY).enumerate().all(
+                |(index, ((version, name), (expected, _)))| {
+                    *version == index as i64 + 1 && name == expected
+                },
+            );
+    if known {
+        Ok(rows.len())
+    } else {
+        Err(StoreError::IncompatibleHistory)
     }
-    Ok(())
+}
+
+fn check_history(db: &Connection) -> Result<(), StoreError> {
+    if applied_migrations(db)? == LEGACY.len() {
+        Ok(())
+    } else {
+        Err(StoreError::IncompatibleHistory)
+    }
 }
 
 /// Boot a synthetic in-memory store through exactly the shipped SQL. No file or
@@ -321,23 +185,7 @@ pub fn verify_shipped_schema() -> Result<usize, StoreError> {
 
 fn fixture(mut db: Connection) -> Result<MailStore, StoreError> {
     db.pragma_update(None, "foreign_keys", true)?;
-    db.execute_batch(
-        "CREATE TABLE schema_migrations (
-            version INTEGER PRIMARY KEY,
-            name TEXT NOT NULL,
-            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )",
-    )?;
-    for (i, (name, sql)) in LEGACY.iter().enumerate() {
-        let migration = db.transaction()?;
-        migration.execute_batch(sql)?;
-        migration.execute(
-            "INSERT INTO schema_migrations(version, name) VALUES (?1, ?2)",
-            params![(i + 1) as i64, name],
-        )?;
-        migration.commit()?;
-    }
-    check_history(&db)?;
+    profile::migrate(&mut db)?;
     Ok(MailStore { db })
 }
 
@@ -467,6 +315,3 @@ mod tests {
         std::fs::remove_dir(dir).unwrap();
     }
 }
-
-#[cfg(feature = "demo")]
-pub mod receive_batch;

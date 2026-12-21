@@ -1,0 +1,19 @@
+[package]
+name = "nuvora-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nuvora-core.workspace = true
+reqwest.workspace = true
+roxmltree.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+nuvora-net.workspace = true

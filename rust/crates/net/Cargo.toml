@@ -10,7 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+reqwest.workspace = true
 rustls.workspace = true
-
-[dev-dependencies]
-rcgen.workspace = true
+rustls-platform-verifier.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true

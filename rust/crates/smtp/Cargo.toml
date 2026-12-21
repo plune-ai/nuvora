@@ -1,0 +1,20 @@
+[package]
+name = "nuvora-smtp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lettre.workspace = true
+nuvora-core.workspace = true
+nuvora-net.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+nuvora-conformance.workspace = true
+nuvora-mime.workspace = true

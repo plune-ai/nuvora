@@ -4,36 +4,43 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import type { Database } from 'better-sqlite3'
+import type { IpcMain } from 'electron'
 import { expect, test } from 'vitest'
-import { createDao, type InboxListRow } from '../src/main/db/dao'
+import { createDao } from '../src/main/db/dao'
 import { runMigrations } from '../src/main/db/migrations'
-import { buildMatchQuery } from '../src/main/mail/search'
-import type { InboxMessage } from '../src/shared/ipc'
+import { registerMailHandlers } from '../src/main/mail/ipc'
+import { startOfLocalDay } from '../src/main/mail/lanes'
+import { LANE_IDS, type InboxMessage, type ThreadView } from '../src/shared/ipc'
 
 const project = new URL('../', import.meta.url)
 
-function normalize(row: InboxListRow): Omit<InboxMessage, 'labels'> {
-  return {
-    id: row.id,
-    accountId: row.account_id,
-    threadId: row.thread_id,
-    subject: row.subject,
-    fromName: row.from_name,
-    fromAddress: row.from_address,
-    date: row.date,
-    seen: row.seen === 1,
-    flagged: row.flagged === 1,
-    hasAttachments: row.has_attachments === 1,
-    snippet: row.snippet
+type Handler = (event: unknown, request?: unknown) => unknown
+
+/** The answers the Electron app gives its interface for this database. */
+function electronAnswers(legacy: Database): (channel: string, request?: unknown) => unknown {
+  const handlers = new Map<string, Handler>()
+  const ipcMain = {
+    handle: (channel: string, handler: Handler) => handlers.set(channel, handler)
+  } as unknown as IpcMain
+  registerMailHandlers(ipcMain, { dao: createDao(legacy) })
+  return (channel, request = {}) => {
+    const handler = handlers.get(channel)
+    if (!handler) throw new Error(`No handler for ${channel}`)
+    return handler({}, request)
   }
 }
 
+/** Only the snoozed feed of the Electron app names the return time; the Rust rows always do. */
+const comparable = (json: string): unknown =>
+  JSON.parse(json, (key, value: unknown) => (key === 'snoozeUntil' ? undefined : value))
+
 test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
-  'Rust opens a separate WAL-consistent snapshot and agrees with legacy inbox and folder data',
+  'Rust opens a separate WAL-consistent snapshot and gives the interface the same answers as Electron',
   async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nuvora-parity-'))
     const source = join(dir, 'legacy.sqlite')
     const path = join(dir, 'rust.sqlite')
+    const now = Date.now()
     try {
       const db = new DatabaseSync(source)
       // The shipped runner uses better-sqlite3's transaction helper. Bind its
@@ -83,6 +90,21 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
           INSERT INTO messages (id,account_id,folder_id,date,subject,seen,body_text,body_fetched) VALUES
             (8,1,4,500,'Saved draft',1,'Still working on this.',1),
             (9,2,2,600,'Committed in WAL',0,'Latest message.',1);
+          INSERT INTO folders(id,account_id,name,role) VALUES (5,1,'Sent','sent');
+          INSERT INTO threads(id,account_id,subject) VALUES (1,1,'Quarterly report'),(2,1,'Alone');
+          UPDATE messages SET thread_id = 1, message_id = '<1@x>' WHERE id = 1;
+          INSERT INTO messages(id,account_id,folder_id,date,subject,message_id,thread_id,seen,
+              list_id,to_addresses,from_name) VALUES
+            (10,1,5,50,'Quarterly report','<10@x>',1,1,NULL,NULL,'Me'),
+            (11,1,5,700,'Unanswered','<11@x>',2,1,NULL,NULL,'Me'),
+            (12,1,1,${now},'Your ORDER, today','<12@x>',NULL,0,NULL,
+                '[{"name":null,"address":"Alpha@Example.test"}]',NULL),
+            (13,1,1,${now - 1},'Weekly',NULL,NULL,0,'<list.x>',NULL,'Hotel and Flight news'),
+            (14,2,2,${now - 2},'100% checked',NULL,NULL,1,NULL,'alpha@example.test',NULL),
+            (15,1,4,800,'My draft answer','<15@x>',2,1,NULL,NULL,'Me'),
+            (16,1,3,700,'Unanswered','<11@x>',2,1,NULL,NULL,'Me');
+          INSERT INTO labels(id,account_id,name) VALUES (1,1,'Work'),(2,1,'Bills "2026"');
+          INSERT INTO message_labels(message_id,label_id) VALUES (1,1),(1,2),(6,1),(4,1);
           COMMIT;
         `)
         expect(readFileSync(source).equals(baseFile)).toBe(true)
@@ -90,66 +112,55 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
         await backup(db, path)
         expect(readFileSync(source).equals(baseFile)).toBe(true)
         expect(db.prepare('SELECT count(*) AS count FROM messages').get()).toMatchObject({
-          count: 9
+          count: 16
         })
 
-        const dao = createDao(legacy)
-        const message = dao.messages.get(1)
-        if (!message) throw new Error('Synthetic message missing')
-        const expression = buildMatchQuery('Quart repo')
-        if (!expression) throw new Error('Synthetic search query is empty')
-        const inbox = dao.messages.listInbox().map(normalize)
-        const scopedInbox = dao.messages.listInbox({ accountId: 1 }).map(normalize)
-        // Match the user-facing original mailbox projections, including two
-        // distinct accounts, cached drafts and per-folder unread counts.
-        const folderMessages = (folder: number): (InboxListRow & { visible_unread: number })[] =>
+        const ask = electronAnswers(legacy)
+        const rows = (channel: string, request?: unknown): InboxMessage[] =>
+          ask(channel, request) as InboxMessage[]
+        const body = (id: number): Record<string, unknown> =>
           db
             .prepare(
-              `SELECT *, (snooze_until IS NULL AND seen = 0) AS visible_unread
-            FROM messages WHERE folder_id = ? AND deleted = 0 ORDER BY date DESC, id DESC`
+              'SELECT account_id, subject, body_text, body_fetched FROM messages WHERE id = ?'
             )
-            .all(folder) as unknown as (InboxListRow & { visible_unread: number })[]
-        const profile = dao.accounts.list().map((account) => ({
-          id: account.id,
-          email: account.email,
-          folders: db
-            .prepare('SELECT id, name FROM folders WHERE account_id = ? ORDER BY name, id')
-            .all(account.id)
-            .map(({ id, name }) => {
-              const rows = folderMessages(id as number)
-              return {
-                id,
-                name,
-                unread: rows.filter((row) => row.visible_unread).length,
-                messages: rows.map(normalize)
-              }
-            })
-        }))
+            .get(id) as Record<string, unknown>
+        const message = body(1)
+        const inbox = rows('mail:listInbox')
+        const scopedInbox = rows('mail:listInbox', { accountId: 1 })
         expected = {
-          profile,
-          draft: dao.messages.get(8)?.body_text,
+          accounts: ask('mail:accounts'),
+          folders: Object.fromEntries(
+            [1, 2, 3, 4, 5].map((folderId) => [folderId, rows('mail:listFolder', { folderId })])
+          ),
+          label: rows('mail:listByLabel', { labelId: 1 }),
+          lanes: Object.fromEntries(
+            LANE_IDS.map((lane) => [
+              lane,
+              [rows('mail:listLane', { lane }), rows('mail:listLane', { lane, accountId: 1 })]
+            ])
+          ),
+          laneCounts: ask('mail:laneCounts'),
+          thread: (ask('mail:thread', { messageId: 1 }) as ThreadView).messages,
+          draft: body(8).body_text,
           inbox,
           scopedInbox,
           inboxPages: inbox.map((row) => [row]),
           scopedInboxPages: scopedInbox.map((row) => [row]),
-          search: dao.messages
-            .search(expression, {
-              accountId: 1,
-              folderId: 1,
-              dateFrom: 100,
-              dateTo: 400,
-              hasAttachments: true
-            })
-            .map((hit) => ({ ...normalize(hit), highlight: hit.highlight })),
+          search: ask('mail:search', {
+            query: 'Quart repo',
+            filters: { accountId: 1, folderId: 1, dateFrom: 100, dateTo: 400, hasAttachments: true }
+          }),
           plain: {
-            id: message.id,
             accountId: message.account_id,
             subject: message.subject,
             bodyText: message.body_text,
             bodyFetched: message.body_fetched === 1
-          },
-          wrongAccount: message.account_id === 2
+          }
         }
+        // A lane that is empty on both sides would prove nothing.
+        const empty = LANE_IDS.filter((lane) => rows('mail:listLane', { lane }).length === 0)
+        expect(empty).toEqual([])
+        expected = comparable(JSON.stringify(expected))
       } finally {
         db.close()
       }
@@ -170,12 +181,13 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
             '--example',
             'parity_fixture',
             '--',
-            path
+            path,
+            String(startOfLocalDay(now))
           ],
           { cwd: project, encoding: 'utf8', timeout: 100_000 }
         )
-      expect(JSON.parse(reopen())).toEqual(expected)
-      expect(JSON.parse(reopen())).toEqual(expected)
+      expect(comparable(reopen())).toEqual(expected)
+      expect(comparable(reopen())).toEqual(expected)
       expect(readFileSync(path).equals(before)).toBe(true)
     } finally {
       // Only the known file and this test's private temporary directory.

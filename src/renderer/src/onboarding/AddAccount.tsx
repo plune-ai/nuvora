@@ -44,8 +44,7 @@ function AddAccount({
    */
   onClose?: () => void
 }): React.JSX.Element {
-  const offline = window.mailAPI.offlineAccountRehearsal === true
-  const [view, setView] = useState<View>(offline ? 'manual' : 'picker')
+  const [view, setView] = useState<View>('picker')
   const [addedEmail, setAddedEmail] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
@@ -104,18 +103,15 @@ function AddAccount({
           </span>
           <div className="onb-head">
             <h1 className="onb-head__title">
-              {offline ? 'Added offline test account' : reconnected ? 'Reconnected' : 'Added'}{' '}
-              {addedEmail}.
+              {reconnected ? 'Reconnected' : 'Added'} {addedEmail}.
             </h1>
             <p className="onb-head__sub">
-              {offline
-                ? 'No connection was attempted. This empty mailbox is stored only in the Rust preview.'
-                : reconnected
-                  ? 'Sign-in is valid again and syncing resumes on its own. Nothing was re-entered and nothing was lost — mail, folders and drafts are as you left them.'
-                  : 'Nuvora starts syncing this account now. Mail arrives as it downloads — you do not have to wait here.'}
+              {reconnected
+                ? 'Sign-in is valid again and syncing resumes on its own. Nothing was re-entered and nothing was lost — mail, folders and drafts are as you left them.'
+                : 'Nuvora starts syncing this account now. Mail arrives as it downloads — you do not have to wait here.'}
             </p>
           </div>
-          {offline || reconnected ? null : (
+          {reconnected ? null : (
             <ul className="onb-next">
               <li>
                 <span className="onb-next__glyph onb-next__glyph--done" aria-hidden="true">
@@ -146,7 +142,7 @@ function AddAccount({
               className="onb-btn onb-btn--quiet"
               onClick={() => {
                 setAddedEmail(null)
-                setView(offline ? 'manual' : 'picker')
+                setView('picker')
               }}
             >
               <Icon name="plus" size={14} />
@@ -230,20 +226,15 @@ function AddAccount({
         </>
       ) : (
         <>
-          {!offline ? (
-            <button type="button" className="onb-back" onClick={() => setView('picker')}>
-              <Icon name="chevronLeft" size={14} />
-              Back
-            </button>
-          ) : null}
+          <button type="button" className="onb-back" onClick={() => setView('picker')}>
+            <Icon name="chevronLeft" size={14} />
+            Back
+          </button>
           <div className="onb-head">
-            <h1 className="onb-head__title">
-              {offline ? 'Add an offline test account' : 'Set up your mailbox'}
-            </h1>
+            <h1 className="onb-head__title">Set up your mailbox</h1>
             <p className="onb-head__sub">
-              {offline
-                ? 'Use a fake .test address and 127.0.0.1 for both servers. No password or network connection is used.'
-                : 'Nuvora fills in the servers it knows for your domain. Change anything that does not match.'}
+              Nuvora fills in the servers it knows for your domain. Change anything that does not
+              match.
             </p>
           </div>
           <AddAccountForm onAdded={setAddedEmail} />

@@ -1,0 +1,239 @@
+use crate::{Engine, Event, Failure, Result};
+use nuvora_core::Mailbox;
+use nuvora_imap::{Error as ImapError, ImapClient, Opened};
+use nuvora_store::{AccountSettings, FolderRecord, FolderState, MailStore, Operation, StoreError};
+use std::collections::HashSet;
+
+const PAGE: usize = 200;
+
+impl Engine {
+    /// Run the queued flag changes, label changes and moves in order. `true` when a move changed folders.
+    pub(crate) async fn run_operations(
+        &self,
+        account: &AccountSettings,
+        client: &mut ImapClient,
+    ) -> Result<bool> {
+        let mut moved = false;
+        for queued in self.store(|store| store.pending_operations(account.id))? {
+            let result = match &queued.operation {
+                Operation::Flag {
+                    folder,
+                    uid,
+                    add,
+                    remove,
+                    uid_validity,
+                } => {
+                    client
+                        .change_flags(folder, *uid_validity, *uid, add, remove)
+                        .await
+                }
+                Operation::Label {
+                    folder,
+                    uid,
+                    add,
+                    remove,
+                    uid_validity,
+                } => {
+                    client
+                        .change_labels(folder, *uid_validity, *uid, add, remove)
+                        .await
+                }
+                Operation::Move {
+                    source_folder,
+                    uid,
+                    target_folder,
+                    uid_validity,
+                } => {
+                    moved = true;
+                    client
+                        .move_message(source_folder, *uid_validity, *uid, target_folder)
+                        .await
+                }
+            };
+            match result {
+                Ok(()) => self.store(|store| store.finish_operation(queued.id))?,
+                // Being offline is not the command's fault and does not use up its attempts.
+                Err(error @ (ImapError::Network(_) | ImapError::Auth)) => return Err(error.into()),
+                Err(error) => {
+                    let gone = matches!(error, ImapError::Renumbered);
+                    self.store(|store| store.fail_operation(queued.id, &error.to_string(), gone))?;
+                    if matches!(error, ImapError::Protocol) {
+                        return Err(error.into());
+                    }
+                }
+            }
+        }
+        Ok(moved)
+    }
+
+    /// Bring every folder up to date, INBOX first.
+    // ponytail: opens every folder on every pass; STATUS or NOTIFY can skip the unchanged ones
+    // when accounts with hundreds of folders show this.
+    pub(crate) async fn sweep(
+        &self,
+        account: &AccountSettings,
+        client: &mut ImapClient,
+    ) -> Result<()> {
+        let mut folders = client.list().await?;
+        if folders.is_empty() {
+            // Every account has an INBOX. Believing an empty list would delete the local mail.
+            return Err(Failure::Offline("The server listed no folders.".into()));
+        }
+        folders.sort_by_key(|folder| !folder.name.eq_ignore_ascii_case("INBOX"));
+        let mut changed = false;
+        let mut arrived = Vec::new();
+        for (index, mailbox) in folders.iter().enumerate() {
+            let progress = |stored| {
+                self.emit(Event::Progress {
+                    account: account.id,
+                    folder: Some(mailbox.name.clone()),
+                    index: index + 1,
+                    count: folders.len(),
+                    stored,
+                });
+            };
+            progress(0);
+            let opened = match client.examine(&mailbox.name).await {
+                Ok(opened) => opened,
+                // One folder without read permission must not stop the others.
+                Err(ImapError::Refused) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let known = self.store(|store| store.folder_named(account.id, &mailbox.name))?;
+            match known {
+                Some(folder)
+                    if folder.initial_synced
+                        && folder.uid_validity == Some(opened.uid_validity) =>
+                {
+                    let (any, new) = self.update_folder(client, &folder, opened).await?;
+                    changed |= any;
+                    arrived.extend(new);
+                }
+                _ => {
+                    self.fill_folder(account.id, client, mailbox, opened, progress)
+                        .await?;
+                    changed = true;
+                }
+            }
+        }
+        changed |= self.store(|store| store.prune_folders(account.id, &folders))? > 0;
+        if changed {
+            self.store(|store| store.rebuild_threads(account.id))?;
+            self.emit(Event::Changed {
+                account: account.id,
+            });
+        }
+        if !arrived.is_empty() {
+            self.emit(Event::NewMail {
+                account: account.id,
+                messages: arrived,
+            });
+        }
+        Ok(())
+    }
+
+    /// The first synchronization of a folder, newest mail first, resuming after an interruption.
+    async fn fill_folder(
+        &self,
+        account: i64,
+        client: &mut ImapClient,
+        mailbox: &Mailbox,
+        opened: Opened,
+        progress: impl Fn(usize),
+    ) -> Result<()> {
+        let folder =
+            self.store(|store| store.begin_folder_sweep(account, mailbox, state(opened)))?;
+        let mut uids = client.uids().await?;
+        if let Some(cursor) = folder.sync_cursor {
+            uids.retain(|uid| *uid < cursor);
+        }
+        let mut stored = 0;
+        for page in uids.rchunks(PAGE) {
+            let mut envelopes = client.envelopes(page).await?;
+            self.store(|store| {
+                let busy = busy_uids(store, &folder)?;
+                envelopes.retain(|envelope| !busy.contains(&envelope.uid));
+                store.save_page(&folder, &envelopes, page[0])
+            })?;
+            stored += envelopes.len();
+            progress(stored);
+            self.emit(Event::Changed { account });
+        }
+        self.store(|store| store.finish_folder_sweep(folder.id))?;
+        Ok(())
+    }
+
+    /// Changes since the last pass: whether there were any, and the messages that are new.
+    async fn update_folder(
+        &self,
+        client: &mut ImapClient,
+        folder: &FolderRecord,
+        opened: Opened,
+    ) -> Result<(bool, Vec<i64>)> {
+        let since = folder
+            .highest_modseq
+            .filter(|_| opened.highest_modseq.is_some());
+        let mut states = if since.is_some() && since == opened.highest_modseq {
+            Vec::new()
+        } else {
+            client.states(since).await?
+        };
+        let server: HashSet<u32> = client.uids().await?.into_iter().collect();
+        let local: HashSet<u32> = self
+            .store(|store| store.folder_uids(folder.id))?
+            .into_iter()
+            .collect();
+        let missing: Vec<u32> = server.difference(&local).copied().collect();
+        let removed: Vec<u32> = local.difference(&server).copied().collect();
+        let mut arrived = Vec::new();
+        for page in missing.chunks(PAGE) {
+            arrived.extend(client.envelopes(page).await?);
+        }
+        let first_new = folder.uid_next.unwrap_or(u32::MAX);
+        let (any, ids) = self.store(|store| {
+            // An action taken during this pass is newer than what the server just said.
+            let busy = busy_uids(store, folder)?;
+            states.retain(|state| !busy.contains(&state.uid) && local.contains(&state.uid));
+            arrived.retain(|envelope| !busy.contains(&envelope.uid));
+            // Old mail that was missing here is stored, but it is not news.
+            arrived.sort_by_key(|envelope| envelope.uid >= first_new);
+            let old = arrived.partition_point(|envelope| envelope.uid < first_new);
+            let ids = store.save_changes(folder, &states, &arrived, &removed, state(opened))?;
+            let any = !(states.is_empty() && arrived.is_empty() && removed.is_empty());
+            Ok::<_, StoreError>((any, ids[old..].to_vec()))
+        })?;
+        Ok((any, ids))
+    }
+}
+
+fn state(opened: Opened) -> FolderState {
+    FolderState {
+        uid_validity: opened.uid_validity,
+        uid_next: opened.uid_next,
+        highest_modseq: opened.highest_modseq,
+    }
+}
+
+/// Messages of a folder with an action that the server has not seen yet.
+fn busy_uids(
+    store: &MailStore,
+    folder: &FolderRecord,
+) -> std::result::Result<HashSet<u32>, StoreError> {
+    Ok(store
+        .pending_operations(folder.account_id)?
+        .into_iter()
+        .filter_map(|queued| match queued.operation {
+            Operation::Flag {
+                folder: name, uid, ..
+            }
+            | Operation::Label {
+                folder: name, uid, ..
+            }
+            | Operation::Move {
+                source_folder: name,
+                uid,
+                ..
+            } => (name == folder.name).then_some(uid),
+        })
+        .collect())
+}
