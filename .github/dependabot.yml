@@ -1,25 +1,37 @@
+# Dependabot opens a pull request only for a major version, which is a decision; minor and patch
+# versions are updated together while a release is prepared. Security updates ignore these limits.
+#
+# npm is not listed: the Electron app and its toolchain are being replaced by Rust.
 version: 2
 updates:
-  # npm dependencies (package.json / package-lock.json)
-  - package-ecosystem: npm
-    directory: /
+  - package-ecosystem: cargo
+    directory: /rust
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
     commit-message:
       prefix: chore(deps)
-      prefix-development: chore(deps-dev)
-    # Batch low-risk bumps into one PR each to keep noise down; majors stay separate.
-    groups:
-      npm-minor-and-patch:
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "*"
         update-types:
-          - minor
-          - patch
+          - version-update:semver-minor
+          - version-update:semver-patch
+    groups:
+      cargo-major:
+        patterns: ["*"]
 
-  # GitHub Actions used by the CI workflows
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: chore(deps)
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-patch
+    groups:
+      actions-major:
+        patterns: ["*"]
