@@ -208,7 +208,7 @@
 }
 
 .cal-state--error {
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
 }
 
 .cal-state button {
@@ -752,7 +752,7 @@ button.cal-row--google:hover {
 }
 
 .cal-note--error {
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
 }
 
 .cal-note button {
@@ -1001,7 +1001,7 @@ button.cal-row--google:hover {
 .cal-btn--danger {
   margin-right: auto;
   border-color: color-mix(in srgb, var(--nv-danger) 35%, var(--nv-border));
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
 }
 
 .cal-btn--danger:hover:not(:disabled) {
@@ -1093,7 +1093,7 @@ button.cal-row--google:hover {
 
 .cal-error {
   margin: 0;
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
   font-size: 13px;
   word-break: break-word;
 }

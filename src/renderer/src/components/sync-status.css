@@ -46,7 +46,7 @@
 }
 
 .sync-status--error {
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
   border-color: color-mix(in srgb, var(--nv-danger) 45%, var(--nv-border-strong));
 }
 

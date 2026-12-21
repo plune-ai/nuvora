@@ -84,7 +84,7 @@
 }
 
 .invite-card--on-calendar .invite-card__eyebrow {
-  color: color-mix(in srgb, var(--nv-privacy) 70%, var(--nv-text));
+  color: var(--nv-privacy-ink);
 }
 
 .invite-card__title {
@@ -138,7 +138,7 @@
 
 .invite-card__error {
   font-size: 13px;
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
 }
 
 .invite-card__answers {

@@ -357,7 +357,7 @@
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  color: var(--nv-danger);
+  color: var(--nv-danger-ink);
   font-size: 12.5px;
   line-height: 1.45;
 }

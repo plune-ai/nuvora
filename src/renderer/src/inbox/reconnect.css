@@ -227,7 +227,7 @@
 
 .acct-chip--ok {
   background: var(--nv-privacy-bg);
-  color: var(--nv-text);
+  color: var(--nv-privacy-ink);
 }
 
 .acct-chip--ok svg {
@@ -237,7 +237,7 @@
 .acct-chip--attention {
   border: 1px solid color-mix(in srgb, var(--nv-attention) 34%, transparent);
   background: var(--nv-surface);
-  color: var(--nv-text);
+  color: var(--nv-attention-ink);
 }
 
 .acct-chip--attention svg {
