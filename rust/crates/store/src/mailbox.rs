@@ -4,7 +4,6 @@
 use crate::{MailStore, StoreError};
 use nuvora_core::{Address, Envelope, Flags, FolderRole, Mailbox};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
-use std::collections::HashMap;
 
 /// The sync points a server reports when a folder is opened.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -191,6 +190,14 @@ impl MailStore {
         Ok(ids)
     }
 
+    pub fn rename_folder(&self, folder: i64, name: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE folders SET name = ?2 WHERE id = ?1",
+            params![folder, name],
+        )?;
+        Ok(())
+    }
+
     pub fn folder_uids(&self, folder: i64) -> Result<Vec<u32>, StoreError> {
         let mut stmt = self
             .db
@@ -288,7 +295,15 @@ fn save_envelopes(
         if let Some(labels) = &envelope.labels {
             save_labels(tx, folder.account_id, id, labels)?;
         }
-        save_attachments(tx, id, envelope)?;
+        // Once the body is here, the rows describe the real files and must stay.
+        let fetched: bool = tx.query_row(
+            "SELECT body_fetched FROM messages WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !fetched {
+            save_attachments(tx, id, envelope)?;
+        }
         ids.push(id);
     }
     Ok(ids)
@@ -347,34 +362,24 @@ fn save_labels(
     Ok(())
 }
 
-/// Replace the attachment rows, keeping the file of every part that was already downloaded.
 fn save_attachments(
     tx: &Transaction<'_>,
     message: i64,
     envelope: &Envelope,
 ) -> rusqlite::Result<()> {
-    let saved: HashMap<String, String> = tx
-        .prepare_cached(
-            "SELECT part_id, storage_path FROM attachments
-             WHERE message_id = ?1 AND part_id IS NOT NULL AND storage_path IS NOT NULL",
-        )?
-        .query_map([message], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
     tx.execute("DELETE FROM attachments WHERE message_id = ?1", [message])?;
     let mut insert = tx.prepare_cached(
-        "INSERT INTO attachments(message_id, filename, mime_type, size, content_id, part_id,
-             storage_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO attachments(message_id, filename, mime_type, size, content_id, part_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for part in &envelope.attachments {
-        let path = part.part_id.as_ref().and_then(|id| saved.get(id));
         insert.execute(params![
             message,
             part.filename,
             part.mime_type,
             part.size,
             part.content_id,
-            part.part_id,
-            path
+            part.part_id
         ])?;
     }
     Ok(())

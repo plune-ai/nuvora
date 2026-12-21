@@ -102,6 +102,7 @@ pub struct FakeImap {
     pub tls: Tls,
     state: Arc<Mutex<ImapState>>,
     changed: Arc<Notify>,
+    pub(crate) acceptor: tokio_rustls::TlsAcceptor,
 }
 
 impl FakeImap {
@@ -123,6 +124,7 @@ impl FakeImap {
             modseq: 1,
         };
         state.add_folder("INBOX", "");
+        let shared_acceptor = acceptor.clone();
         let state = Arc::new(Mutex::new(state));
         let changed = Arc::new(Notify::new());
         let (shared, wakes) = (state.clone(), changed.clone());
@@ -154,6 +156,7 @@ impl FakeImap {
             tls: client,
             state,
             changed,
+            acceptor: shared_acceptor,
         }
     }
 

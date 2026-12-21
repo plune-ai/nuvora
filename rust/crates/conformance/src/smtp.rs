@@ -1,4 +1,4 @@
-use crate::{Cut, HOST, Identity, Wire, identity};
+use crate::{Cut, FakeImap, HOST, Identity, Wire, identity};
 use nuvora_core::ServerConfig;
 use nuvora_net::Tls;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -34,17 +34,26 @@ pub struct FakeSmtp {
 
 impl FakeSmtp {
     pub async fn start() -> Self {
-        Self::listen(None).await
+        Self::listen(None, identity()).await
     }
 
     /// A server that starts in plaintext. `injected` is what an attacker on the path adds
     /// right behind the server's agreement to encrypt.
     pub async fn starttls(injected: &'static str) -> Self {
-        Self::listen(Some(injected)).await
+        Self::listen(Some(injected), identity()).await
     }
 
-    async fn listen(starttls: Option<&'static str>) -> Self {
-        let Identity { acceptor, client } = identity();
+    /// A server with the same certificate as `imap`, for an account that uses both.
+    pub async fn beside(imap: &FakeImap) -> Self {
+        let identity = Identity {
+            acceptor: imap.acceptor.clone(),
+            client: imap.tls.clone(),
+        };
+        Self::listen(None, identity).await
+    }
+
+    async fn listen(starttls: Option<&'static str>, identity: Identity) -> Self {
+        let Identity { acceptor, client } = identity;
         let listener = TcpListener::bind((HOST, 0)).await.expect("listener");
         let port = listener.local_addr().expect("address").port();
         let state = Arc::new(Mutex::new(SmtpState::default()));

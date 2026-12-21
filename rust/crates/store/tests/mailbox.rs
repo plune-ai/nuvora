@@ -4,8 +4,8 @@ use nuvora_core::{
     Address, AttachmentPart, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig,
 };
 use nuvora_store::{
-    AuthType, Body, FolderRecord, FolderState, MailStore, NewAccount, Operation, SearchFilters,
-    StoreError,
+    AuthType, Body, FolderRecord, FolderState, MailStore, NewAccount, Operation, SavedFile,
+    SearchFilters, StoreError,
 };
 
 fn server() -> ServerConfig {
@@ -242,7 +242,20 @@ fn a_body_becomes_searchable_and_a_new_envelope_keeps_downloaded_files() {
         list_id: None,
     };
     let path = std::path::Path::new("files/1");
-    store.save_body(id, &body, &[(attachment, path)]).unwrap();
+    let file = |name: &str| SavedFile {
+        filename: Some(name.into()),
+        mime_type: None,
+        content_id: None,
+        size: 3,
+        path: path.into(),
+    };
+    store
+        .save_body(id, &body, &[file("extra.txt"), file("report.pdf")])
+        .unwrap();
+    let rows = store.attachments(id).unwrap();
+    assert_eq!(rows.len(), 2);
+    let report = rows.iter().find(|row| row.id == attachment).unwrap();
+    assert_eq!(report.filename.as_deref(), Some("report.pdf"));
 
     let hits = store
         .search_hits("quarterly", &SearchFilters::default())

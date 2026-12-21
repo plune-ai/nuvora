@@ -4,7 +4,7 @@
 mod compose;
 mod stream;
 
-pub use compose::{ComposeError, Outgoing, compose};
+pub use compose::{ComposeError, Outgoing, compose, compose_draft};
 
 use lettre::transport::smtp::{
     Error as SmtpError,

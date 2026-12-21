@@ -1,0 +1,471 @@
+//! The engine against fake servers on real TLS sockets and a profile on disk.
+
+use nuvora_auth::{Auth, Error as AuthError, Secret, SecretStore};
+use nuvora_conformance::{Cut, FakeImap, FakeSmtp};
+use nuvora_core::{ComposedMessage, FolderRole};
+use nuvora_store::{AuthType, MailStore, NewAccount, SearchFilters};
+use nuvora_sync::{Engine, Event, SendResult};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{sync::broadcast::Receiver, time::timeout};
+
+#[derive(Default)]
+struct Memory(Mutex<HashMap<String, Secret>>);
+
+impl SecretStore for Memory {
+    fn load(&self, account: &str) -> Result<Option<Secret>, AuthError> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+    fn save(&self, account: &str, secret: &Secret) -> Result<(), AuthError> {
+        let mut secrets = self.0.lock().unwrap();
+        secrets.insert(account.into(), secret.clone());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> Result<(), AuthError> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+struct World {
+    imap: FakeImap,
+    smtp: FakeSmtp,
+    secrets: Arc<Memory>,
+    directory: PathBuf,
+}
+
+impl World {
+    async fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let directory =
+            std::env::temp_dir().join(format!("nuvora-sync-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let imap = FakeImap::start().await;
+        let smtp = FakeSmtp::beside(&imap).await;
+        Self {
+            imap,
+            smtp,
+            secrets: Arc::default(),
+            directory,
+        }
+    }
+
+    /// The app as it starts: the same profile, nothing connected yet.
+    fn engine(&self) -> Engine {
+        let store = MailStore::open_profile(self.directory.join("mail.sqlite")).unwrap();
+        let auth = Auth::new(self.secrets.clone(), nuvora_net::http().unwrap());
+        Engine::new(
+            store,
+            self.imap.tls.clone(),
+            auth,
+            self.directory.join("files"),
+        )
+    }
+
+    async fn add(&self, engine: &Engine, email: &str) -> i64 {
+        let account = NewAccount {
+            email: email.into(),
+            display_name: Some("Me".into()),
+            provider: "imap".into(),
+            auth: AuthType::Password,
+            incoming: self.imap.server.clone(),
+            smtp: self.smtp.server.clone(),
+        };
+        engine.add_account(&account, password()).await.unwrap()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn password() -> Secret {
+    Secret::Password {
+        user: "me@example.test".into(),
+        password: "correct horse".into(),
+    }
+}
+
+fn mail(subject: &str) -> String {
+    format!(
+        "From: Ann <ann@example.test>\r\nTo: me@example.test\r\nCc: Bob <bob@example.test>\r\n\
+         Subject: {subject}\r\nMessage-ID: <{subject}@x>\r\n\r\nBody of {subject}"
+    )
+}
+
+fn draft(subject: &str) -> ComposedMessage {
+    ComposedMessage {
+        to: vec!["ann@example.test".into()],
+        subject: subject.into(),
+        text: Some("Hello".into()),
+        ..ComposedMessage::default()
+    }
+}
+
+async fn wait_for(events: &mut Receiver<Event>, wanted: impl Fn(&Event) -> bool) -> Event {
+    timeout(Duration::from_secs(20), async {
+        loop {
+            match events.recv().await {
+                Ok(event) if wanted(&event) => return event,
+                Ok(_) => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    })
+    .await
+    .expect("the event arrives in time")
+}
+
+async fn until(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+async fn pass_over(events: &mut Receiver<Event>, id: i64) {
+    wait_for(
+        events,
+        |event| matches!(event, Event::Progress { account, folder: None, .. } if *account == id),
+    )
+    .await;
+}
+
+fn subjects(engine: &Engine, account: i64, folder: &str) -> Vec<String> {
+    let mut subjects: Vec<_> = engine
+        .store(|store| {
+            let folder = store.folder_named(account, folder).unwrap().unwrap();
+            store.list_folder(folder.id).unwrap()
+        })
+        .into_iter()
+        .filter_map(|row| row.subject)
+        .collect();
+    subjects.sort();
+    subjects
+}
+
+fn only_message(engine: &Engine, account: i64) -> i64 {
+    let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+    assert_eq!(rows.len(), 1);
+    rows[0].id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_in_the_middle_neither_loses_nor_repeats_mail() {
+    let world = World::new().await;
+    for number in 0..450 {
+        world
+            .imap
+            .state()
+            .deliver("INBOX", mail(&format!("m{number}")));
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    // The second page fails after the first one is stored.
+    world.imap.state().cut = Some(("UID FETCH 51:250", Cut::Before));
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let partial = subjects(&engine, account, "INBOX").len();
+    assert_eq!(partial, 200);
+    drop(engine);
+
+    world.imap.state().log.clear();
+    let engine = world.engine();
+    let mut events = engine.events();
+    engine.run().unwrap();
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX").len(), 450);
+    let log = world.imap.state().log.clone();
+    let pages: Vec<_> = log
+        .iter()
+        .filter(|line| line.contains("BODYSTRUCTURE"))
+        .map(|line| line.split(' ').nth(2).unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        pages,
+        ["51:250", "1:50"],
+        "stored pages are not fetched again"
+    );
+    let hits = engine.store(|store| store.search_messages("m17", &SearchFilters::default()));
+    assert!(!hits.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pushed_mail_and_changes_from_elsewhere_arrive_for_each_account() {
+    let world = World::new().await;
+    let gone = world.imap.state().deliver("INBOX", mail("gone"));
+    let kept = world.imap.state().deliver("INBOX", mail("kept"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let first = world.add(&engine, "me@example.test").await;
+    let second = world.add(&engine, "other@example.test").await;
+    until("both accounts wait for pushes", || {
+        let state = world.imap.state();
+        state.log.iter().filter(|line| *line == "IDLE").count() == 2
+    })
+    .await;
+    until("both accounts are synchronized", || {
+        [first, second].iter().all(|account| {
+            let inbox = engine.store(|store| store.folder_named(*account, "INBOX").unwrap());
+            inbox.is_some_and(|folder| folder.initial_synced)
+        })
+    })
+    .await;
+    {
+        let mut state = world.imap.state();
+        state.folder("INBOX").messages.retain(|m| m.uid != gone);
+        state.set_flag("INBOX", kept, "\\Seen", true);
+        state.deliver("INBOX", mail("fresh"));
+    }
+    world.imap.announce();
+    let mut waiting = vec![first, second];
+    while !waiting.is_empty() {
+        let event = wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+        let Event::NewMail { account, messages } = event else {
+            unreachable!()
+        };
+        assert_eq!(messages.len(), 1);
+        waiting.retain(|id| *id != account);
+        assert_eq!(subjects(&engine, account, "INBOX"), ["fresh", "kept"]);
+        let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+        let seen: Vec<_> = rows
+            .iter()
+            .map(|row| (row.subject.as_deref(), row.seen))
+            .collect();
+        assert!(seen.contains(&(Some("kept"), true)) && seen.contains(&(Some("fresh"), false)));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn actions_reach_the_server_and_never_bounce_back() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Archive", "\\Archive");
+    world.imap.state().deliver("INBOX", mail("one"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let id = only_message(&engine, account);
+
+    engine.store(|store| store.set_flags(id, Some(true), None).unwrap());
+    engine.sync(account);
+    until("the server has the flag", || {
+        world.imap.state().folder("INBOX").messages[0]
+            .flags
+            .contains("\\Seen")
+    })
+    .await;
+    pass_over(&mut events, account).await;
+    assert!(engine.store(|store| store.list_inbox(Some(account)).unwrap())[0].seen);
+
+    // The server refuses the move for now: the message must stay out of the list.
+    world.imap.state().refuse = Some("UID MOVE");
+    engine.store(|store| store.move_to_role(id, FolderRole::Archive).unwrap());
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    assert!(subjects(&engine, account, "INBOX").is_empty());
+    world.imap.state().refuse = None;
+    engine.flush(account);
+    until("the message is in the archive", || {
+        engine
+            .store(|store| store.folder_named(account, "Archive").unwrap())
+            .is_some_and(|_| subjects(&engine, account, "Archive") == ["one"])
+    })
+    .await;
+    assert!(world.imap.state().uids("INBOX").is_empty());
+    assert!(
+        engine
+            .store(|store| store.pending_operations(account).unwrap())
+            .is_empty()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_opens_once_from_the_server_and_then_from_disk() {
+    let world = World::new().await;
+    let raw = "From: ann@example.test\r\nTo: me@example.test\r\nCc: bob@example.test\r\n\
+        Reply-To: list@example.test\r\nSubject: files\r\nMIME-Version: 1.0\r\n\
+        Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+        See the file.\r\n--b\r\nContent-Type: application/octet-stream\r\n\
+        Content-Disposition: attachment; filename=\"../../evil.exe\"\r\n\r\npayload\r\n--b--\r\n";
+    world.imap.state().deliver("INBOX", raw);
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let id = only_message(&engine, account);
+
+    let headers = engine.reply_headers(id).await.unwrap().unwrap();
+    assert_eq!(headers.reply_to[0].address, "list@example.test");
+    assert_eq!(headers.cc[0].address, "bob@example.test");
+    // The open connection dies silently: the person must not notice.
+    world.imap.state().cut = Some(("UID FETCH", Cut::Before));
+    engine.fetch_body(id).await.unwrap();
+    let stored = engine.store(|store| store.message(id).unwrap().unwrap());
+    assert!(stored.text.unwrap().contains("See the file."));
+    let path = stored.attachments[0].storage_path.clone().unwrap();
+    assert!(path.starts_with(world.directory.join("files").join(id.to_string())));
+    assert_eq!(std::fs::read(&path).unwrap().trim_ascii(), b"payload");
+
+    world.imap.state().log.clear();
+    engine.fetch_body(id).await.unwrap();
+    assert!(
+        !world
+            .imap
+            .state()
+            .log
+            .iter()
+            .any(|line| line.contains("BODY.PEEK[]"))
+    );
+
+    engine.remove_account(account).await.unwrap();
+    assert!(!path.exists());
+    assert!(world.secrets.0.lock().unwrap().is_empty());
+    assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sent_mail_goes_out_once_and_is_filed() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Sent", "\\Sent");
+    world.imap.state().add_folder("Drafts", "\\Drafts");
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    assert_eq!(
+        engine.send(account, draft("first")).await.unwrap(),
+        SendResult::Sent
+    );
+    until("the message is filed", || {
+        subjects(&engine, account, "Sent") == ["first"]
+    })
+    .await;
+    assert_eq!(world.smtp.state().accepted.len(), 1);
+
+    // A refusal comes back to the composer and leaves nothing in the queue.
+    world.smtp.state().reply = Some(("RCPT", "550 no such user"));
+    let refused = engine.send(account, draft("refused")).await.unwrap();
+    assert!(matches!(refused, SendResult::Failed(_)), "{refused:?}");
+    // "Later" stays queued and goes out by itself.
+    world.smtp.state().reply = Some(("RCPT", "451 try later"));
+    let later = engine.send(account, draft("later")).await.unwrap();
+    assert!(matches!(later, SendResult::Queued(_)), "{later:?}");
+    engine.run().unwrap();
+    until("the queued message is sent", || {
+        world.smtp.state().accepted.len() == 2
+    })
+    .await;
+
+    engine
+        .save_draft(account, &draft("unfinished"), None)
+        .await
+        .unwrap();
+    until("the draft appears", || {
+        subjects(&engine, account, "Drafts") == ["unfinished"]
+    })
+    .await;
+    let old = engine.store(|store| {
+        let folder = store.folder_named(account, "Drafts").unwrap().unwrap();
+        store.list_folder(folder.id).unwrap()[0].id
+    });
+    engine
+        .save_draft(account, &draft("better"), Some(old))
+        .await
+        .unwrap();
+    until("only the new version remains", || {
+        subjects(&engine, account, "Drafts") == ["better"]
+    })
+    .await;
+    assert_eq!(world.imap.state().uids("Drafts").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_delivery_is_never_repeated_and_a_schedule_can_be_taken_back() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let account = world.add(&engine, "me@example.test").await;
+    engine.run().unwrap();
+    world.smtp.state().cut = Some((".", Cut::After));
+    let soon = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        + 300;
+    engine.schedule(account, draft("cut"), soon).unwrap();
+    until("the attempt is over", || {
+        engine.store(|store| store.outbox_counts().unwrap()).failed == 1
+    })
+    .await;
+    assert_eq!(world.smtp.state().accepted.len(), 1);
+    drop(engine);
+
+    let engine = world.engine();
+    engine.run().unwrap();
+    let id = engine
+        .schedule(account, draft("changed my mind"), soon + 3_600_000)
+        .unwrap();
+    assert!(engine.schedule(account, draft("past"), 1).is_err());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(world.smtp.state().accepted.len(), 1, "never sent twice");
+    let back = engine.cancel_send(id).unwrap().unwrap();
+    assert_eq!(back.message.subject, "changed my mind");
+    assert_eq!(engine.cancel_send(id).unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() {
+    let world = World::new().await;
+    for number in 0..600 {
+        world
+            .imap
+            .state()
+            .deliver("INBOX", mail(&format!("m{number}")));
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Progress { stored: 200, .. })
+    })
+    .await;
+    assert!(engine.cancel(account));
+    pass_over(&mut events, account).await;
+    let kept = subjects(&engine, account, "INBOX").len();
+    assert!(kept >= 200, "{kept}");
+    engine.sync(account);
+    until("the rest arrives", || {
+        subjects(&engine, account, "INBOX").len() == 600
+    })
+    .await;
+
+    world.imap.state().password = "changed elsewhere".into();
+    engine.reconnect();
+    let event = wait_for(&mut events, |event| {
+        matches!(
+            event,
+            Event::Connection {
+                error: Some(_),
+                syncing: false
+            }
+        )
+    })
+    .await;
+    assert!(!format!("{event:?}").contains("correct horse"));
+    world.imap.state().log.clear();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(world.imap.state().log.len() <= 1);
+}

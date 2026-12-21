@@ -2719,6 +2719,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvora-sync"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "nuvora-auth",
+ "nuvora-conformance",
+ "nuvora-core",
+ "nuvora-imap",
+ "nuvora-mime",
+ "nuvora-net",
+ "nuvora-smtp",
+ "nuvora-store",
+ "tokio",
+]
+
+[[package]]
 name = "objc2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

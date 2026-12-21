@@ -212,6 +212,15 @@ impl MailStore {
              WHERE id = ?1 AND type IN ('flag', 'move')",
             params![id, reason, permanent, MAX_ATTEMPTS],
         )?;
+        // The server never got this flag change, so its state is the true one again. Without
+        // a sync point the next pass reads every flag, not only those changed since.
+        self.db.execute(
+            "UPDATE folders SET highest_modseq = NULL WHERE EXISTS (
+                 SELECT 1 FROM outbox_queue q WHERE q.id = ?1 AND q.type = 'flag'
+                     AND q.status = 'failed' AND q.account_id = folders.account_id
+                     AND json_extract(q.payload, '$.folder') = folders.name)",
+            [id],
+        )?;
         Ok(())
     }
 }

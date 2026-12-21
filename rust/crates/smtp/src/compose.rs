@@ -39,16 +39,38 @@ pub struct Outgoing {
 
 /// Build the message once; every delivery attempt then sends the same bytes and Message-ID.
 pub async fn compose(from: &Address, message: &ComposedMessage) -> Result<Outgoing, ComposeError> {
+    build(from, message, false).await
+}
+
+/// The bytes to keep in the Drafts folder: unfinished is fine, and Bcc stays readable.
+pub async fn compose_draft(
+    from: &Address,
+    message: &ComposedMessage,
+) -> Result<Vec<u8>, ComposeError> {
+    Ok(build(from, message, true).await?.raw)
+}
+
+async fn build(
+    from: &Address,
+    message: &ComposedMessage,
+    draft: bool,
+) -> Result<Outgoing, ComposeError> {
     let sender: SmtpAddress = from
         .address
         .trim()
         .parse()
         .map_err(|_| ComposeError::InvalidAddress(from.address.clone()))?;
     let mut builder = Message::builder()
-        .from(Mailbox::new(from.name.clone(), sender))
+        .from(Mailbox::new(from.name.clone(), sender.clone()))
         .subject(&message.subject)
         .message_id(message.message_id.clone());
-    if message.to.is_empty() && message.cc.is_empty() && message.bcc.is_empty() {
+    if draft {
+        // The builder insists on a recipient; a draft may not have one yet.
+        let envelope = Envelope::new(Some(sender.clone()), vec![sender]);
+        builder = builder
+            .envelope(envelope.map_err(|_| ComposeError::Invalid)?)
+            .keep_bcc();
+    } else if message.to.is_empty() && message.cc.is_empty() && message.bcc.is_empty() {
         return Err(ComposeError::NoRecipients);
     }
     for person in &message.to {

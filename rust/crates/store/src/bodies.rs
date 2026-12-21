@@ -2,7 +2,7 @@
 
 use crate::{MailStore, StoreError};
 use rusqlite::{OptionalExtension, params};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Where a message lives on the server, for fetching its body.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,6 +41,16 @@ pub struct StoredAttachment {
     pub size: Option<i64>,
     pub content_id: Option<String>,
     pub storage_path: Option<PathBuf>,
+}
+
+/// An attachment written to disk.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SavedFile {
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub content_id: Option<String>,
+    pub size: i64,
+    pub path: PathBuf,
 }
 
 const SNIPPET_CHARS: usize = 200;
@@ -125,12 +135,13 @@ impl MailStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Cache a fetched body and link the attachment files that were written for it.
+    /// Cache a fetched body and its files. A row that is already known by its name or content
+    /// id keeps its id, because the interface may be holding it.
     pub fn save_body(
         &mut self,
         message: i64,
         body: &Body,
-        files: &[(i64, &Path)],
+        files: &[SavedFile],
     ) -> Result<(), StoreError> {
         let tx = self.db.transaction()?;
         tx.execute(
@@ -144,11 +155,39 @@ impl MailStore {
                 body.list_id
             ],
         )?;
-        for (attachment, path) in files {
+        let mut known: Vec<(i64, Option<String>, Option<String>)> = tx
+            .prepare(
+                "SELECT id, filename, content_id FROM attachments WHERE message_id = ?1 ORDER BY id",
+            )?
+            .query_map([message], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for file in files {
+            let id = known
+                .iter()
+                .position(|(_, name, content_id)| {
+                    *name == file.filename
+                        || (content_id.is_some() && *content_id == file.content_id)
+                })
+                .map(|at| known.remove(at).0);
             tx.execute(
-                "UPDATE attachments SET storage_path = ?3 WHERE id = ?1 AND message_id = ?2",
-                params![attachment, message, path.to_string_lossy()],
+                "INSERT INTO attachments(id, message_id, filename, mime_type, size, content_id,
+                     storage_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(id) DO UPDATE SET filename = excluded.filename,
+                     mime_type = excluded.mime_type, size = excluded.size,
+                     content_id = excluded.content_id, storage_path = excluded.storage_path",
+                params![
+                    id,
+                    message,
+                    file.filename,
+                    file.mime_type,
+                    file.size,
+                    file.content_id,
+                    file.path.to_string_lossy()
+                ],
             )?;
+        }
+        for (id, ..) in known {
+            tx.execute("DELETE FROM attachments WHERE id = ?1", [id])?;
         }
         tx.commit()?;
         Ok(())

@@ -17,9 +17,11 @@ mod read_mail;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};
-pub use bodies::{Body, MessageLocation, StoredAttachment, StoredMessage};
+pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
 pub use mailbox::{FolderRecord, FolderState};
-pub use outbox::{DeliveryOutcome, RecoveredSends, ScheduledSendSummary, SendClaim};
+pub use outbox::{
+    DeliveryOutcome, OutboxCounts, QueuedSend, RecoveredSends, ScheduledSendSummary, SendClaim,
+};
 pub use read_mail::{AttachmentSearchHit, LocalFlags, PlainMessage, SearchFilters, SearchHit};
 
 use rusqlite::{Connection, OpenFlags, Row, params};

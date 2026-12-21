@@ -11,7 +11,7 @@ use async_imap::{
     Authenticator, Client, Session,
     error::Error as ImapError,
     extensions::idle::IdleResponse,
-    types::{Capabilities, Fetch, Flag, NameAttribute},
+    types::{Capabilities, Fetch, Flag, Name, NameAttribute},
 };
 use futures_util::{StreamExt, TryStreamExt};
 use nuvora_core::{Credentials, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig};
@@ -173,16 +173,16 @@ impl ImapClient {
                 .await?
                 .try_collect()
                 .await?;
-            Ok::<_, ImapError>(
-                names
-                    .iter()
-                    .filter(|name| !name.attributes().contains(&NameAttribute::NoSelect))
-                    .map(|name| Mailbox {
-                        name: utf7::decode(name.name()),
-                        role: name.attributes().iter().find_map(role),
-                    })
-                    .collect(),
-            )
+            let mut folders: Vec<_> = names
+                .iter()
+                .filter(|name| !name.attributes().contains(&NameAttribute::NoSelect))
+                .map(|name| Mailbox {
+                    name: utf7::decode(name.name()),
+                    role: name.attributes().iter().find_map(role),
+                })
+                .collect();
+            guess_roles(&mut folders, &names);
+            Ok::<_, ImapError>(folders)
         })
         .await
     }
@@ -335,15 +335,38 @@ impl ImapClient {
         }
         limited(COMMAND_TIMEOUT, self.session.uid_copy(&set, &target)).await?;
         self.store(uid, "+FLAGS.SILENT (\\Deleted)").await?;
-        if self.capabilities.has_str("UIDPLUS") {
-            limited(COMMAND_TIMEOUT, async {
-                let removed: Vec<_> = self.session.uid_expunge(&set).await?.try_collect().await?;
-                drop(removed);
-                Ok::<_, ImapError>(())
-            })
-            .await?;
+        self.expunge(uid).await
+    }
+
+    /// Delete one message for good. Used for drafts that a newer version replaced.
+    pub async fn delete_message(
+        &mut self,
+        folder: &str,
+        uid_validity: Option<u32>,
+        uid: u32,
+    ) -> Result<()> {
+        self.select(folder, uid_validity).await?;
+        self.store(uid, "+FLAGS.SILENT (\\Deleted)").await?;
+        self.expunge(uid).await
+    }
+
+    /// Without UIDPLUS the message stays marked: a plain EXPUNGE would also destroy every
+    /// other message someone marked.
+    async fn expunge(&mut self, uid: u32) -> Result<()> {
+        if !self.capabilities.has_str("UIDPLUS") {
+            return Ok(());
         }
-        Ok(())
+        limited(COMMAND_TIMEOUT, async {
+            let removed: Vec<_> = self
+                .session
+                .uid_expunge(uid.to_string())
+                .await?
+                .try_collect()
+                .await?;
+            drop(removed);
+            Ok::<_, ImapError>(())
+        })
+        .await
     }
 
     async fn store(&mut self, uid: u32, query: &str) -> Result<()> {
@@ -414,6 +437,41 @@ fn opened(mailbox: &async_imap::types::Mailbox) -> Result<Opened> {
         uid_next: mailbox.uid_next.ok_or(Error::Protocol)?,
         highest_modseq: mailbox.highest_modseq,
     })
+}
+
+/// Fill in the roles a server does not announce. Gmail has no archive folder: archiving there
+/// means that only "All Mail" keeps the message. Older servers announce nothing at all.
+fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
+    let missing = |folders: &[Mailbox], role| folders.iter().all(|f| f.role != Some(role));
+    if missing(folders, FolderRole::Archive)
+        && let Some(all) = names
+            .iter()
+            .find(|name| name.attributes().contains(&NameAttribute::All))
+    {
+        let all = utf7::decode(all.name());
+        for folder in folders.iter_mut().filter(|folder| folder.name == all) {
+            folder.role = Some(FolderRole::Archive);
+        }
+    }
+    for (role, usual) in [
+        (FolderRole::Drafts, &["drafts"][..]),
+        (FolderRole::Sent, &["sent", "sent items", "sent messages"]),
+        (FolderRole::Junk, &["junk", "spam", "junk email"]),
+        (
+            FolderRole::Trash,
+            &["trash", "deleted items", "deleted messages"],
+        ),
+        (FolderRole::Archive, &["archive", "archives"]),
+    ] {
+        if missing(folders, role)
+            && let Some(folder) = folders.iter_mut().find(|folder| {
+                let last = folder.name.rsplit(['/', '.']).next().unwrap_or_default();
+                folder.role.is_none() && usual.contains(&last.to_lowercase().as_str())
+            })
+        {
+            folder.role = Some(role);
+        }
+    }
 }
 
 fn role(attribute: &NameAttribute<'_>) -> Option<FolderRole> {
