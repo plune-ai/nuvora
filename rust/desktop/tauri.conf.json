@@ -38,6 +38,6 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["../../build/icon.ico"]
+    "icon": ["../../build/icon.png", "../../build/icon.ico"]
   }
 }
