@@ -280,7 +280,11 @@ fn save_envelopes(
             ],
             |row| row.get(0),
         )?;
-        save_contacts(tx, folder.account_id, headers.from.iter().chain(&headers.to))?;
+        save_contacts(
+            tx,
+            folder.account_id,
+            headers.from.iter().chain(&headers.to),
+        )?;
         if let Some(labels) = &envelope.labels {
             save_labels(tx, folder.account_id, id, labels)?;
         }

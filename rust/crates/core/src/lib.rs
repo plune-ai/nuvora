@@ -138,6 +138,9 @@ mod tests {
                 access_token: "ya29.token".into()
             }
         );
-        assert!(!text.contains("hunter2") && !text.contains("ya29"), "{text}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("ya29"),
+            "{text}"
+        );
     }
 }

@@ -1,16 +1,16 @@
 //! The local mail store: the shipped SQLite schema, reads for the interface, and the writes
 //! that synchronization and mailbox actions make. It opens no connection and holds no secret.
 
+mod accounts;
+mod actions;
+mod bodies;
 #[cfg(feature = "demo")]
 pub mod demo;
 #[cfg(feature = "demo")]
 pub mod drafts;
+mod mailbox;
 #[cfg(feature = "demo")]
 pub mod onboarding;
-mod accounts;
-mod actions;
-mod bodies;
-mod mailbox;
 mod outbox;
 mod profile;
 mod read_mail;
@@ -311,14 +311,13 @@ fn applied_migrations(db: &Connection) -> Result<usize, StoreError> {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let known = rows.len() <= LEGACY.len()
-        && rows
-            .iter()
-            .zip(LEGACY)
-            .enumerate()
-            .all(|(index, ((version, name), (expected, _)))| {
-                *version == index as i64 + 1 && name == expected
-            });
+    let known =
+        rows.len() <= LEGACY.len()
+            && rows.iter().zip(LEGACY).enumerate().all(
+                |(index, ((version, name), (expected, _)))| {
+                    *version == index as i64 + 1 && name == expected
+                },
+            );
     if known {
         Ok(rows.len())
     } else {

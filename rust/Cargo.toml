@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 nuvora-auth = { path = "crates/auth" }
+nuvora-conformance = { path = "crates/conformance" }
 nuvora-core = { path = "crates/core" }
 nuvora-imap = { path = "crates/imap" }
 nuvora-mime = { path = "crates/mime" }

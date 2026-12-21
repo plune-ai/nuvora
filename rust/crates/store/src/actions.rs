@@ -204,12 +204,7 @@ impl MailStore {
     }
 
     /// Record a failed attempt. `reason` is shown to people and must hold no secret.
-    pub fn fail_operation(
-        &self,
-        id: i64,
-        reason: &str,
-        permanent: bool,
-    ) -> Result<(), StoreError> {
+    pub fn fail_operation(&self, id: i64, reason: &str, permanent: bool) -> Result<(), StoreError> {
         self.db.execute(
             "UPDATE outbox_queue SET attempts = attempts + 1, last_error = ?2,
                  status = CASE WHEN ?3 OR attempts + 1 >= ?4 THEN 'failed' ELSE 'pending' END,
