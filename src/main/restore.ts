@@ -28,7 +28,7 @@ import { join } from 'node:path'
 export const RESTORE_DIR = 'restore-pending'
 export const RESTORE_MARKER = 'restore-pending.json'
 /** The DB filename the rest of the app expects (src/main/db/index.ts DB_FILENAME). */
-export const DB_FILENAME = 'mailbird.db'
+export const DB_FILENAME = 'nuvora.db'
 const ATTACHMENTS_DIR = 'attachments'
 
 export interface RestoreFs {

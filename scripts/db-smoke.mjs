@@ -24,7 +24,7 @@ try {
   // running under plain node — no app/safeStorage
 }
 
-const dir = mkdtempSync(join(tmpdir(), 'mailbird-db-smoke-'))
+const dir = mkdtempSync(join(tmpdir(), 'nuvora-db-smoke-'))
 const file = join(dir, 'smoke.db')
 const db = new Database(file)
 let code = 0

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
+import { migrateLegacyDatabaseFilename } from './legacy'
 import { runMigrations } from './migrations'
 
 /**
@@ -17,7 +18,7 @@ import { runMigrations } from './migrations'
  */
 
 /** On-disk database file name, resolved under the OS-specific userData dir. */
-export const DB_FILENAME = 'mailbird.db'
+export const DB_FILENAME = 'nuvora.db'
 
 let connection: Database.Database | null = null
 
@@ -49,7 +50,9 @@ export function openDatabase(filePath: string): Database.Database {
  */
 export function initDatabase(): Database.Database {
   if (!connection) {
-    connection = openDatabase(getDatabasePath())
+    const userData = app.getPath('userData')
+    migrateLegacyDatabaseFilename(userData, DB_FILENAME)
+    connection = openDatabase(join(userData, DB_FILENAME))
     runMigrations(connection)
   }
   return connection

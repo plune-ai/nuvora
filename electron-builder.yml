@@ -1,5 +1,5 @@
-appId: ai.plune.mailbird
-productName: Mailbird
+appId: ai.plune.nuvora
+productName: Nuvora
 copyright: © plune-ai
 directories:
   buildResources: build
@@ -18,7 +18,7 @@ asarUnpack:
   - '**/*.node'
   - node_modules/better-sqlite3/**
 win:
-  executableName: mailbird
+  executableName: nuvora
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

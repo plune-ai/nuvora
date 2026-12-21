@@ -24,8 +24,8 @@ const root = readdirSync(dist)
   .find((p) => statSync(p).isDirectory())
 assert(root, `no unpacked app dir under ${dist}/`)
 
-// App executable: Mailbird.exe (win), mailbird (linux), *.app (mac)
-const exeNames = ['Mailbird.exe', 'mailbird', 'Mailbird']
+// App executable: Nuvora.exe (win), nuvora (linux), *.app (mac)
+const exeNames = ['Nuvora.exe', 'nuvora', 'Nuvora']
 const hasExe =
   exeNames.some((n) => existsSync(join(root, n))) ||
   readdirSync(root).some((e) => e.endsWith('.app'))

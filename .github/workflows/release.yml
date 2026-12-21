@@ -1,10 +1,9 @@
 # Release builds (#67 slice): installers for all three OSes, built on a version tag.
 #
 # Unsigned by design — code signing (#61) needs certificates and is tracked separately.
-# The identity strings stay `mailbird` for the same reason (see docs/architecture.md →
-# Packaging): renaming is a release-day change done together with the data migration,
-# never from a CI edit. Artifacts upload to the workflow run; publishing a GitHub
-# release is a human decision.
+# The installer identity is `ai.plune.nuvora` / Nuvora (see docs/architecture.md →
+# Packaging). Artifacts upload to the workflow run; publishing a GitHub release is
+# a human decision.
 
 name: Release
 

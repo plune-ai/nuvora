@@ -26,7 +26,7 @@ describe('runBackup', () => {
     try {
       // A source shaped like the real userData: the DB file, a couple of attachment
       // files nested per account/message, and an unrelated neighbor that must not leak in.
-      const db = join(userData, 'mailbird.db')
+      const db = join(userData, 'nuvora.db')
       const atts = join(userData, 'attachments')
       await mkdir(join(atts, '1', '2'), { recursive: true })
       await cp(dbPlaceholder(), db)
@@ -42,7 +42,7 @@ describe('runBackup', () => {
       expect(result.ok).toBe(true)
       if (!result.ok) return
       const folder = result.path
-      expect(existsSync(join(folder, 'mailbird.db'))).toBe(true)
+      expect(existsSync(join(folder, 'nuvora.db'))).toBe(true)
       expect(existsSync(join(folder, 'attachments', '1', '2', '3'))).toBe(true)
       expect(existsSync(join(folder, 'unrelated.txt'))).toBe(false)
       // A second backup lands in its own folder, not a merge into the first.
@@ -64,7 +64,7 @@ describe('runBackup', () => {
     const userData = mkdtempSync(join(tmpdir(), 'nuvora-backup-bare-'))
     const target = mkdtempSync(join(tmpdir(), 'nuvora-backup-dst2-'))
     try {
-      const db = join(userData, 'mailbird.db')
+      const db = join(userData, 'nuvora.db')
       await cp(dbPlaceholder(), db) // nothing fetched yet → no attachments/ directory (#80)
       const result = await runBackup({
         source: { dbPath: db, attachmentsDir: join(userData, 'attachments') },
@@ -73,7 +73,7 @@ describe('runBackup', () => {
       })
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(existsSync(join(result.path, 'mailbird.db'))).toBe(true)
+        expect(existsSync(join(result.path, 'nuvora.db'))).toBe(true)
         expect(existsSync(join(result.path, 'attachments'))).toBe(false)
       }
     } finally {
@@ -85,7 +85,7 @@ describe('runBackup', () => {
   it('reports IO failures as data with the reason', async () => {
     const boom = new Error('disk full')
     const result = await runBackup({
-      source: { dbPath: '/x/mailbird.db', attachmentsDir: '/x/attachments' },
+      source: { dbPath: '/x/nuvora.db', attachmentsDir: '/x/attachments' },
       targetDir: '/y',
       now: () => NOW,
       io: {

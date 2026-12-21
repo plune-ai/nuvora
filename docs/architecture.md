@@ -107,7 +107,7 @@ The renderer never touches the database directly — it reads and writes through
 IPC, so all persistence stays behind the process boundary.
 
 - **Engine** (`src/main/db`, #11) — opens one connection under the OS `userData`
-  dir (`mailbird.db`) with WAL journaling (readers don't block the single writer)
+  dir (`nuvora.db`) with WAL journaling (readers don't block the single writer)
   and `foreign_keys = ON` (so `ON DELETE CASCADE` fires), and owns its lifecycle
   (`initDatabase` / `closeDatabase`).
 - **Schema + migrations** (#17) — versioned tables applied on startup by the
@@ -980,11 +980,11 @@ AuthProvider wrapped into the base64 XOAUTH2 blob.
 ## Packaging
 
 `electron-builder.yml` configures installers for three platforms: Windows
-`nsis`, macOS `dmg`, Linux `AppImage`. App identity is `appId: ai.plune.mailbird`
-/ `productName: Mailbird`; icons come from `build/icon.{ico,icns,png}`
-(`directories.buildResources: build`). The installer identity strings still carry
-the scaffold name (`ai.plune.mailbird` / `Mailbird`); renaming them to Nuvora is a
-release-time change (touches app identity / code signing) tracked separately.
+`nsis`, macOS `dmg`, Linux `AppImage`. App identity is `appId: ai.plune.nuvora`
+/ `productName: Nuvora`; icons come from `build/icon.{ico,icns,png}`
+(`directories.buildResources: build`). A pre-rename profile that still holds
+`mailbird.db` is migrated to `nuvora.db` before the database opens
+(`src/main/db/legacy.ts`).
 
 Scripts:
 

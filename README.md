@@ -89,7 +89,22 @@ enabled on the same project for the calendar and Drive features.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — branches, PR flow, code style
 - [`CHANGELOG.md`](CHANGELOG.md) — notable changes per release
 
+## Contributing
+
+Nuvora is a community project — issues, ideas and pull requests are welcome.
+The codebase is moving to Rust; see [`docs/analysis/2026-12-21-hyperbox-investigation-and-opensource-plan.md`](docs/analysis/2026-12-21-hyperbox-investigation-and-opensource-plan.md)
+for the current state and roadmap, and [`CONTRIBUTING.md`](CONTRIBUTING.md) for
+the workflow. By contributing you agree that your changes are licensed under
+GPL-3.0-or-later.
+
+## Support
+
+Nuvora is free for everyone, forever — no ads, no tracking, no paid edition.
+If you want to support the project, donations are accepted via
+[Donatello](https://donatello.to/) (page link to be added).
+
 ## License
 
-All rights reserved. A license has not been chosen yet — this repository is
-private during development.
+[GNU General Public License v3.0 or later](LICENSE) — free to use, study, share
+and improve, including for commercial purposes. If you build on Nuvora, keep
+the same license and preserve the copyright notices.
