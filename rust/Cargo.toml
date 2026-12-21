@@ -16,6 +16,7 @@ nuvora-core = { path = "crates/core" }
 nuvora-imap = { path = "crates/imap" }
 nuvora-mime = { path = "crates/mime" }
 nuvora-net = { path = "crates/net" }
+nuvora-pop3 = { path = "crates/pop3" }
 nuvora-providers = { path = "crates/providers" }
 nuvora-smtp = { path = "crates/smtp" }
 nuvora-store = { path = "crates/store" }

@@ -16,6 +16,7 @@ nuvora-core.workspace = true
 nuvora-imap.workspace = true
 nuvora-mime.workspace = true
 nuvora-net.workspace = true
+nuvora-pop3.workspace = true
 nuvora-smtp.workspace = true
 nuvora-store.workspace = true
 serde.workspace = true

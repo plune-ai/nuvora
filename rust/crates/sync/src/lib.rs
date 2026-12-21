@@ -3,6 +3,7 @@
 //! mail. A task can be stopped at any point: every store write is a complete step.
 
 mod outbox;
+mod pop3;
 mod reader;
 mod sweep;
 
@@ -140,6 +141,8 @@ struct Signals {
     sweep: AtomicBool,
     cancel: Notify,
     reader: reader::Reader,
+    /// Held while a POP3 session is open.
+    pop3: tokio::sync::Mutex<()>,
 }
 
 impl Signals {
@@ -222,6 +225,11 @@ impl Engine {
         lock(&self.0.running)
             .get(&account)
             .map(|running| running.signals.clone())
+    }
+
+    fn running_signals(&self, account: i64) -> Result<Arc<Signals>> {
+        self.signals(account)
+            .ok_or_else(|| Failure::Refused("The account is not running.".into()))
     }
 
     /// Look for changes now.
@@ -319,6 +327,10 @@ impl Engine {
     }
 
     async fn connect(&self, account: &AccountSettings) -> Result<ImapClient> {
+        if account.is_pop3() {
+            let why = "A POP3 account has only an inbox on the server.";
+            return Err(Failure::Refused(why.into()));
+        }
         let credentials = self.0.auth.credentials(&account.email).await?;
         let connect = |credentials| async move {
             ImapClient::connect(&self.0.tls, &account.incoming, &credentials).await
@@ -382,6 +394,9 @@ impl Engine {
 
     async fn pass(&self, id: i64, signals: &Signals) -> Result<()> {
         let account = self.account(id)?;
+        if account.is_pop3() {
+            return self.pop3_pass(&account, signals).await;
+        }
         let mut client = self.connect(&account).await?;
         // Queued actions go first: otherwise the server's older state would undo them here.
         if self.run_operations(&account, &mut client).await? {
@@ -404,7 +419,7 @@ impl Engine {
         let mut retry = RETRY_FIRST;
         loop {
             match self.watch_once(id, signals, &mut retry).await {
-                Ok(()) => return, // The server has no IDLE; the timer covers it.
+                Ok(()) => return, // No IDLE here; the timer covers it.
                 Err(Failure::Blocked(_)) => return,
                 Err(_) => {}
             }
@@ -415,6 +430,9 @@ impl Engine {
 
     async fn watch_once(&self, id: i64, signals: &Signals, retry: &mut Duration) -> Result<()> {
         let account = self.account(id)?;
+        if account.is_pop3() {
+            return Ok(());
+        }
         let mut client = self.connect(&account).await?;
         if !client.supports_idle() {
             client.logout().await;
@@ -488,7 +506,12 @@ fn check_account(account: &NewAccount) -> Result<()> {
     if !valid(&account.email) {
         return refused("Enter a valid email address.");
     }
-    for (name, server) in [("IMAP", &account.incoming), ("SMTP", &account.smtp)] {
+    let incoming = if account.provider == "pop3" {
+        "POP3"
+    } else {
+        "IMAP"
+    };
+    for (name, server) in [(incoming, &account.incoming), ("SMTP", &account.smtp)] {
         if server.host.is_empty() || server.port == 0 {
             return refused(&format!("Enter the {name} host and port."));
         }

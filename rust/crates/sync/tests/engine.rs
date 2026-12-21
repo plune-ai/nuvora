@@ -1,7 +1,7 @@
 //! The engine against fake servers on real TLS sockets and a profile on disk.
 
 use nuvora_auth::{Auth, Error as AuthError, Secret, SecretStore};
-use nuvora_conformance::{Cut, FakeImap, FakeSmtp};
+use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{ComposedMessage, FolderRole};
 use nuvora_store::{AuthType, MailStore, NewAccount, SearchFilters};
 use nuvora_sync::{Engine, Event, SendResult};
@@ -545,4 +545,132 @@ async fn an_account_with_unusable_settings_is_never_stored() {
     account.incoming.port = 0;
     assert!(engine.add_account(&account, password()).await.is_err());
     assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
+}
+
+async fn add_pop3(world: &World, engine: &Engine, pop3: &FakePop3) -> i64 {
+    let account = NewAccount {
+        email: "me@example.test".into(),
+        display_name: None,
+        provider: "pop3".into(),
+        auth: AuthType::Password,
+        incoming: pop3.server.clone(),
+        smtp: world.smtp.server.clone(),
+    };
+    engine.add_account(&account, password()).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pop3_mail_survives_a_cut_download_and_a_restart_and_stays_on_the_server() {
+    let world = World::new().await;
+    let pop3 = FakePop3::beside(&world.imap).await;
+    for number in 0..6 {
+        let raw = mail(&format!("m{number}"));
+        pop3.state().deliver(&format!("name-{number}"), raw);
+    }
+    // Half of the fourth newest message arrives, then the connection breaks.
+    pop3.state().cut = Some(("RETR 3", Cut::After));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = add_pop3(&world, &engine, &pop3).await;
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX"), ["m3", "m4", "m5"]);
+    drop(engine);
+
+    pop3.state().log.clear();
+    let engine = world.engine();
+    let mut events = engine.events();
+    engine.run().unwrap();
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX").len(), 6);
+    let retrieved = |state: &nuvora_conformance::Pop3State| {
+        let log = state.log.iter();
+        log.filter(|line| line.starts_with("RETR"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(retrieved(&pop3.state()), ["RETR 3", "RETR 2", "RETR 1"]);
+    // Bodies are here already, so the text can be searched and read offline.
+    let hits = engine.store(|store| store.search_messages("Body of m2", &SearchFilters::default()));
+    assert_eq!(hits.unwrap().len(), 1);
+
+    // A local change stays, and only new mail is announced.
+    let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+    let read = rows.iter().find(|row| row.subject.as_deref() == Some("m5"));
+    let read = read.unwrap().id;
+    engine.store(|store| store.set_flags(read, Some(true), Some(true)).unwrap());
+    pop3.state().deliver("name-6", mail("m6"));
+    engine.sync(account);
+    let event = wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+    assert!(matches!(event, Event::NewMail { messages, .. } if messages.len() == 1));
+    pass_over(&mut events, account).await;
+    let row = engine
+        .store(|store| store.message_row(read).unwrap())
+        .unwrap();
+    assert!(row.seen && row.flagged);
+    let queued = engine.store(|store| store.pending_operations(account).unwrap());
+    assert!(queued.is_empty(), "there is no server to tell");
+
+    let context = engine.reply_context(read).await.unwrap().unwrap();
+    assert_eq!(context.cc[0].address, "bob@example.test");
+    let source = engine.source(read).await.unwrap().unwrap();
+    assert!(source.ends_with(b"Body of m5\r\n"));
+    assert!(engine.create_folder(account, "Work").await.is_err());
+
+    // Mail that another client removed from the server stays here.
+    pop3.state().messages.clear();
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX").len(), 7);
+    assert!(!pop3.state().log.iter().any(|line| line.starts_with("DELE")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_bad_pop3_message_does_not_hide_the_others() {
+    let world = World::new().await;
+    let pop3 = FakePop3::beside(&world.imap).await;
+    // Two names with the same hash, and one message the server does not give.
+    pop3.state().deliver("costarring", mail("first"));
+    pop3.state().deliver("liquid", mail("second"));
+    pop3.state().deliver("locked", mail("third"));
+    pop3.state().reply = Some(("RETR 3", "-ERR damaged"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = add_pop3(&world, &engine, &pop3).await;
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX"), ["first", "second"]);
+
+    // The next pass takes it, and never the ones that are here. Too large to download: the
+    // list still shows it.
+    pop3.state().reply = None;
+    pop3.state().size = Some(100 * 1024 * 1024);
+    pop3.state().log.clear();
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    let all = ["first", "second", "third"];
+    assert_eq!(subjects(&engine, account, "INBOX"), all);
+    assert!(pop3.state().log.contains(&"TOP 3 0".to_owned()));
+    assert!(!pop3.state().log.iter().any(|line| line.starts_with("RETR")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_pop3_mailbox_is_tried_again_and_a_sent_message_leaves_the_queue() {
+    let world = World::new().await;
+    let pop3 = FakePop3::beside(&world.imap).await;
+    pop3.state().deliver("a", mail("hello"));
+    pop3.state().reply = Some(("PASS", "-ERR [IN-USE] locked"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = add_pop3(&world, &engine, &pop3).await;
+    pass_over(&mut events, account).await;
+    pop3.state().reply = None;
+    // Nobody asks: the engine comes back by itself.
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "INBOX"), ["hello"]);
+
+    let sent = engine.send(account, draft("answer")).await.unwrap();
+    assert_eq!(sent, SendResult::Sent);
+    until("the queue is empty", || {
+        engine.store(|store| store.delivered_sends(account).unwrap().is_empty())
+    })
+    .await;
 }

@@ -11,9 +11,9 @@ Nuvora is moving from Electron to Rust. Both applications live in this repositor
 - **Electron app** (`src/`) works with real accounts today: IMAP, SMTP, POP3, Google and
   Microsoft sign-in, calendar, rules, search.
 - **Rust app** (`rust/`) runs the same interface in a [Tauri](https://tauri.app) window. It
-  works with real IMAP and SMTP accounts: synchronization with push, search, reading, sending
+  works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending
   now or later, drafts, labels, snooze and folders. It keeps its own profile and does not read
-  the Electron one yet. Still missing: POP3, rules, contacts, signatures, calendar, Google
+  the Electron one yet. Still missing: rules, contacts, signatures, calendar, Google
   services, printing and backup.
 
 There are no installers yet. The plan is in the

@@ -32,6 +32,13 @@ pub struct AccountSettings {
     pub smtp: ServerConfig,
 }
 
+impl AccountSettings {
+    /// The incoming server is a POP3 server: one inbox, no folders and no flags there.
+    pub fn is_pop3(&self) -> bool {
+        self.provider == "pop3"
+    }
+}
+
 impl MailStore {
     pub fn add_account(&self, account: &NewAccount) -> Result<i64, StoreError> {
         let auth = match account.auth {

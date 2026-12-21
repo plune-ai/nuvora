@@ -2694,6 +2694,7 @@ dependencies = [
  "nuvora-imap",
  "nuvora-mime",
  "nuvora-net",
+ "nuvora-pop3",
  "nuvora-providers",
  "nuvora-smtp",
  "nuvora-store",
@@ -2743,6 +2744,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvora-pop3"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nuvora-conformance",
+ "nuvora-core",
+ "nuvora-net",
+ "tokio",
+]
+
+[[package]]
 name = "nuvora-providers"
 version = "0.1.0"
 dependencies = [
@@ -2786,6 +2798,7 @@ dependencies = [
  "nuvora-imap",
  "nuvora-mime",
  "nuvora-net",
+ "nuvora-pop3",
  "nuvora-smtp",
  "nuvora-store",
  "serde",
