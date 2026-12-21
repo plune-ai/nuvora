@@ -79,6 +79,19 @@
   --nv-ai: #7c5cfc;
   --nv-ai-bg: #f1ecfe;
 
+  /* Ink — text set in an accent hue. The accent itself is tuned for icons and borders (3:1) and
+     fails 4.5:1 as text in light: privacy 2.79:1 on its tint, attention 2.88:1, ai 3.79:1,
+     danger 4.06:1. Each ink is the same hue, darkened until it clears 4.5:1 on its own tint,
+     on --nv-surface and on --nv-bg: 4.75 / 4.65 / 4.68 / 4.68:1 on the tint. Dark needs no
+     second value — the lifted accents already pass — so the dark block repeats them. */
+  --nv-privacy-ink: #057d4d;
+  --nv-attention-ink: #b0500b;
+  --nv-ai-ink: #6d51de;
+  --nv-danger-ink: #d02832;
+  /* The label on an --nv-attachment tile. Graphite in both themes: white measures 2.49:1 on
+     the light orange and 1.97:1 on the dark one; graphite holds 7.46:1 and 9.41:1. */
+  --nv-on-attachment: #0b141c;
+
   /* Account hues (inbox/util.ts `ACCOUNT_COLORS`) — eight calm, distinct grounds for avatar
      monograms, label chips and row stripes. Every one carries white ink (--nv-on-accent) at
      10–14px, so every one clears AA against white: 4.65–4.74:1 measured. One set for both
@@ -153,6 +166,11 @@
   --nv-attention-bg: #2a1e12;
   --nv-danger: #ff7b80;
   --nv-danger-bg: #2b1518;
+
+  --nv-privacy-ink: #22ce8c;
+  --nv-attention-ink: #ffa35c;
+  --nv-ai-ink: #ac98ff;
+  --nv-danger-ink: #ff7b80;
 
   /* Shadow separates nothing on a dark ground; it survives as the modal scrim only. */
   --nv-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
