@@ -123,11 +123,11 @@ async fn asks_only_for_changes_and_never_marks_mail_as_read() {
     };
     let mut client = connect(&fake).await;
     let modseq = client.examine("INBOX").await.unwrap().highest_modseq;
-    assert!(client.flags(modseq).await.unwrap().is_empty());
+    assert!(client.states(modseq).await.unwrap().is_empty());
     fake.state().set_flag("INBOX", second, "\\Flagged", true);
-    let changed = client.flags(modseq).await.unwrap();
+    let changed = client.states(modseq).await.unwrap();
     assert_eq!(changed.len(), 1);
-    assert!(changed[0].0 == second && changed[0].1.flagged);
+    assert!(changed[0].uid == second && changed[0].flags.flagged);
 
     let body = client.body("INBOX", Some(1), first).await.unwrap().unwrap();
     assert!(body.ends_with(b"Hello"));

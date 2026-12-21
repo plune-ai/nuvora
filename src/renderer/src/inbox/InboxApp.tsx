@@ -412,19 +412,6 @@ function InboxApp({
     fetchInbox().then(applyResult).catch(applyError)
   }, [fetchInbox, applyResult, applyError])
 
-  const [offlineRefreshBusy, setOfflineRefreshBusy] = useState(false)
-  const refreshOffline = async (): Promise<void> => {
-    setOfflineRefreshBusy(true)
-    try {
-      await window.mailAPI.refreshOfflineFixture?.()
-      applyResult(await fetchInbox())
-    } catch (error) {
-      applyError(error)
-    } finally {
-      setOfflineRefreshBusy(false)
-    }
-  }
-
   // Closing the composer refreshes the current feed (#159): a save-draft appends server-side (and
   // syncs in via sync:progress too), a delete-on-send removes the local row now — reloading here
   // reflects both in the Drafts list without waiting for the next push.
@@ -664,28 +651,6 @@ function InboxApp({
   // draft's ENVELOPE — both in parallel. `originDraftId` lets a later Send/Save replace the draft. A
   // null context means it's gone; a fault is logged, not surfaced (the composer just doesn't open).
   const openDraft = useCallback((messageId: number): void => {
-    const getLocalDraft = window.mailAPI.getLocalDraft
-    if (getLocalDraft) {
-      getLocalDraft(messageId)
-        .then((draft) => {
-          if (!draft) return
-          setComposing({
-            kind: 'draft',
-            originDraftId: messageId,
-            draft: {
-              accountId: draft.accountId,
-              to: draft.to.join(', '),
-              cc: draft.cc?.join(', ') ?? '',
-              bcc: draft.bcc?.join(', ') ?? '',
-              subject: draft.subject,
-              body: draft.text ?? '',
-              attachments: []
-            }
-          })
-        })
-        .catch((e) => console.error('[inbox] local draft open failed:', e))
-      return
-    }
     Promise.all([
       window.mailAPI.getMessageBody(messageId),
       window.mailAPI.getReplyContext(messageId)
@@ -1037,17 +1002,6 @@ function InboxApp({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
-              {window.mailAPI.refreshOfflineFixture ? (
-                <button
-                  type="button"
-                  className="inbox-header__compose"
-                  aria-label="Refresh offline fixture"
-                  disabled={offlineRefreshBusy}
-                  onClick={() => void refreshOffline()}
-                >
-                  Refresh (offline)
-                </button>
-              ) : null}
               <span className="inbox-header__scope">{searching ? '' : scopeLabel}</span>
               <button
                 type="button"
@@ -1393,17 +1347,7 @@ function InboxApp({
             <div className="add-account-modal__body">
               {/* The wizard says which account it is putting back — the panel and the composer
                   both name it, so the screen they open must not go vague. */}
-              <AddAccount
-                reconnectEmail={accounts.find((a) => a.id === reconnecting)?.email}
-                onClose={
-                  window.mailAPI.offlineAccountRehearsal
-                    ? () => {
-                        setAddingAccount(false)
-                        reload()
-                      }
-                    : undefined
-                }
-              />
+              <AddAccount reconnectEmail={accounts.find((a) => a.id === reconnecting)?.email} />
             </div>
           </div>
         </div>

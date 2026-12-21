@@ -308,9 +308,10 @@ async fn a_body_opens_once_from_the_server_and_then_from_disk() {
     pass_over(&mut events, account).await;
     let id = only_message(&engine, account);
 
-    let headers = engine.reply_headers(id).await.unwrap().unwrap();
+    let headers = engine.reply_context(id).await.unwrap().unwrap();
     assert_eq!(headers.reply_to[0].address, "list@example.test");
     assert_eq!(headers.cc[0].address, "bob@example.test");
+    assert_eq!(headers.account_email, "me@example.test");
     // The open connection dies silently: the person must not notice.
     world.imap.state().cut = Some(("UID FETCH", Cut::Before));
     engine.fetch_body(id).await.unwrap();
@@ -468,4 +469,80 @@ async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() 
     world.imap.state().log.clear();
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(world.imap.state().log.len() <= 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gmail_labels_travel_in_both_directions() {
+    let world = World::new().await;
+    world.imap.state().capabilities.push("X-GM-EXT-1");
+    let uid = world.imap.state().deliver("INBOX", mail("one"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let id = only_message(&engine, account);
+    let labels = || engine.store(|store| store.message_row(id).unwrap().unwrap().labels);
+
+    let name = "Say \"hi\" \\ Рахунки";
+    engine.store(|store| store.set_label(id, name, true).unwrap());
+    engine.flush(account);
+    until("the server has the label", || {
+        !world.imap.state().folder("INBOX").messages[0]
+            .labels
+            .is_empty()
+    })
+    .await;
+    pass_over(&mut events, account).await;
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    assert_eq!(labels(), [name], "the server's answer is the same label");
+
+    // Someone else changes the labels of a message that is already here.
+    {
+        let mut state = world.imap.state();
+        let old = state.folder("INBOX").messages[0].labels.clone();
+        for label in old {
+            state.set_label("INBOX", uid, &label, false);
+        }
+        state.set_label("INBOX", uid, "Bills", true);
+    }
+    engine.sync(account);
+    until("the change arrives", || labels() == ["Bills"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_with_unusable_settings_is_never_stored() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let good = NewAccount {
+        email: "me@example.test".into(),
+        display_name: None,
+        provider: "imap".into(),
+        auth: AuthType::Password,
+        incoming: world.imap.server.clone(),
+        smtp: world.smtp.server.clone(),
+    };
+    for email in [
+        "",
+        "me",
+        "me@localhost",
+        "@example.test",
+        "a@b@c.test",
+        "a b@c.test",
+        "a@c.",
+    ] {
+        let mut account = good.clone();
+        account.email = email.into();
+        assert!(
+            engine.add_account(&account, password()).await.is_err(),
+            "{email}"
+        );
+    }
+    let mut account = good.clone();
+    account.smtp.host.clear();
+    assert!(engine.add_account(&account, password()).await.is_err());
+    account = good;
+    account.incoming.port = 0;
+    assert!(engine.add_account(&account, password()).await.is_err());
+    assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
 }

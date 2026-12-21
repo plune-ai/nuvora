@@ -7,7 +7,7 @@ mod reader;
 mod sweep;
 
 pub use outbox::SendResult;
-pub use reader::ReplyHeaders;
+pub use reader::ReplyContext;
 
 use nuvora_auth::{Auth, Error as AuthError, Provider, Secret};
 use nuvora_core::ServerConfig;
@@ -260,6 +260,7 @@ impl Engine {
     }
 
     pub async fn add_account(&self, account: &NewAccount, secret: Secret) -> Result<i64> {
+        check_account(account)?;
         // The row comes first: it refuses a second account with the same address, whose
         // secret must not be overwritten.
         let id = self.store(|store| store.add_account(account))?;
@@ -470,6 +471,29 @@ impl Engine {
             }
         }
     }
+}
+
+/// The settings come from a form. Whether they work, only a sign-in can tell.
+fn check_account(account: &NewAccount) -> Result<()> {
+    let refused = |why: &str| Err(Failure::Refused(why.into()));
+    let valid = |email: &str| {
+        email.split_once('@').is_some_and(|(user, domain)| {
+            !user.is_empty()
+                && !domain.contains('@')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && domain.contains('.')
+        }) && !email.contains(|c: char| c.is_whitespace() || c.is_control())
+    };
+    if !valid(&account.email) {
+        return refused("Enter a valid email address.");
+    }
+    for (name, server) in [("IMAP", &account.incoming), ("SMTP", &account.smtp)] {
+        if server.host.is_empty() || server.port == 0 {
+            return refused(&format!("Enter the {name} host and port."));
+        }
+    }
+    Ok(())
 }
 
 /// Why a provider sign-in did not produce an account.

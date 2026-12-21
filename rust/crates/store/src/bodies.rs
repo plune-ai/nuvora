@@ -1,6 +1,7 @@
 //! Message bodies and attachment files, fetched on demand and cached.
 
 use crate::{MailStore, StoreError};
+use nuvora_core::Address;
 use rusqlite::{OptionalExtension, params};
 use std::path::PathBuf;
 
@@ -23,8 +24,13 @@ pub struct Body {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredMessage {
+    pub account_id: i64,
+    pub message_id: Option<String>,
+    pub references: Option<String>,
     pub subject: Option<String>,
-    pub from_address: Option<String>,
+    pub from: Vec<Address>,
+    pub to: Vec<Address>,
+    pub date: Option<i64>,
     pub text: Option<String>,
     pub html: Option<String>,
     pub fetched: bool,
@@ -81,17 +87,32 @@ impl MailStore {
         let message = self
             .db
             .query_row(
-                "SELECT subject, from_address, body_text, body_html, body_fetched, seen
+                "SELECT account_id, message_id, reference_ids, subject, from_name, from_address,
+                     to_addresses, date, body_text, body_html, body_fetched, seen
                  FROM messages WHERE id = ?1",
                 [id],
                 |row| {
+                    let name = row.get(4)?;
+                    let from: Option<String> = row.get(5)?;
+                    let to: Option<String> = row.get(6)?;
                     Ok(StoredMessage {
-                        subject: row.get(0)?,
-                        from_address: row.get(1)?,
-                        text: row.get(2)?,
-                        html: row.get(3)?,
-                        fetched: row.get(4)?,
-                        seen: row.get(5)?,
+                        account_id: row.get(0)?,
+                        message_id: row.get(1)?,
+                        references: row.get(2)?,
+                        subject: row.get(3)?,
+                        from: from
+                            .map(|address| Address { name, address })
+                            .into_iter()
+                            .collect(),
+                        // Imported mail has a plain list here instead of JSON.
+                        to: to
+                            .and_then(|list| serde_json::from_str(&list).ok())
+                            .unwrap_or_default(),
+                        date: row.get(7)?,
+                        text: row.get(8)?,
+                        html: row.get(9)?,
+                        fetched: row.get(10)?,
+                        seen: row.get(11)?,
                         attachments: Vec::new(),
                     })
                 },

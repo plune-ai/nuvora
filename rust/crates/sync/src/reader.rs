@@ -2,9 +2,10 @@
 //! connection per account stays open for these, so a message opens without a new sign-in.
 
 use crate::{Engine, Failure, Result};
-use nuvora_core::{Address, ComposedMessage, FolderRole};
+use nuvora_core::{Address, ComposedMessage, FolderRole, Headers};
 use nuvora_imap::{Error as ImapError, ImapClient};
 use nuvora_store::{AccountSettings, Body, MessageLocation, SavedFile};
+use serde::Serialize;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -16,24 +17,33 @@ const FRESH: Duration = Duration::from_secs(120);
 #[derive(Default)]
 pub(crate) struct Reader(tokio::sync::Mutex<Option<(ImapClient, Instant)>>);
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ReplyHeaders {
+/// What the composer needs to answer a message, or to go on with a draft.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyContext {
+    pub account_id: i64,
+    pub account_email: String,
     pub from: Vec<Address>,
     pub reply_to: Vec<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub subject: Option<String>,
+    pub date: Option<i64>,
+    pub message_id: Option<String>,
+    pub references: Option<String>,
+    pub body_text: Option<String>,
 }
 
-impl Engine {
-    /// Run commands on the account's open connection, reconnecting once when it has died.
-    /// `work` can therefore run twice and must be safe to repeat.
-    async fn with_reader<T>(
-        &self,
-        account: &AccountSettings,
-        work: impl AsyncFn(&mut ImapClient) -> nuvora_imap::Result<T>,
-    ) -> Result<T> {
-        let signals = self
-            .signals(account.id)
+/// Run commands on the account's open connection, reconnecting once when it has died. The
+/// commands can therefore run twice and must be safe to repeat.
+///
+/// A macro and not a function: a function would take an async closure that borrows the client,
+/// and the compiler cannot prove such a future `Send`, which the desktop commands need.
+macro_rules! with_reader {
+    ($engine:expr, $account:expr, |$client:ident| $work:expr) => {{
+        let signals = $engine
+            .signals($account.id)
             .ok_or_else(|| Failure::Refused("The account is not running.".into()))?;
         let mut slot = signals.reader.0.lock().await;
         let cached = slot
@@ -43,12 +53,20 @@ impl Engine {
         let was_cached = cached.is_some();
         let mut client = match cached {
             Some(client) => client,
-            None => self.connect(account).await?,
+            None => $engine.connect(&$account).await?,
         };
-        let mut result = work(&mut client).await;
+        let mut result: nuvora_imap::Result<_> = async {
+            let $client = &mut client;
+            $work
+        }
+        .await;
         if was_cached && matches!(result, Err(ImapError::Network(_))) {
-            client = self.connect(account).await?;
-            result = work(&mut client).await;
+            client = $engine.connect(&$account).await?;
+            result = async {
+                let $client = &mut client;
+                $work
+            }
+            .await;
         }
         if matches!(
             result,
@@ -56,9 +74,11 @@ impl Engine {
         ) {
             *slot = Some((client, Instant::now()));
         }
-        Ok(result?)
-    }
+        result.map_err(Failure::from)
+    }};
+}
 
+impl Engine {
     fn locate(&self, message: i64) -> Result<Option<(AccountSettings, MessageLocation)>> {
         let Some(place) = self.store(|store| store.locate(message))? else {
             return Ok(None);
@@ -71,12 +91,9 @@ impl Engine {
         let Some((account, place)) = self.locate(message)? else {
             return Ok(None);
         };
-        self.with_reader(&account, async |client| {
-            client
-                .body(&place.folder, place.uid_validity, place.uid)
-                .await
-        })
-        .await
+        with_reader!(self, account, |client| client
+            .body(&place.folder, place.uid_validity, place.uid)
+            .await)
     }
 
     /// Fetch and cache the body and the attachments, unless they are here already.
@@ -101,29 +118,49 @@ impl Engine {
         Ok(self.store(|store| store.save_body(message, &body, &files))?)
     }
 
-    /// Who a reply goes to. The list row does not hold Cc and Reply-To, so this asks the server.
-    pub async fn reply_headers(&self, message: i64) -> Result<Option<ReplyHeaders>> {
+    /// Who a reply goes to, and what it quotes. `None` when the message is gone.
+    ///
+    /// Cc, Bcc and Reply-To are not stored, so this asks the server. Offline they stay empty.
+    pub async fn reply_context(&self, message: i64) -> Result<Option<ReplyContext>> {
+        let Some(stored) = self.store(|store| store.message(message))? else {
+            return Ok(None);
+        };
+        let account = self.account(stored.account_id)?;
+        let mut context = ReplyContext {
+            account_id: account.id,
+            account_email: account.email,
+            from: stored.from,
+            to: stored.to,
+            subject: stored.subject,
+            date: stored.date,
+            message_id: stored.message_id,
+            references: stored.references,
+            body_text: stored.text,
+            ..ReplyContext::default()
+        };
+        if let Ok(Some(headers)) = self.headers(message).await {
+            context.reply_to = headers.reply_to;
+            context.cc = headers.cc;
+            context.bcc = headers.bcc;
+        }
+        Ok(Some(context))
+    }
+
+    async fn headers(&self, message: i64) -> Result<Option<Headers>> {
         let Some((account, place)) = self.locate(message)? else {
             return Ok(None);
         };
-        let page = self
-            .with_reader(&account, async |client| {
-                let opened = client.examine(&place.folder).await?;
-                if place
-                    .uid_validity
-                    .is_some_and(|uv| uv != opened.uid_validity)
-                {
-                    return Err(ImapError::Renumbered);
-                }
-                client.envelopes(&[place.uid]).await
-            })
-            .await?;
-        Ok(page.into_iter().next().map(|envelope| ReplyHeaders {
-            from: envelope.headers.from,
-            reply_to: envelope.headers.reply_to,
-            to: envelope.headers.to,
-            cc: envelope.headers.cc,
-        }))
+        let page = with_reader!(self, account, |client| {
+            let opened = client.examine(&place.folder).await?;
+            if place
+                .uid_validity
+                .is_some_and(|uv| uv != opened.uid_validity)
+            {
+                return Err(ImapError::Renumbered);
+            }
+            client.envelopes(&[place.uid]).await
+        })?;
+        Ok(page.into_iter().next().map(|envelope| envelope.headers))
     }
 
     /// Save a draft on the server, then remove the version it replaces.
@@ -162,20 +199,16 @@ impl Engine {
         if folder.is_none_or(|folder| folder.role.as_deref() != Some("drafts")) {
             return Err(Failure::Refused("This message is not a draft.".into()));
         }
-        self.with_reader(&account, async |client| {
-            client
-                .delete_message(&place.folder, place.uid_validity, place.uid)
-                .await
-        })
-        .await?;
+        with_reader!(self, account, |client| client
+            .delete_message(&place.folder, place.uid_validity, place.uid)
+            .await)?;
         self.sync(account.id);
         Ok(())
     }
 
     pub async fn create_folder(&self, account: i64, name: &str) -> Result<()> {
         let (account, name) = (self.account(account)?, folder_name(name)?);
-        self.with_reader(&account, async |client| client.create_folder(name).await)
-            .await?;
+        with_reader!(self, account, |client| client.create_folder(name).await)?;
         self.sync(account.id);
         Ok(())
     }
@@ -189,10 +222,9 @@ impl Engine {
             return Ok(());
         }
         let account = self.account(folder.account_id)?;
-        self.with_reader(&account, async |client| {
-            client.rename_folder(&folder.name, name).await
-        })
-        .await?;
+        with_reader!(self, account, |client| client
+            .rename_folder(&folder.name, name)
+            .await)?;
         self.store(|store| store.rename_folder(folder.id, name))?;
         self.sync(account.id);
         Ok(())
@@ -206,10 +238,9 @@ impl Engine {
             return Err(Failure::Refused("This folder cannot be deleted.".into()));
         }
         let account = self.account(folder.account_id)?;
-        self.with_reader(&account, async |client| {
-            client.delete_folder(&folder.name).await
-        })
-        .await?;
+        with_reader!(self, account, |client| client
+            .delete_folder(&folder.name)
+            .await)?;
         self.sync(account.id);
         Ok(())
     }

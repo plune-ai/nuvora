@@ -9,9 +9,6 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[features]
-demo = []
-
 [dependencies]
 nuvora-core.workspace = true
 rusqlite.workspace = true

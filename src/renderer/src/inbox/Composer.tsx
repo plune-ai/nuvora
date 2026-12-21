@@ -106,7 +106,6 @@ function Composer({
   // #45: the Drive picker, open while true. It resolves to the same PickedAttachment the native
   // file dialog produces, so attaching from Drive reuses the whole existing path.
   const [pickingDrive, setPickingDrive] = useState(false)
-  const saveLocalDraft = window.mailAPI.saveLocalDraft
   const sending = status.kind === 'sending'
   const saving = status.kind === 'saving'
   // Any in-flight IPC (send or save-draft) freezes the form and its buttons.
@@ -191,7 +190,7 @@ function Composer({
   const submit = useCallback(
     async (e: React.FormEvent): Promise<void> => {
       e.preventDefault()
-      if (busy || saveLocalDraft) return // local preview has no send path
+      if (busy) return
       const problem = validateDraft(draft)
       if (problem) {
         setStatus({ kind: 'error', message: problem })
@@ -254,7 +253,7 @@ function Composer({
         })
       }
     },
-    [draft, busy, originDraftId, activeSignature, onUndoScheduled, flagAuthFailure, saveLocalDraft]
+    [draft, busy, originDraftId, activeSignature, onUndoScheduled, flagAuthFailure]
   )
 
   // Schedule the message for a chosen moment (#37) instead of sending now. It goes through the
@@ -309,9 +308,7 @@ function Composer({
     setStatus({ kind: 'saving' })
     try {
       const message = toComposedMessage({ ...draft, signature: activeSignature })
-      const result = saveLocalDraft
-        ? await saveLocalDraft(accountId, message, originDraftId)
-        : await window.mailAPI.saveDraft(accountId, message)
+      const result = await window.mailAPI.saveDraft(accountId, message)
       if (!result.ok) {
         setStatus({
           kind: 'error',
@@ -320,9 +317,7 @@ function Composer({
         })
         return
       }
-      if (!saveLocalDraft && originDraftId != null) {
-        window.mailAPI.deleteDraft(originDraftId).catch(() => {})
-      }
+      if (originDraftId != null) window.mailAPI.deleteDraft(originDraftId).catch(() => {})
       onClose()
     } catch (err) {
       const message = errorText(err)
@@ -332,7 +327,7 @@ function Composer({
         reconnect: flagAuthFailure(accountId, isAuthFailureMessage(message))
       })
     }
-  }, [draft, busy, originDraftId, onClose, activeSignature, flagAuthFailure, saveLocalDraft])
+  }, [draft, busy, originDraftId, onClose, activeSignature, flagAuthFailure])
 
   // #214: the account behind an expired-sign-in failure, hoisted so the notice below reads it
   // without re-narrowing `status` inside a callback.
@@ -419,7 +414,7 @@ function Composer({
               <select
                 className="compose__input"
                 value={draft.accountId ?? ''}
-                disabled={busy || (saveLocalDraft !== undefined && originDraftId !== undefined)}
+                disabled={busy}
                 onChange={(e) =>
                   update('accountId', e.target.value ? Number(e.target.value) : null)
                 }
@@ -622,7 +617,7 @@ function Composer({
                   type="button"
                   className="compose__schedule-open"
                   onClick={() => setScheduling(true)}
-                  disabled={busy || saveLocalDraft !== undefined}
+                  disabled={busy}
                 >
                   Send later…
                 </button>
@@ -641,11 +636,7 @@ function Composer({
               >
                 {saving ? 'Saving…' : 'Save draft'}
               </button>
-              <button
-                type="submit"
-                className="compose__send"
-                disabled={busy || saveLocalDraft !== undefined}
-              >
+              <button type="submit" className="compose__send" disabled={busy}>
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </footer>

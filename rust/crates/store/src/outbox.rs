@@ -492,7 +492,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "demo")]
     #[test]
     fn reopening_a_profile_holds_a_send_if_acceptance_was_not_recorded() {
         use std::fs;
@@ -507,16 +506,26 @@ mod tests {
         fs::create_dir(&folder).unwrap();
         let file = folder.join("profile.sqlite");
         {
-            let store = crate::demo::open_synthetic_profile(&file).unwrap();
-            assert_eq!(store.release_due_sends(i64::MAX).unwrap(), [1, 2]);
+            let store = MailStore::open_profile(&file).unwrap();
+            store
+                .db
+                .execute_batch(
+                    "INSERT INTO accounts(id, email, provider, auth_type)
+                     VALUES (1, 'me@example.test', 'imap', 'password');",
+                )
+                .unwrap();
+            for id in [1, 2] {
+                let message = ComposedMessage::default();
+                assert_eq!(store.queue_send(1, &message, None).unwrap(), id);
+            }
             store.claim_send(1, 1).unwrap().unwrap(); // no transport permission issued
-            let armed = store.claim_send(2, 2).unwrap().unwrap();
+            let armed = store.claim_send(1, 2).unwrap().unwrap();
             assert!(store.arm_send_delivery(armed).unwrap());
             // Model shutdown before the acceptance acknowledgement could be
             // committed locally. This test never contacts any provider.
         }
         {
-            let store = crate::demo::open_synthetic_profile(&file).unwrap();
+            let store = MailStore::open_profile(&file).unwrap();
             assert_eq!(
                 store.recover_interrupted_sends().unwrap(),
                 RecoveredSends {
@@ -525,10 +534,9 @@ mod tests {
                 }
             );
             assert!(store.claim_send(1, 1).unwrap().is_some());
-            assert_eq!(store.claim_send(2, 2).unwrap(), None);
+            assert_eq!(store.claim_send(1, 2).unwrap(), None);
         }
-        fs::remove_file(file).unwrap();
-        fs::remove_dir(folder).unwrap();
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

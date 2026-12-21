@@ -7,7 +7,7 @@ use std::collections::HashSet;
 const PAGE: usize = 200;
 
 impl Engine {
-    /// Run the queued flag changes and moves in order. `true` when a move changed folders.
+    /// Run the queued flag changes, label changes and moves in order. `true` when a move changed folders.
     pub(crate) async fn run_operations(
         &self,
         account: &AccountSettings,
@@ -25,6 +25,17 @@ impl Engine {
                 } => {
                     client
                         .change_flags(folder, *uid_validity, *uid, add, remove)
+                        .await
+                }
+                Operation::Label {
+                    folder,
+                    uid,
+                    add,
+                    remove,
+                    uid_validity,
+                } => {
+                    client
+                        .change_labels(folder, *uid_validity, *uid, add, remove)
                         .await
                 }
                 Operation::Move {
@@ -162,10 +173,10 @@ impl Engine {
         let since = folder
             .highest_modseq
             .filter(|_| opened.highest_modseq.is_some());
-        let mut flags = if since.is_some() && since == opened.highest_modseq {
+        let mut states = if since.is_some() && since == opened.highest_modseq {
             Vec::new()
         } else {
-            client.flags(since).await?
+            client.states(since).await?
         };
         let server: HashSet<u32> = client.uids().await?.into_iter().collect();
         let local: HashSet<u32> = self
@@ -182,13 +193,13 @@ impl Engine {
         let (any, ids) = self.store(|store| {
             // An action taken during this pass is newer than what the server just said.
             let busy = busy_uids(store, folder)?;
-            flags.retain(|(uid, _)| !busy.contains(uid) && local.contains(uid));
+            states.retain(|state| !busy.contains(&state.uid) && local.contains(&state.uid));
             arrived.retain(|envelope| !busy.contains(&envelope.uid));
             // Old mail that was missing here is stored, but it is not news.
             arrived.sort_by_key(|envelope| envelope.uid >= first_new);
             let old = arrived.partition_point(|envelope| envelope.uid < first_new);
-            let ids = store.save_changes(folder, &flags, &arrived, &removed, state(opened))?;
-            let any = !(flags.is_empty() && arrived.is_empty() && removed.is_empty());
+            let ids = store.save_changes(folder, &states, &arrived, &removed, state(opened))?;
+            let any = !(states.is_empty() && arrived.is_empty() && removed.is_empty());
             Ok::<_, StoreError>((any, ids[old..].to_vec()))
         })?;
         Ok((any, ids))
@@ -213,6 +224,9 @@ fn busy_uids(
         .into_iter()
         .filter_map(|queued| match queued.operation {
             Operation::Flag {
+                folder: name, uid, ..
+            }
+            | Operation::Label {
                 folder: name, uid, ..
             }
             | Operation::Move {

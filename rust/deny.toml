@@ -1,7 +1,13 @@
 [advisories]
 yanked = "deny"
 ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono comes only from the `imap` dev-dependency of the loopback tests" },
+  # All of these are "unmaintained" notices without a known vulnerability or a newer version to
+  # move to, in crates that our direct dependencies use.
+  { id = "RUSTSEC-2026-0543", reason = "chrono: async-imap parses INTERNALDATE with it" },
+  { id = "RUSTSEC-2026-0441", reason = "pin-utils: async-imap" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: keyring's Linux backend, until it takes zbus 6" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: the same" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: the same" },
 ]
 
 [licenses]

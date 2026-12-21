@@ -1,7 +1,8 @@
 //! What a synchronization pass and the mailbox actions leave in the store.
 
 use nuvora_core::{
-    Address, AttachmentPart, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig,
+    Address, AttachmentPart, Envelope, Flags, FolderRole, Headers, Mailbox, MessageState,
+    ServerConfig,
 };
 use nuvora_store::{
     AuthType, Body, FolderRecord, FolderState, MailStore, NewAccount, Operation, SavedFile,
@@ -128,7 +129,11 @@ fn an_incremental_pass_applies_flags_arrivals_and_removals_together() {
     let arrived = store
         .save_changes(
             &folder,
-            &[(1, seen)],
+            &[MessageState {
+                uid: 1,
+                flags: seen,
+                labels: None,
+            }],
             &[envelope(100, "New")],
             &[2],
             state(7, 101),
@@ -312,5 +317,5 @@ fn a_reply_joins_the_conversation_and_counts_unread_mail() {
     assert_eq!(store.rebuild_threads(account).unwrap(), 1);
     assert_eq!(store.rebuild_threads(account).unwrap(), 1);
     let first = store.list_folder(folder.id).unwrap()[0].id;
-    assert_eq!(store.thread_messages(account, first).unwrap().len(), 2);
+    assert_eq!(store.thread_messages(first).unwrap().len(), 2);
 }

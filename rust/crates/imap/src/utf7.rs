@@ -30,11 +30,10 @@ fn try_decode(name: &str) -> Option<String> {
             out.push('&');
         } else {
             let bytes = ENGINE.decode(encoded).ok()?;
-            let units = bytes.chunks_exact(2);
-            if !units.remainder().is_empty() {
+            let (units, []) = bytes.as_chunks::<2>() else {
                 return None;
-            }
-            let units = units.map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+            };
+            let units = units.iter().map(|pair| u16::from_be_bytes(*pair));
             for unit in char::decode_utf16(units) {
                 out.push(unit.ok()?);
             }

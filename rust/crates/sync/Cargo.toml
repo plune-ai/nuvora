@@ -18,6 +18,7 @@ nuvora-mime.workspace = true
 nuvora-net.workspace = true
 nuvora-smtp.workspace = true
 nuvora-store.workspace = true
+serde.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

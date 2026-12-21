@@ -37,7 +37,7 @@ impl fmt::Debug for Credentials {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Address {
     pub name: Option<String>,
     pub address: String,
@@ -50,6 +50,15 @@ pub struct Flags {
     pub flagged: bool,
     pub answered: bool,
     pub deleted: bool,
+}
+
+/// What the server says about a message that is already here.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct MessageState {
+    pub uid: u32,
+    pub flags: Flags,
+    /// Gmail user labels; `None` when the server has no labels at all.
+    pub labels: Option<Vec<String>>,
 }
 
 /// The well-known purpose of a folder (RFC 6154), as stored in `folders.role`.
@@ -93,6 +102,8 @@ pub struct Headers {
     pub from: Vec<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// Only a draft has it.
+    pub bcc: Vec<Address>,
     pub reply_to: Vec<Address>,
     /// Epoch milliseconds.
     pub date: Option<i64>,

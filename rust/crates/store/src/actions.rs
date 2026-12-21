@@ -1,10 +1,16 @@
 //! Mailbox actions: the local change and the queued server command commit together, so the
 //! list reacts at once and no change is lost when the app is offline or stops.
 
-use crate::{LocalFlags, MailStore, StoreError};
+use crate::{MailStore, StoreError};
 use nuvora_core::FolderRole;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct LocalFlags {
+    pub seen: bool,
+    pub flagged: bool,
+}
 
 /// A command waiting for the server. `uid_validity` guards against a renumbered folder: a UID
 /// from an older epoch names some other message, and the command must be dropped, not run.
@@ -26,6 +32,15 @@ pub enum Operation {
         add: Vec<String>,
         remove: Vec<String>,
         #[serde(default)]
+        uid_validity: Option<u32>,
+    },
+    /// Gmail labels. The payload looks like a flag change; the row's `type` tells them apart.
+    #[serde(rename_all = "camelCase", skip_deserializing)]
+    Label {
+        folder: String,
+        uid: u32,
+        add: Vec<String>,
+        remove: Vec<String>,
         uid_validity: Option<u32>,
     },
 }
@@ -106,6 +121,80 @@ impl MailStore {
         Ok(Some(now))
     }
 
+    /// Put a Gmail label on a message or take it off. Returns the labels it has now, or `None`
+    /// when nothing changed.
+    pub fn set_label(
+        &mut self,
+        message: i64,
+        name: &str,
+        on: bool,
+    ) -> Result<Option<Vec<String>>, StoreError> {
+        let name = name.trim();
+        let Some(row) = self.message_row(message)? else {
+            return Ok(None);
+        };
+        // Names that start with a backslash are Gmail's own, such as `\\Inbox`.
+        if row.labels.iter().any(|label| label == name) == on
+            || name.is_empty()
+            || name.starts_with('\\')
+        {
+            return Ok(None);
+        }
+        let Some(place) = self.locate(message)? else {
+            return Ok(None);
+        };
+        let tx = self.db.transaction()?;
+        let label: i64 = tx.query_row(
+            "INSERT INTO labels(account_id, name) VALUES (?1, ?2)
+             ON CONFLICT(account_id, name) DO UPDATE SET name = excluded.name RETURNING id",
+            params![place.account_id, name],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            match on {
+                true => "INSERT INTO message_labels(message_id, label_id) VALUES (?1, ?2)",
+                false => "DELETE FROM message_labels WHERE message_id = ?1 AND label_id = ?2",
+            },
+            [message, label],
+        )?;
+        let (mut add, mut remove) = (Vec::new(), Vec::new());
+        if on { &mut add } else { &mut remove }.push(name.to_owned());
+        enqueue(
+            &tx,
+            place.account_id,
+            "label",
+            &Operation::Label {
+                folder: place.folder,
+                uid: place.uid,
+                add,
+                remove,
+                uid_validity: place.uid_validity,
+            },
+        )?;
+        tx.commit()?;
+        Ok(self.message_row(message)?.map(|row| row.labels))
+    }
+
+    /// Hide a message from the inbox until `until` (epoch milliseconds), or show it again.
+    /// Mail servers know nothing like it, so this stays on this computer.
+    pub fn set_snooze(&self, message: i64, until: Option<i64>) -> Result<bool, StoreError> {
+        Ok(self.db.execute(
+            "UPDATE messages SET snooze_until = ?2
+             WHERE id = ?1 AND deleted = 0 AND snooze_until IS NOT ?2",
+            params![message, until],
+        )? > 0)
+    }
+
+    /// Return the snoozed messages whose time has come to the inbox.
+    pub fn wake_snoozed(&self, now: i64) -> Result<Vec<i64>, StoreError> {
+        let mut stmt = self.db.prepare(
+            "UPDATE messages SET snooze_until = NULL WHERE snooze_until <= ?1 AND deleted = 0
+             RETURNING id",
+        )?;
+        let rows = stmt.query_map([now], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Move a message to the account's folder for `role`. `false` when there is no such folder.
     pub fn move_to_role(&mut self, message: i64, role: FolderRole) -> Result<bool, StoreError> {
         let target: Option<i64> = self
@@ -167,20 +256,36 @@ impl MailStore {
     /// Commands to run, oldest first: later ones may depend on earlier ones.
     pub fn pending_operations(&self, account: i64) -> Result<Vec<QueuedOperation>, StoreError> {
         let mut stmt = self.db.prepare(
-            "SELECT id, attempts, payload FROM outbox_queue
-             WHERE account_id = ?1 AND type IN ('flag', 'move') AND status = 'pending' ORDER BY id",
+            "SELECT id, attempts, payload, type FROM outbox_queue
+             WHERE account_id = ?1 AND type IN ('flag', 'label', 'move') AND status = 'pending' ORDER BY id",
         )?;
         let rows = stmt.query_map([account], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
+            let kind: String = row.get(3)?;
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?, kind))
         })?;
         let mut operations = Vec::new();
         for row in rows {
-            let (id, attempts, payload) = row?;
+            let (id, attempts, payload, kind) = row?;
             match serde_json::from_str(&payload) {
                 Ok(operation) => operations.push(QueuedOperation {
                     id,
                     attempts,
-                    operation,
+                    operation: match operation {
+                        Operation::Flag {
+                            folder,
+                            uid,
+                            add,
+                            remove,
+                            uid_validity,
+                        } if kind == "label" => Operation::Label {
+                            folder,
+                            uid,
+                            add,
+                            remove,
+                            uid_validity,
+                        },
+                        other => other,
+                    },
                 }),
                 // Unreadable work can never run; keep the row for diagnosis, out of the way.
                 Err(_) => {
@@ -197,7 +302,7 @@ impl MailStore {
 
     pub fn finish_operation(&self, id: i64) -> Result<(), StoreError> {
         self.db.execute(
-            "DELETE FROM outbox_queue WHERE id = ?1 AND type IN ('flag', 'move')",
+            "DELETE FROM outbox_queue WHERE id = ?1 AND type IN ('flag', 'label', 'move')",
             [id],
         )?;
         Ok(())
@@ -209,14 +314,14 @@ impl MailStore {
             "UPDATE outbox_queue SET attempts = attempts + 1, last_error = ?2,
                  status = CASE WHEN ?3 OR attempts + 1 >= ?4 THEN 'failed' ELSE 'pending' END,
                  updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?1 AND type IN ('flag', 'move')",
+             WHERE id = ?1 AND type IN ('flag', 'label', 'move')",
             params![id, reason, permanent, MAX_ATTEMPTS],
         )?;
-        // The server never got this flag change, so its state is the true one again. Without
-        // a sync point the next pass reads every flag, not only those changed since.
+        // The server never got this change, so its state is the true one again. Without a
+        // sync point the next pass reads every flag and label, not only those changed since.
         self.db.execute(
             "UPDATE folders SET highest_modseq = NULL WHERE EXISTS (
-                 SELECT 1 FROM outbox_queue q WHERE q.id = ?1 AND q.type = 'flag'
+                 SELECT 1 FROM outbox_queue q WHERE q.id = ?1 AND q.type IN ('flag', 'label')
                      AND q.status = 'failed' AND q.account_id = folders.account_id
                      AND json_extract(q.payload, '$.folder') = folders.name)",
             [id],

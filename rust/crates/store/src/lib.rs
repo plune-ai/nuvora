@@ -4,27 +4,23 @@
 mod accounts;
 mod actions;
 mod bodies;
-#[cfg(feature = "demo")]
-pub mod demo;
-#[cfg(feature = "demo")]
-pub mod drafts;
+mod lists;
 mod mailbox;
-#[cfg(feature = "demo")]
-pub mod onboarding;
 mod outbox;
 mod profile;
-mod read_mail;
+mod search;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
-pub use actions::{Operation, QueuedOperation};
+pub use actions::{LocalFlags, Operation, QueuedOperation};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
+pub use lists::{InboxCursor, InboxPage, InboxRow, Lane, MailAccount, MailFolder, MailLabel};
 pub use mailbox::{FolderRecord, FolderState};
 pub use outbox::{
     DeliveryOutcome, OutboxCounts, QueuedSend, RecoveredSends, ScheduledSendSummary, SendClaim,
 };
-pub use read_mail::{AttachmentSearchHit, LocalFlags, PlainMessage, SearchFilters, SearchHit};
+pub use search::{AttachmentSearchHit, SearchFilters, SearchHit};
 
-use rusqlite::{Connection, OpenFlags, Row, params};
+use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};
 
 const LEGACY: &[(&str, &str)] = &[
@@ -137,49 +133,6 @@ pub struct MailStore {
     db: Connection,
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct InboxRow {
-    pub id: i64,
-    pub account_id: i64,
-    pub thread_id: Option<i64>,
-    pub subject: Option<String>,
-    pub from_name: Option<String>,
-    pub from_address: Option<String>,
-    pub date: Option<i64>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub has_attachments: bool,
-    pub snippet: Option<String>,
-}
-
-/// A display-safe account projection; no server settings or credentials.
-#[derive(Debug, Eq, PartialEq)]
-pub struct MailAccount {
-    pub id: i64,
-    pub email: String,
-    pub display_name: Option<String>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct MailFolder {
-    pub id: i64,
-    pub name: String,
-    pub unread: i64,
-}
-
-/// Position in descending (date, id) order. An undated message sorts last.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct InboxCursor {
-    pub date: Option<i64>,
-    pub id: i64,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct InboxPage {
-    pub rows: Vec<InboxRow>,
-    pub next: Option<InboxCursor>,
-}
-
 impl MailStore {
     /// Validate a legacy snapshot without creating or modifying its database.
     /// An offline snapshot must include any uncheckpointed WAL data before copying.
@@ -189,120 +142,6 @@ impl MailStore {
         check_history(&db)?;
         Ok(Self { db })
     }
-
-    pub fn list_accounts(&self) -> Result<Vec<MailAccount>, StoreError> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT id, email, display_name FROM accounts ORDER BY id")?;
-        let rows = stmt.query_map([], |row| {
-            Ok(MailAccount {
-                id: row.get(0)?,
-                email: row.get(1)?,
-                display_name: row.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_folders(&self, account: i64) -> Result<Vec<MailFolder>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT f.id, f.name, count(m.id) FROM folders f
-             LEFT JOIN messages m ON m.folder_id = f.id AND m.account_id = f.account_id
-                 AND m.seen = 0 AND m.deleted = 0 AND m.snooze_until IS NULL
-             WHERE f.account_id = ?1 GROUP BY f.id, f.name ORDER BY f.name, f.id",
-        )?;
-        let rows = stmt.query_map([account], |r| {
-            Ok(MailFolder {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                unread: r.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_folder(&self, folder: i64) -> Result<Vec<InboxRow>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
-                    m.date, m.seen, m.flagged, m.has_attachments, m.snippet
-             FROM messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id
-             WHERE f.id = ?1 AND m.deleted = 0 ORDER BY m.date DESC, m.id DESC",
-        )?;
-        let rows = stmt.query_map([folder], inbox_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn list_inbox(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
-        self.inbox_rows(account, None, -1)
-    }
-
-    /// Fetch one bounded page. Reuse the returned cursor only in the same Inbox scope.
-    pub fn inbox_page(
-        &self,
-        account: Option<i64>,
-        after: Option<InboxCursor>,
-        size: u16,
-    ) -> Result<InboxPage, StoreError> {
-        if !(1..=200).contains(&size) {
-            return Err(StoreError::InvalidPageSize);
-        }
-        let mut rows = self.inbox_rows(account, after, i64::from(size) + 1)?;
-        let next = if rows.len() > usize::from(size) {
-            rows.pop();
-            rows.last().map(|row| InboxCursor {
-                date: row.date,
-                id: row.id,
-            })
-        } else {
-            None
-        };
-        Ok(InboxPage { rows, next })
-    }
-
-    fn inbox_rows(
-        &self,
-        account: Option<i64>,
-        after: Option<InboxCursor>,
-        limit: i64,
-    ) -> Result<Vec<InboxRow>, StoreError> {
-        let mut stmt = self.db.prepare(
-            "SELECT m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
-                    m.date, m.seen, m.flagged, m.has_attachments, m.snippet
-             FROM messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id
-             WHERE f.name = 'INBOX' AND m.deleted = 0 AND m.snooze_until IS NULL
-                   AND (?1 IS NULL OR m.account_id = ?1)
-                   AND (?2 IS NULL OR m.date < ?3
-                        OR (m.date = ?3 AND m.id < ?2)
-                        OR (m.date IS NULL AND (?3 IS NOT NULL OR m.id < ?2)))
-             ORDER BY m.date DESC, m.id DESC LIMIT ?4",
-        )?;
-        let rows = stmt.query_map(
-            params![
-                account,
-                after.map(|c| c.id),
-                after.and_then(|c| c.date),
-                limit
-            ],
-            inbox_row,
-        )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-}
-
-fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
-    Ok(InboxRow {
-        id: row.get(0)?,
-        account_id: row.get(1)?,
-        thread_id: row.get(2)?,
-        subject: row.get(3)?,
-        from_name: row.get(4)?,
-        from_address: row.get(5)?,
-        date: row.get(6)?,
-        seen: row.get(7)?,
-        flagged: row.get(8)?,
-        has_attachments: row.get(9)?,
-        snippet: row.get(10)?,
-    })
 }
 
 /// How many shipped migrations a database has. Anything but an exact prefix is refused.

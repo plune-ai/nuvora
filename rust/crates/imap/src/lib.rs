@@ -14,15 +14,15 @@ use async_imap::{
     types::{Capabilities, Fetch, Flag, Name, NameAttribute},
 };
 use futures_util::{StreamExt, TryStreamExt};
-use nuvora_core::{Credentials, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig};
+use nuvora_core::{Credentials, Envelope, Flags, FolderRole, Mailbox, MessageState, ServerConfig};
 use nuvora_net::{StartTls, Tls, TlsStream};
 use std::{fmt, io, time::Duration};
 use tokio::time::timeout;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const BODY_TIMEOUT: Duration = Duration::from_secs(300);
-const HEADER_FIELDS: &str = "DATE SUBJECT FROM TO CC REPLY-TO MESSAGE-ID IN-REPLY-TO REFERENCES \
-     LIST-ID LIST-UNSUBSCRIBE";
+const HEADER_FIELDS: &str = "DATE SUBJECT FROM TO CC BCC REPLY-TO MESSAGE-ID IN-REPLY-TO \
+     REFERENCES LIST-ID LIST-UNSUBSCRIBE";
 
 #[derive(Debug)]
 pub enum Error {
@@ -177,7 +177,7 @@ impl ImapClient {
                 .iter()
                 .filter(|name| !name.attributes().contains(&NameAttribute::NoSelect))
                 .map(|name| Mailbox {
-                    name: utf7::decode(name.name()),
+                    name: server_name(name.name()),
                     role: name.attributes().iter().find_map(role),
                 })
                 .collect();
@@ -218,11 +218,7 @@ impl ImapClient {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
-        let labels = if self.capabilities.has_str("X-GM-EXT-1") {
-            " X-GM-LABELS"
-        } else {
-            ""
-        };
+        let labels = self.labels_item();
         let query = format!(
             "(UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE{labels} \
              BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])"
@@ -243,19 +239,30 @@ impl ImapClient {
         Ok(page)
     }
 
-    /// Flags of every message, or only of those changed after `since`.
-    pub async fn flags(&mut self, since: Option<u64>) -> Result<Vec<(u32, Flags)>> {
-        let query = match since {
-            Some(modseq) => format!("(UID FLAGS) (CHANGEDSINCE {modseq})"),
-            None => "(UID FLAGS)".to_owned(),
-        };
+    fn labels_item(&self) -> &'static str {
+        match self.capabilities.has_str("X-GM-EXT-1") {
+            true => " X-GM-LABELS",
+            false => "",
+        }
+    }
+
+    /// Flags and labels of every message, or only of those changed after `since`.
+    pub async fn states(&mut self, since: Option<u64>) -> Result<Vec<MessageState>> {
+        let labels = self.labels_item();
+        let changed_since =
+            since.map_or_else(String::new, |modseq| format!(" (CHANGEDSINCE {modseq})"));
+        let query = format!("(UID FLAGS{labels}){changed_since}");
         let mut changed = Vec::new();
         limited(COMMAND_TIMEOUT, async {
             let mut stream = self.session.uid_fetch("1:*", query).await?;
             while let Some(message) = stream.next().await {
                 let message = message?;
                 if let Some(uid) = message.uid {
-                    changed.push((uid, flags(&message)));
+                    changed.push(MessageState {
+                        uid,
+                        flags: flags(&message),
+                        labels: labels_of(&message),
+                    });
                 }
             }
             Ok::<_, ImapError>(())
@@ -308,6 +315,29 @@ impl ImapClient {
         for (sign, names) in [('+', add), ('-', remove)] {
             if !names.is_empty() {
                 self.store(uid, &format!("{sign}FLAGS.SILENT ({})", names.join(" ")))
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Add and remove Gmail labels.
+    pub async fn change_labels(
+        &mut self,
+        folder: &str,
+        uid_validity: Option<u32>,
+        uid: u32,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        self.select(folder, uid_validity).await?;
+        for (sign, names) in [('+', add), ('-', remove)] {
+            if !names.is_empty() {
+                let names: Vec<_> = names
+                    .iter()
+                    .map(|name| quoted(&utf7::encode(name)))
+                    .collect();
+                self.store(uid, &format!("{sign}X-GM-LABELS ({})", names.join(" ")))
                     .await?;
             }
         }
@@ -448,7 +478,7 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
             .iter()
             .find(|name| name.attributes().contains(&NameAttribute::All))
     {
-        let all = utf7::decode(all.name());
+        let all = server_name(all.name());
         for folder in folders.iter_mut().filter(|folder| folder.name == all) {
             folder.role = Some(FolderRole::Archive);
         }
@@ -499,11 +529,16 @@ fn flags(message: &Fetch) -> Flags {
     flags
 }
 
+fn labels_of(message: &Fetch) -> Option<Vec<String>> {
+    let labels = message.gmail_labels()?;
+    Some(labels.iter().map(|label| server_name(label)).collect())
+}
+
 fn envelope(message: &Fetch) -> Option<Envelope> {
     let mut headers = message
         .header()
         .map(nuvora_mime::parse_headers)
-        .unwrap_or_else(Headers::default);
+        .unwrap_or_default();
     // Mail without a usable Date sorts by when the server received it.
     headers.date = headers
         .date
@@ -513,14 +548,31 @@ fn envelope(message: &Fetch) -> Option<Envelope> {
         headers,
         flags: flags(message),
         size: message.size.map(i64::from),
-        labels: message
-            .gmail_labels()
-            .map(|labels| labels.iter().map(|label| utf7::decode(label)).collect()),
+        labels: labels_of(message),
         attachments: message
             .bodystructure()
             .map(parts::attachments)
             .unwrap_or_default(),
     })
+}
+
+/// A folder or label name as a person reads it. The parser hands over a quoted string with its
+/// escapes still in place; only `\\` and `\"` are escapes, so `\Inbox` stays as it is.
+fn server_name(raw: &str) -> String {
+    let mut name = String::with_capacity(raw.len());
+    let mut rest = raw.chars().peekable();
+    while let Some(c) = rest.next() {
+        match (c, rest.peek()) {
+            ('\\', Some('\\' | '"')) => name.extend(rest.next()),
+            _ => name.push(c),
+        }
+    }
+    utf7::decode(&name)
+}
+
+/// A label as an IMAP string. UTF-7 has already removed everything but printable ASCII.
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// `1,2,3,7` as `1:3,7`: a page of consecutive UIDs stays a short command.
@@ -547,6 +599,18 @@ fn uid_set(uids: &[u32]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_from_the_server_lose_only_real_escapes() {
+        for (raw, name) in [
+            (r#"Say \"hi\""#, r#"Say "hi""#),
+            (r"a\\b", r"a\b"),
+            (r"\Inbox", r"\Inbox"),
+            (r"\\Inbox", r"\Inbox"),
+        ] {
+            assert_eq!(super::server_name(raw), name);
+        }
+    }
+
     #[test]
     fn uid_sets_are_compact() {
         assert_eq!(super::uid_set(&[9, 3, 2, 1, 7, 2]), "1:3,7,9");

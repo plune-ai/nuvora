@@ -1,0 +1,969 @@
+//! What the interface can ask for. Names and shapes follow `src/shared/ipc.ts`.
+//!
+//! Commands that only touch the store run on Tauri's worker threads (`async`), never on the
+//! thread that draws the window.
+
+use crate::events::emit;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nuvora_auth::{Provider, Secret};
+use nuvora_core::{ComposedMessage, Credentials, FolderRole, ServerConfig};
+use nuvora_imap::{Error as ImapError, ImapClient};
+use nuvora_net::Tls;
+use nuvora_providers::Source;
+use nuvora_smtp::Delivery;
+use nuvora_store::{
+    AttachmentSearchHit, AuthType, InboxRow, Lane, LocalFlags, MailAccount, NewAccount,
+    SearchFilters, SearchHit, StoreError, StoredAttachment,
+};
+use nuvora_sync::{ConnectError, Engine, ReplyContext, SendResult};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, State, WebviewWindow};
+
+/// Larger attachments are not shown inside the window; they can still be saved.
+const PREVIEW_LIMIT: u64 = 25 * 1024 * 1024;
+
+type Result<T> = std::result::Result<T, String>;
+
+pub struct Mail {
+    engine: Engine,
+    tls: Tls,
+    http: reqwest::Client,
+    /// Files a person chose in the system dialog. Nothing else can be attached, so the page
+    /// alone cannot send an arbitrary file from this computer.
+    chosen: Mutex<HashSet<PathBuf>>,
+}
+
+impl Mail {
+    pub fn new(engine: Engine, tls: Tls, http: reqwest::Client) -> Self {
+        Self {
+            engine,
+            tls,
+            http,
+            chosen: Mutex::default(),
+        }
+    }
+
+    fn choose(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let mut chosen = self.chosen.lock().unwrap_or_else(|lock| lock.into_inner());
+        chosen.extend(paths);
+    }
+
+    fn check_attachments(&self, message: &ComposedMessage) -> Result<()> {
+        let chosen = self.chosen.lock().unwrap_or_else(|lock| lock.into_inner());
+        let foreign = |path: &String| !chosen.contains(Path::new(path));
+        let mut paths = message.attachments.iter().filter_map(|a| a.path.as_ref());
+        match paths.find(|path| foreign(path)) {
+            Some(path) => Err(format!("Attach {path} again with the file dialog.")),
+            None => Ok(()),
+        }
+    }
+
+    fn attachment(&self, id: i64) -> Result<Option<StoredAttachment>> {
+        self.engine
+            .store(|store| store.attachment(id))
+            .map_err(text)
+    }
+
+    /// The attachment with its file on disk, fetching the message first when it is not there.
+    async fn attachment_file(&self, id: i64) -> Result<Option<(StoredAttachment, PathBuf)>> {
+        let Some(mut attachment) = self.attachment(id)? else {
+            return Ok(None);
+        };
+        if attachment.storage_path.is_none() {
+            self.engine
+                .fetch_body(attachment.message_id)
+                .await
+                .map_err(text)?;
+            match self.attachment(id)? {
+                Some(fetched) => attachment = fetched,
+                None => return Ok(None),
+            }
+        }
+        let path = attachment.storage_path.clone();
+        Ok(path.map(|path| (attachment, path)))
+    }
+}
+
+fn text(error: impl ToString) -> String {
+    error.to_string()
+}
+
+#[derive(Serialize)]
+pub struct Problem {
+    ok: bool,
+    code: String,
+    message: String,
+}
+
+fn problem(code: &str, message: impl ToString) -> Problem {
+    Problem {
+        ok: false,
+        code: code.into(),
+        message: message.to_string(),
+    }
+}
+
+/// `{ ok: true, ... }`, or `{ ok: false, code, message }` for a problem the page explains.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Outcome<T> {
+    Done(T),
+    Problem(Problem),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Added {
+    ok: bool,
+    account_id: i64,
+    email: String,
+}
+
+#[derive(Serialize)]
+pub struct Works {
+    ok: bool,
+}
+
+// Accounts
+
+#[derive(Deserialize, Serialize)]
+pub struct Server {
+    host: String,
+    port: u16,
+    secure: bool,
+}
+
+impl From<ServerConfig> for Server {
+    fn from(server: ServerConfig) -> Self {
+        Self {
+            host: server.host,
+            port: server.port,
+            secure: server.implicit_tls,
+        }
+    }
+}
+
+impl From<Server> for ServerConfig {
+    fn from(server: Server) -> Self {
+        Self {
+            host: server.host.trim().into(),
+            port: server.port,
+            implicit_tls: server.secure,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Autoconfig {
+    found: bool,
+    source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    imap: Option<Server>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    smtp: Option<Server>,
+    oauth_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
+}
+
+#[tauri::command]
+pub async fn autoconfig(mail: State<'_, Mail>, email: String) -> Result<Autoconfig> {
+    let found = nuvora_providers::resolve(&mail.http, &email).await;
+    Ok(match found {
+        Some(settings) => Autoconfig {
+            found: true,
+            source: match settings.source {
+                Source::BuiltIn => "builtin",
+                Source::Ispdb => "ispdb",
+            },
+            imap: settings.imap.map(Server::from),
+            smtp: settings.smtp.map(Server::from),
+            oauth_required: settings.oauth_required,
+            display_name: settings.name,
+        },
+        None => Autoconfig {
+            found: false,
+            source: "none",
+            imap: None,
+            smtp: None,
+            oauth_required: false,
+            display_name: None,
+        },
+    })
+}
+
+/// No `Debug`: it holds a password.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualAccount {
+    email: String,
+    display_name: Option<String>,
+    username: String,
+    password: String,
+    imap: Server,
+    smtp: Server,
+    #[serde(default)]
+    protocol: Option<String>,
+}
+
+const NO_POP3: &str = "POP3 accounts are not available in this version yet.";
+
+impl ManualAccount {
+    fn is_pop3(&self) -> bool {
+        self.protocol.as_deref() == Some("pop3")
+    }
+}
+
+#[derive(Serialize)]
+pub struct ConnectionTest {
+    imap: Outcome<Works>,
+    smtp: Outcome<Works>,
+}
+
+#[tauri::command]
+pub async fn test_connection(
+    mail: State<'_, Mail>,
+    input: ManualAccount,
+) -> Result<ConnectionTest> {
+    let pop3 = input.is_pop3();
+    let credentials = Credentials::Password {
+        user: input.username.trim().into(),
+        password: input.password,
+    };
+    let (incoming, outgoing) = (input.imap.into(), input.smtp.into());
+    let imap = async {
+        if pop3 {
+            return Outcome::Problem(problem("UNSUPPORTED", NO_POP3));
+        }
+        match ImapClient::connect(&mail.tls, &incoming, &credentials).await {
+            Ok(client) => {
+                client.logout().await;
+                Outcome::Done(Works { ok: true })
+            }
+            Err(error) => {
+                let code = match error {
+                    ImapError::Auth => "AUTH",
+                    ImapError::Network(ErrorKind::ConnectionRefused) => "ECONNREFUSED",
+                    ImapError::Network(ErrorKind::TimedOut) => "ETIMEDOUT",
+                    ImapError::Network(_) => "NETWORK",
+                    _ => "PROTOCOL",
+                };
+                Outcome::Problem(problem(code, error))
+            }
+        }
+    };
+    let smtp = async {
+        match nuvora_smtp::check(&mail.tls, &outgoing, &credentials).await {
+            Delivery::Accepted => Outcome::Done(Works { ok: true }),
+            Delivery::AuthFailed => {
+                Outcome::Problem(problem("AUTH", "the mail server rejected the sign-in"))
+            }
+            Delivery::Retry(why) | Delivery::Rejected(why) => {
+                Outcome::Problem(problem("SMTP", why))
+            }
+            Delivery::Unknown => Outcome::Problem(problem("NETWORK", "the connection broke")),
+        }
+    };
+    let (imap, smtp) = tokio::join!(imap, smtp);
+    Ok(ConnectionTest { imap, smtp })
+}
+
+#[tauri::command]
+pub async fn add_account(mail: State<'_, Mail>, input: ManualAccount) -> Result<Outcome<Added>> {
+    if input.is_pop3() {
+        return Ok(Outcome::Problem(problem("UNSUPPORTED", NO_POP3)));
+    }
+    let email = input.email.trim().to_lowercase();
+    let name = input.display_name.map(|name| name.trim().to_owned());
+    let account = NewAccount {
+        email: email.clone(),
+        display_name: name.filter(|name| !name.is_empty()),
+        provider: "imap".into(),
+        auth: AuthType::Password,
+        incoming: input.imap.into(),
+        smtp: input.smtp.into(),
+    };
+    let secret = Secret::Password {
+        user: input.username.trim().into(),
+        password: input.password,
+    };
+    Ok(match mail.engine.add_account(&account, secret).await {
+        Ok(account_id) => Outcome::Done(Added {
+            ok: true,
+            account_id,
+            email,
+        }),
+        Err(error) => Outcome::Problem(problem("INVALID", error)),
+    })
+}
+
+#[tauri::command]
+pub async fn connect_provider(mail: State<'_, Mail>, provider: String) -> Result<Outcome<Added>> {
+    let provider = match provider.as_str() {
+        "google" => Provider::Google,
+        "microsoft" => Provider::Microsoft,
+        _ => return Err("Unknown provider.".into()),
+    };
+    let open = |url: &str| open::that_detached(url);
+    Ok(match mail.engine.connect_provider(provider, open).await {
+        Ok((account_id, email)) => Outcome::Done(Added {
+            ok: true,
+            account_id,
+            email,
+        }),
+        Err(ConnectError::Auth(error)) => Outcome::Problem(problem(error.code(), error)),
+        Err(ConnectError::Other(error)) => Outcome::Problem(problem("FAILED", error)),
+    })
+}
+
+// Lists
+
+#[tauri::command(async)]
+pub fn list_accounts(mail: State<'_, Mail>) -> Result<Vec<MailAccount>> {
+    mail.engine
+        .store(|store| store.list_accounts())
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_lane(
+    mail: State<'_, Mail>,
+    lane: Lane,
+    account_id: Option<i64>,
+) -> Result<Vec<InboxRow>> {
+    mail.engine
+        .store(|store| store.list_lane(lane, account_id, store.today_start()?))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_folder(mail: State<'_, Mail>, folder_id: i64) -> Result<Vec<InboxRow>> {
+    mail.engine
+        .store(|store| store.list_folder(folder_id))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_label(mail: State<'_, Mail>, label_id: i64) -> Result<Vec<InboxRow>> {
+    mail.engine
+        .store(|store| store.list_label(label_id))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn lane_counts(mail: State<'_, Mail>) -> Result<BTreeMap<Lane, i64>> {
+    mail.engine
+        .store(|store| store.lane_counts(store.today_start()?))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn search(
+    mail: State<'_, Mail>,
+    query: String,
+    filters: Option<SearchFilters>,
+) -> Result<Vec<SearchHit>> {
+    mail.engine
+        .store(|store| store.search_hits(&query, &filters.unwrap_or_default()))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn search_attachments(
+    mail: State<'_, Mail>,
+    query: String,
+    filters: Option<SearchFilters>,
+) -> Result<Vec<AttachmentSearchHit>> {
+    mail.engine
+        .store(|store| store.search_attachments(&query, &filters.unwrap_or_default()))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn thread(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<InboxRow>> {
+    mail.engine
+        .store(|store| store.thread_messages(message_id))
+        .map_err(text)
+}
+
+// One message
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentMeta {
+    id: i64,
+    filename: Option<String>,
+    mime_type: Option<String>,
+    size: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageBody {
+    id: i64,
+    body_html: Option<String>,
+    body_text: Option<String>,
+    fetched: bool,
+    body_unavailable: bool,
+    attachments: Vec<AttachmentMeta>,
+}
+
+/// The body for the reading pane. Opening a message is what marks it as read.
+#[tauri::command]
+pub async fn message_body(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+) -> Result<MessageBody> {
+    // Offline, whatever is on disk is still shown.
+    if let Err(error) = mail.engine.fetch_body(message_id).await {
+        eprintln!("message {message_id}: {error}");
+    }
+    let stored = mail
+        .engine
+        .store(|store| store.message(message_id))
+        .map_err(text)?;
+    let Some(message) = stored else {
+        return Ok(MessageBody {
+            id: message_id,
+            body_html: None,
+            body_text: None,
+            fetched: false,
+            body_unavailable: false,
+            attachments: Vec::new(),
+        });
+    };
+    if !message.seen {
+        change_flags(&app, &mail, message_id, Some(true), None)?;
+    }
+    Ok(MessageBody {
+        id: message_id,
+        body_unavailable: message.fetched && message.html.is_none() && message.text.is_none(),
+        body_html: message.html.as_deref().map(nuvora_mime::sanitize_html),
+        body_text: message.text,
+        fetched: message.fetched,
+        attachments: message
+            .attachments
+            .into_iter()
+            .map(|file| AttachmentMeta {
+                id: file.id,
+                filename: file.filename,
+                mime_type: file.mime_type,
+                size: file.size,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+pub async fn reply_context(mail: State<'_, Mail>, message_id: i64) -> Result<Option<ReplyContext>> {
+    mail.engine.reply_context(message_id).await.map_err(text)
+}
+
+#[derive(Default, Serialize)]
+pub struct Saved {
+    saved: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+}
+
+/// Ask where to save, then write. A name from a message is only a suggestion in the dialog.
+async fn save_as(window: &WebviewWindow, name: &str, content: &[u8]) -> Result<Saved> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(window)
+        .set_file_name(file_name(name));
+    let Some(target) = dialog.save_file().await else {
+        return Ok(Saved::default());
+    };
+    tokio::fs::write(target.path(), content)
+        .await
+        .map_err(|error| format!("The file could not be saved: {error}"))?;
+    Ok(Saved {
+        saved: true,
+        path: Some(target.path().to_string_lossy().into_owned()),
+    })
+}
+
+/// A name without anything that is a path or a control character on some system.
+fn file_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .take(120)
+        .collect();
+    let clean = clean.trim().trim_start_matches('.');
+    if clean.is_empty() { "message" } else { clean }.to_owned()
+}
+
+#[tauri::command]
+pub async fn download_attachment(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+    attachment_id: i64,
+) -> Result<Saved> {
+    let Some((attachment, path)) = mail.attachment_file(attachment_id).await? else {
+        return Ok(Saved::default());
+    };
+    let content = tokio::fs::read(path).await.map_err(text)?;
+    let name = attachment.filename.as_deref().unwrap_or("attachment");
+    save_as(&window, name, &content).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    mime_type: String,
+    data_url: String,
+}
+
+#[tauri::command]
+pub async fn attachment_bytes(
+    mail: State<'_, Mail>,
+    attachment_id: i64,
+) -> Result<Option<Preview>> {
+    let Some((attachment, path)) = mail.attachment_file(attachment_id).await? else {
+        return Ok(None);
+    };
+    let too_large = |file: std::fs::Metadata| file.len() > PREVIEW_LIMIT;
+    if tokio::fs::metadata(&path).await.map_or(true, too_large) {
+        return Ok(None);
+    }
+    let content = tokio::fs::read(path).await.map_err(text)?;
+    let mime_type = attachment
+        .mime_type
+        .unwrap_or_else(|| "application/octet-stream".into());
+    Ok(Some(Preview {
+        data_url: format!("data:{mime_type};base64,{}", STANDARD.encode(content)),
+        mime_type,
+    }))
+}
+
+#[tauri::command]
+pub async fn export_message(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+    message_id: i64,
+) -> Result<Saved> {
+    let Some(raw) = mail.engine.source(message_id).await.map_err(text)? else {
+        return Ok(Saved::default());
+    };
+    let row = mail
+        .engine
+        .store(|store| store.message_row(message_id))
+        .map_err(text)?;
+    let subject = row.and_then(|row| row.subject).unwrap_or_default();
+    save_as(&window, &format!("{}.eml", file_name(&subject)), &raw).await
+}
+
+// Writing
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Sent {
+    #[serde(rename_all = "camelCase")]
+    Now {
+        ok: bool,
+        message_id: String,
+        accepted: Vec<String>,
+        rejected: Vec<String>,
+    },
+    Later {
+        ok: bool,
+        queued: bool,
+    },
+    Failed {
+        ok: bool,
+        kind: &'static str,
+        message: String,
+    },
+}
+
+#[tauri::command]
+pub async fn send_message(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    message: ComposedMessage,
+) -> Result<Sent> {
+    mail.check_attachments(&message)?;
+    let accepted = message.to.clone();
+    let failed = |kind, message| Sent::Failed {
+        ok: false,
+        kind,
+        message,
+    };
+    Ok(match mail.engine.send(account_id, message).await {
+        Ok(SendResult::Sent) => Sent::Now {
+            ok: true,
+            message_id: String::new(),
+            accepted,
+            rejected: Vec::new(),
+        },
+        Ok(SendResult::Queued(_)) => Sent::Later {
+            ok: true,
+            queued: true,
+        },
+        Ok(SendResult::Failed(why)) => failed("permanent", why),
+        Ok(SendResult::SignInNeeded(why)) => failed("auth", why),
+        Ok(SendResult::Unknown) => failed(
+            "permanent",
+            "The connection broke while sending. The message may have been delivered: look in \
+             your Sent folder before you send it again."
+                .into(),
+        ),
+        Err(error) => failed("permanent", error.to_string()),
+    })
+}
+
+#[derive(Serialize)]
+pub struct Picked {
+    path: String,
+    filename: String,
+    size: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn pick_attachments(window: WebviewWindow, mail: State<'_, Mail>) -> Result<Vec<Picked>> {
+    let dialog = rfd::AsyncFileDialog::new().set_parent(&window);
+    let files = dialog.pick_files().await.unwrap_or_default();
+    mail.choose(files.iter().map(|file| file.path().to_owned()));
+    Ok(files
+        .iter()
+        .map(|file| Picked {
+            path: file.path().to_string_lossy().into_owned(),
+            filename: file.file_name(),
+            size: std::fs::metadata(file.path()).ok().map(|file| file.len()),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Stored {
+    Done { ok: bool },
+    Scheduled { ok: bool, id: i64 },
+    Failed { ok: bool, message: String },
+}
+
+fn not_stored(error: impl ToString) -> Stored {
+    Stored::Failed {
+        ok: false,
+        message: error.to_string(),
+    }
+}
+
+#[tauri::command]
+pub async fn save_draft(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    message: ComposedMessage,
+) -> Result<Stored> {
+    mail.check_attachments(&message)?;
+    // The page deletes the version this one replaces itself.
+    Ok(
+        match mail.engine.save_draft(account_id, &message, None).await {
+            Ok(()) => Stored::Done { ok: true },
+            Err(error) => not_stored(error),
+        },
+    )
+}
+
+#[tauri::command]
+pub async fn delete_draft(mail: State<'_, Mail>, message_id: i64) -> Result<()> {
+    mail.engine.delete_draft(message_id).await.map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn schedule_send(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    message: ComposedMessage,
+    send_at: i64,
+) -> Result<Stored> {
+    mail.check_attachments(&message)?;
+    Ok(match mail.engine.schedule(account_id, message, send_at) {
+        Ok(id) => Stored::Scheduled { ok: true, id },
+        Err(error) => not_stored(error),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scheduled {
+    id: i64,
+    account_id: i64,
+    send_at: i64,
+    message: ComposedMessage,
+}
+
+impl From<nuvora_store::QueuedSend> for Scheduled {
+    fn from(send: nuvora_store::QueuedSend) -> Self {
+        Self {
+            id: send.id,
+            account_id: send.account_id,
+            send_at: send.send_at,
+            message: send.message,
+        }
+    }
+}
+
+#[tauri::command(async)]
+pub fn list_scheduled(mail: State<'_, Mail>) -> Result<Vec<Scheduled>> {
+    let sends = mail
+        .engine
+        .store(|store| store.scheduled_sends())
+        .map_err(text)?;
+    Ok(sends.into_iter().map(Scheduled::from).collect())
+}
+
+#[tauri::command(async)]
+pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<Scheduled>> {
+    let send = mail.engine.cancel_send(id).map_err(text)?;
+    if let Some(send) = &send {
+        // It goes back to the composer with files that were chosen before.
+        let files = send.message.attachments.iter();
+        mail.choose(files.filter_map(|file| file.path.as_ref().map(PathBuf::from)));
+    }
+    Ok(send.map(Scheduled::from))
+}
+
+// Actions
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FlagsChanged {
+    message_id: i64,
+    #[serde(flatten)]
+    flags: LocalFlags,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LabelsChanged {
+    message_id: i64,
+    labels: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Removed {
+    message_id: i64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Unsnoozed {
+    message_ids: [i64; 1],
+}
+
+fn change_flags(
+    app: &AppHandle,
+    mail: &Mail,
+    message_id: i64,
+    seen: Option<bool>,
+    flagged: Option<bool>,
+) -> Result<()> {
+    let (flags, account) = mail
+        .engine
+        .store(|store| {
+            let flags = store.set_flags(message_id, seen, flagged)?;
+            Ok::<_, StoreError>((flags, store.locate(message_id)?))
+        })
+        .map_err(text)?;
+    if let Some(flags) = flags {
+        emit(app, "mail:flags", FlagsChanged { message_id, flags });
+    }
+    if let Some(place) = account {
+        mail.engine.flush(place.account_id);
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct FlagChanges {
+    seen: Option<bool>,
+    flagged: Option<bool>,
+}
+
+#[tauri::command(async)]
+pub fn set_flags(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    changes: FlagChanges,
+) -> Result<()> {
+    change_flags(&app, &mail, message_id, changes.seen, changes.flagged)
+}
+
+#[tauri::command(async)]
+pub fn set_label(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    name: String,
+    op: String,
+) -> Result<()> {
+    let on = match op.as_str() {
+        "add" => true,
+        "remove" => false,
+        _ => return Err("Unknown label operation.".into()),
+    };
+    let changed = mail.engine.store(|store| {
+        let labels = store.set_label(message_id, &name, on)?;
+        Ok::<_, StoreError>(labels.zip(store.locate(message_id)?))
+    });
+    if let Some((labels, place)) = changed.map_err(text)? {
+        emit(&app, "mail:labels", LabelsChanged { message_id, labels });
+        mail.engine.flush(place.account_id);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn snooze(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    until: Option<i64>,
+) -> Result<()> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as i64);
+    if until.is_some_and(|until| until <= now) {
+        return Err("Choose a time in the future.".into());
+    }
+    let changed = mail
+        .engine
+        .store(|store| store.set_snooze(message_id, until))
+        .map_err(text)?;
+    match (changed, until) {
+        (false, _) => {}
+        (true, Some(_)) => emit(&app, "mail:removed", Removed { message_id }),
+        (true, None) => {
+            let message_ids = [message_id];
+            emit(&app, "mail:unsnoozed", Unsnoozed { message_ids });
+        }
+    }
+    Ok(())
+}
+
+/// Move with `work`, then take the message out of the open lists.
+fn relocate(
+    app: &AppHandle,
+    mail: &Mail,
+    message_id: i64,
+    work: impl FnOnce(&mut nuvora_store::MailStore) -> std::result::Result<bool, StoreError>,
+) -> Result<bool> {
+    let (moved, place) = mail
+        .engine
+        .store(|store| {
+            let place = store.locate(message_id)?;
+            Ok::<_, StoreError>((work(store)?, place))
+        })
+        .map_err(text)?;
+    if moved {
+        emit(app, "mail:removed", Removed { message_id });
+        if let Some(place) = place {
+            mail.engine.flush(place.account_id);
+        }
+    }
+    Ok(moved)
+}
+
+#[tauri::command(async)]
+pub fn move_message(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    target: String,
+) -> Result<()> {
+    let role = match target.as_str() {
+        "trash" => FolderRole::Trash,
+        "archive" => FolderRole::Archive,
+        _ => return Err("Unknown folder.".into()),
+    };
+    match relocate(&app, &mail, message_id, |store| {
+        store.move_to_role(message_id, role)
+    })? {
+        true => Ok(()),
+        false => Err(format!("This account has no {target} folder.")),
+    }
+}
+
+// ponytail: only inside one account. A move to another one needs a copy, a confirmation from
+// its server and then the delete; the outbox has no such operation yet.
+#[tauri::command(async)]
+pub fn move_to_folder(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    folder_id: i64,
+) -> Result<()> {
+    match relocate(&app, &mail, message_id, |store| {
+        store.move_to_folder(message_id, folder_id)
+    })? {
+        true => Ok(()),
+        false => Err("The message cannot be moved to this folder.".into()),
+    }
+}
+
+// Folders and the connection
+
+#[tauri::command]
+pub async fn create_folder(mail: State<'_, Mail>, account_id: i64, name: String) -> Result<()> {
+    mail.engine
+        .create_folder(account_id, &name)
+        .await
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn rename_folder(mail: State<'_, Mail>, folder_id: i64, name: String) -> Result<()> {
+    mail.engine
+        .rename_folder(folder_id, &name)
+        .await
+        .map_err(text)
+}
+
+#[tauri::command]
+pub async fn delete_folder(mail: State<'_, Mail>, folder_id: i64) -> Result<()> {
+    mail.engine.delete_folder(folder_id).await.map_err(text)
+}
+
+#[derive(Serialize)]
+pub struct Cancelled {
+    cancelled: bool,
+}
+
+#[tauri::command(async)]
+pub fn cancel_sync(mail: State<'_, Mail>, account_id: i64) -> Cancelled {
+    Cancelled {
+        cancelled: mail.engine.cancel(account_id),
+    }
+}
+
+#[derive(Serialize)]
+pub struct Rearmed {
+    rearmed: bool,
+}
+
+/// `online` comes from the page. Going offline needs nothing: the connections fail by
+/// themselves and are retried.
+#[tauri::command]
+pub async fn network_changed(mail: State<'_, Mail>, online: bool) -> Result<Rearmed> {
+    if online {
+        mail.engine.reconnect();
+    }
+    Ok(Rearmed { rearmed: online })
+}

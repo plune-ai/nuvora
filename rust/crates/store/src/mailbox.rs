@@ -2,7 +2,7 @@
 //! Every method commits a whole step or nothing, so an interrupted pass resumes cleanly.
 
 use crate::{MailStore, StoreError};
-use nuvora_core::{Address, Envelope, Flags, FolderRole, Mailbox};
+use nuvora_core::{Address, Envelope, FolderRole, Mailbox, MessageState};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// The sync points a server reports when a folder is opened.
@@ -150,7 +150,7 @@ impl MailStore {
     pub fn save_changes(
         &mut self,
         folder: &FolderRecord,
-        flags: &[(u32, Flags)],
+        states: &[MessageState],
         arrived: &[Envelope],
         removed: &[u32],
         state: FolderState,
@@ -159,17 +159,25 @@ impl MailStore {
         {
             let mut update = tx.prepare(
                 "UPDATE messages SET seen = ?3, flagged = ?4, answered = ?5, deleted = ?6
-                 WHERE folder_id = ?1 AND uid = ?2",
+                 WHERE folder_id = ?1 AND uid = ?2 RETURNING id",
             )?;
-            for (uid, flags) in flags {
-                update.execute(params![
-                    folder.id,
-                    uid,
-                    flags.seen,
-                    flags.flagged,
-                    flags.answered,
-                    flags.deleted
-                ])?;
+            for MessageState { uid, flags, labels } in states {
+                let id: Option<i64> = update
+                    .query_row(
+                        params![
+                            folder.id,
+                            uid,
+                            flags.seen,
+                            flags.flagged,
+                            flags.answered,
+                            flags.deleted
+                        ],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if let (Some(id), Some(labels)) = (id, labels) {
+                    save_labels(&tx, folder.account_id, id, labels)?;
+                }
             }
             let mut delete =
                 tx.prepare("DELETE FROM messages WHERE folder_id = ?1 AND uid = ?2")?;

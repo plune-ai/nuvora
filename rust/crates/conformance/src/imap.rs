@@ -11,6 +11,8 @@ use tokio::{io::BufReader, net::TcpListener, sync::Notify};
 pub struct FakeMessage {
     pub uid: u32,
     pub flags: BTreeSet<String>,
+    /// Gmail labels, as they are on the wire.
+    pub labels: BTreeSet<String>,
     pub raw: Vec<u8>,
     pub modseq: u64,
     /// The BODYSTRUCTURE to report; plain text when absent.
@@ -71,6 +73,7 @@ impl ImapState {
         folder.messages.push(FakeMessage {
             uid,
             flags: BTreeSet::new(),
+            labels: BTreeSet::new(),
             raw: raw.into(),
             modseq,
             structure: None,
@@ -87,6 +90,20 @@ impl ImapState {
                 message.flags.insert(flag.into());
             } else {
                 message.flags.remove(flag);
+            }
+            message.modseq = modseq;
+        }
+    }
+
+    pub fn set_label(&mut self, folder: &str, uid: u32, label: &str, on: bool) {
+        self.modseq += 1;
+        let modseq = self.modseq;
+        let folder = self.folder(folder);
+        if let Some(message) = folder.messages.iter_mut().find(|m| m.uid == uid) {
+            if on {
+                message.labels.insert(label.into());
+            } else {
+                message.labels.remove(label);
             }
             message.modseq = modseq;
         }
@@ -362,6 +379,14 @@ impl Connection {
             "STORE" => {
                 let on = words[3].starts_with('+');
                 let flags = command.split_once('(')?.1.trim_end_matches(')');
+                if words[3].ends_with("X-GM-LABELS") {
+                    for uid in picked {
+                        for label in flags.trim_matches('"').split("\" \"") {
+                            state.set_label(name, uid, label, on);
+                        }
+                    }
+                    return done(Vec::new());
+                }
                 for uid in picked {
                     for flag in flags.split(' ') {
                         state.set_flag(name, uid, flag, on);
@@ -400,6 +425,10 @@ fn fetch(data: &mut Vec<u8>, sequence: usize, message: &FakeMessage, command: &s
         message.uid,
         flags.join(" ")
     );
+    if command.contains("X-GM-LABELS") {
+        let labels: Vec<_> = message.labels.iter().map(|l| format!("\"{l}\"")).collect();
+        head.push_str(&format!(" X-GM-LABELS ({})", labels.join(" ")));
+    }
     if command.contains("INTERNALDATE") {
         head.push_str(" INTERNALDATE \"21-Dec-2026 10:00:00 +0000\"");
     }

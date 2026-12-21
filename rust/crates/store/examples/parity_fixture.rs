@@ -1,25 +1,15 @@
-use nuvora_store::{InboxRow, MailStore, SearchFilters};
-use serde_json::{Value, json};
+//! Prints what the interface would list from a snapshot, for `test/rust-mail-parity.test.ts`.
 
-fn row(row: InboxRow) -> Value {
-    json!({
-        "id": row.id, "accountId": row.account_id, "threadId": row.thread_id,
-        "subject": row.subject, "fromName": row.from_name, "fromAddress": row.from_address,
-        "date": row.date, "seen": row.seen, "flagged": row.flagged,
-        "hasAttachments": row.has_attachments, "snippet": row.snippet
-    })
-}
+use nuvora_store::{InboxRow, Lane, MailStore, SearchFilters, StoreError};
+use serde_json::{Map, json};
 
-fn pages(
-    store: &MailStore,
-    account: Option<i64>,
-) -> Result<Vec<Vec<Value>>, nuvora_store::StoreError> {
+fn pages(store: &MailStore, account: Option<i64>) -> Result<Vec<Vec<InboxRow>>, StoreError> {
     let mut result = Vec::new();
     let mut cursor = None;
     loop {
         let page = store.inbox_page(account, cursor, 1)?;
         if !page.rows.is_empty() {
-            result.push(page.rows.into_iter().map(row).collect());
+            result.push(page.rows);
         }
         let Some(next) = page.next else { break };
         cursor = Some(next);
@@ -28,9 +18,9 @@ fn pages(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args_os()
-        .nth(1)
-        .ok_or("expected synthetic snapshot path")?;
+    let mut args = std::env::args().skip(1);
+    let path = args.next().ok_or("expected a snapshot path")?;
+    let today: i64 = args.next().ok_or("expected the start of today")?.parse()?;
     let store = MailStore::open_snapshot(path)?;
     let search = SearchFilters {
         account_id: Some(1),
@@ -39,34 +29,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         date_to: Some(400),
         has_attachments: true,
     };
-    let message = store
-        .read_plain_message(1, 1)?
-        .ok_or("fixture message missing")?;
-    let profile = store.list_accounts()?.into_iter().map(|account| {
-        let folders = store.list_folders(account.id)?.into_iter().map(|folder| {
-            let messages = store.list_folder(folder.id)?.into_iter().map(row).collect::<Vec<_>>();
-            Ok(json!({ "id": folder.id, "name": folder.name, "unread": folder.unread, "messages": messages }))
-        }).collect::<Result<Vec<_>, nuvora_store::StoreError>>()?;
-        Ok(json!({ "id": account.id, "email": account.email, "folders": folders }))
-    }).collect::<Result<Vec<_>, nuvora_store::StoreError>>()?;
-    let draft = store.read_plain_message(1, 8)?.and_then(|m| m.body_text);
+    let message = store.message(1)?.ok_or("fixture message missing")?;
+    let accounts = store.list_accounts()?;
+    let mut folders = Map::new();
+    for folder in accounts.iter().flat_map(|account| &account.folders) {
+        folders.insert(folder.id.to_string(), json!(store.list_folder(folder.id)?));
+    }
+    let mut lanes = Map::new();
+    for lane in Lane::ALL {
+        let name = json!(lane).as_str().unwrap_or_default().to_owned();
+        let scopes = [
+            store.list_lane(lane, None, today)?,
+            store.list_lane(lane, Some(1), today)?,
+        ];
+        lanes.insert(name, json!(scopes));
+    }
     println!(
         "{}",
         json!({
-            "profile": profile,
-            "draft": draft,
-            "inbox": store.list_inbox(None)?.into_iter().map(row).collect::<Vec<_>>(),
-            "scopedInbox": store.list_inbox(Some(1))?.into_iter().map(row).collect::<Vec<_>>(),
+            "accounts": accounts,
+            "folders": folders,
+            "label": store.list_label(1)?,
+            "lanes": lanes,
+            "laneCounts": store.lane_counts(today)?,
+            "thread": store.thread_messages(1)?,
+            "draft": store.message(8)?.and_then(|m| m.text),
+            "inbox": store.list_inbox(None)?,
+            "scopedInbox": store.list_inbox(Some(1))?,
             "inboxPages": pages(&store, None)?,
             "scopedInboxPages": pages(&store, Some(1))?,
-            "search": store.search_hits("Quart repo", &search)?.into_iter().map(|hit| {
-                let mut value = row(hit.message);
-                value["highlight"] = json!(hit.highlight);
-                value
-            }).collect::<Vec<_>>(),
-            "plain": { "id": message.id, "accountId": message.account_id, "subject": message.subject,
-                       "bodyText": message.body_text, "bodyFetched": message.body_fetched },
-            "wrongAccount": store.read_plain_message(2, 1)?.is_some()
+            "search": store.search_hits("Quart repo", &search)?,
+            "plain": {
+                "accountId": message.account_id, "subject": message.subject,
+                "bodyText": message.text, "bodyFetched": message.fetched
+            },
         })
     );
     Ok(())

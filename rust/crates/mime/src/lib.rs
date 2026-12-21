@@ -220,6 +220,7 @@ fn headers(message: &Message<'_>) -> Headers {
         from: addresses(message.from()),
         to: addresses(message.to()),
         cc: addresses(message.cc()),
+        bcc: addresses(message.bcc()),
         reply_to: addresses(message.reply_to()),
         date: message
             .date()
