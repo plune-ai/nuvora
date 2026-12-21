@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createLogger, MAX_BACKUPS, MAX_LOG_BYTES, type LogSink } from '../src/main/logger'
 
@@ -75,6 +75,9 @@ describe('file logger (#59)', () => {
     const { files, sink } = fakeFs()
     const logger = createLogger(sink)
     logger.setSink('/logs')
+    // The console mirror would print megabytes on one line, which CI log readers take
+    // half an hour to process.
+    vi.spyOn(console, 'error').mockImplementation(() => {})
 
     // One entry almost the size cap, then a second one pushes past it → rotation.
     const big = 'x'.repeat(MAX_LOG_BYTES - 20)
@@ -86,6 +89,7 @@ describe('file logger (#59)', () => {
     expect(
       Object.keys(files).filter((f) => f.startsWith('/logs/nuvora.log')).length
     ).toBeLessThanOrEqual(MAX_BACKUPS + 1)
+    vi.restoreAllMocks()
   })
 
   it('never throws from the write path, even if the sink breaks', () => {
