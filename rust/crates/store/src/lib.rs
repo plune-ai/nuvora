@@ -1,5 +1,5 @@
-//! First Rust migration slice: legacy SQLite schema checks and the local inbox.
-//! This module does not start sync, unlock credentials, or render message HTML.
+//! The local mail store: the shipped SQLite schema, reads for the interface, and the writes
+//! that synchronization and mailbox actions make. It opens no connection and holds no secret.
 
 #[cfg(feature = "demo")]
 pub mod demo;
@@ -7,10 +7,18 @@ pub mod demo;
 pub mod drafts;
 #[cfg(feature = "demo")]
 pub mod onboarding;
+mod accounts;
+mod actions;
+mod bodies;
+mod mailbox;
 mod outbox;
+mod profile;
 mod read_mail;
-#[cfg(feature = "demo")]
-pub mod uid_sync;
+mod threads;
+pub use accounts::{AccountSettings, AuthType, NewAccount};
+pub use actions::{Operation, QueuedOperation};
+pub use bodies::{Body, MessageLocation, StoredAttachment, StoredMessage};
+pub use mailbox::{FolderRecord, FolderState};
 pub use outbox::{DeliveryOutcome, RecoveredSends, ScheduledSendSummary, SendClaim};
 pub use read_mail::{AttachmentSearchHit, LocalFlags, PlainMessage, SearchFilters, SearchHit};
 
@@ -93,6 +101,8 @@ pub enum StoreError {
     Sql(rusqlite::Error),
     IncompatibleHistory,
     InvalidPageSize,
+    DuplicateAccount,
+    Missing,
 }
 
 impl fmt::Display for StoreError {
@@ -101,6 +111,8 @@ impl fmt::Display for StoreError {
             Self::Sql(_) => f.write_str("SQLite operation failed"),
             Self::IncompatibleHistory => f.write_str("unsupported Nuvora schema migration history"),
             Self::InvalidPageSize => f.write_str("Inbox page size must be in 1..=200"),
+            Self::DuplicateAccount => f.write_str("this account is already added"),
+            Self::Missing => f.write_str("the record no longer exists"),
         }
     }
 }
@@ -109,7 +121,7 @@ impl Error for StoreError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Sql(error) => Some(error),
-            Self::IncompatibleHistory | Self::InvalidPageSize => None,
+            _ => None,
         }
     }
 }
@@ -291,23 +303,35 @@ fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
     })
 }
 
-fn check_history(db: &Connection) -> Result<(), StoreError> {
+/// How many shipped migrations a database has. Anything but an exact prefix is refused.
+fn applied_migrations(db: &Connection) -> Result<usize, StoreError> {
     let mut stmt = db.prepare("SELECT version, name FROM schema_migrations ORDER BY version")?;
     let rows = stmt
         .query_map([], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if rows.len() != LEGACY.len()
-        || rows.iter().zip(LEGACY).enumerate().any(
-            |(i, ((version, recorded_name), (expected_name, _)))| {
-                *version != (i + 1) as i64 || recorded_name != expected_name
-            },
-        )
-    {
-        return Err(StoreError::IncompatibleHistory);
+    let known = rows.len() <= LEGACY.len()
+        && rows
+            .iter()
+            .zip(LEGACY)
+            .enumerate()
+            .all(|(index, ((version, name), (expected, _)))| {
+                *version == index as i64 + 1 && name == expected
+            });
+    if known {
+        Ok(rows.len())
+    } else {
+        Err(StoreError::IncompatibleHistory)
     }
-    Ok(())
+}
+
+fn check_history(db: &Connection) -> Result<(), StoreError> {
+    if applied_migrations(db)? == LEGACY.len() {
+        Ok(())
+    } else {
+        Err(StoreError::IncompatibleHistory)
+    }
 }
 
 /// Boot a synthetic in-memory store through exactly the shipped SQL. No file or
@@ -321,23 +345,7 @@ pub fn verify_shipped_schema() -> Result<usize, StoreError> {
 
 fn fixture(mut db: Connection) -> Result<MailStore, StoreError> {
     db.pragma_update(None, "foreign_keys", true)?;
-    db.execute_batch(
-        "CREATE TABLE schema_migrations (
-            version INTEGER PRIMARY KEY,
-            name TEXT NOT NULL,
-            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )",
-    )?;
-    for (i, (name, sql)) in LEGACY.iter().enumerate() {
-        let migration = db.transaction()?;
-        migration.execute_batch(sql)?;
-        migration.execute(
-            "INSERT INTO schema_migrations(version, name) VALUES (?1, ?2)",
-            params![(i + 1) as i64, name],
-        )?;
-        migration.commit()?;
-    }
-    check_history(&db)?;
+    profile::migrate(&mut db)?;
     Ok(MailStore { db })
 }
 
@@ -467,6 +475,3 @@ mod tests {
         std::fs::remove_dir(dir).unwrap();
     }
 }
-
-#[cfg(feature = "demo")]
-pub mod receive_batch;

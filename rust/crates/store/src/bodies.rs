@@ -1,0 +1,172 @@
+//! Message bodies and attachment files, fetched on demand and cached.
+
+use crate::{MailStore, StoreError};
+use rusqlite::{OptionalExtension, params};
+use std::path::{Path, PathBuf};
+
+/// Where a message lives on the server, for fetching its body.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MessageLocation {
+    pub account_id: i64,
+    pub folder: String,
+    pub uid: u32,
+    pub uid_validity: Option<u32>,
+    pub body_fetched: bool,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Body {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub list_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredMessage {
+    pub subject: Option<String>,
+    pub from_address: Option<String>,
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub fetched: bool,
+    pub seen: bool,
+    pub attachments: Vec<StoredAttachment>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredAttachment {
+    pub id: i64,
+    pub message_id: i64,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<i64>,
+    pub content_id: Option<String>,
+    pub storage_path: Option<PathBuf>,
+}
+
+const SNIPPET_CHARS: usize = 200;
+
+impl MailStore {
+    pub fn locate(&self, message: i64) -> Result<Option<MessageLocation>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT m.account_id, f.name, m.uid, f.uid_validity, m.body_fetched
+                 FROM messages m JOIN folders f ON f.id = m.folder_id
+                 WHERE m.id = ?1 AND m.uid IS NOT NULL",
+                [message],
+                |row| {
+                    Ok(MessageLocation {
+                        account_id: row.get(0)?,
+                        folder: row.get(1)?,
+                        uid: row.get(2)?,
+                        uid_validity: row.get(3)?,
+                        body_fetched: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn message(&self, id: i64) -> Result<Option<StoredMessage>, StoreError> {
+        let message = self
+            .db
+            .query_row(
+                "SELECT subject, from_address, body_text, body_html, body_fetched, seen
+                 FROM messages WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(StoredMessage {
+                        subject: row.get(0)?,
+                        from_address: row.get(1)?,
+                        text: row.get(2)?,
+                        html: row.get(3)?,
+                        fetched: row.get(4)?,
+                        seen: row.get(5)?,
+                        attachments: Vec::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut message) = message else {
+            return Ok(None);
+        };
+        message.attachments = self.attachments(id)?;
+        Ok(Some(message))
+    }
+
+    pub fn attachments(&self, message: i64) -> Result<Vec<StoredAttachment>, StoreError> {
+        self.find_attachments("message_id = ?1 ORDER BY id", message)
+    }
+
+    pub fn attachment(&self, id: i64) -> Result<Option<StoredAttachment>, StoreError> {
+        Ok(self.find_attachments("id = ?1", id)?.pop())
+    }
+
+    fn find_attachments(
+        &self,
+        filter: &str,
+        value: i64,
+    ) -> Result<Vec<StoredAttachment>, StoreError> {
+        let mut stmt = self.db.prepare(&format!(
+            "SELECT id, message_id, filename, mime_type, size, content_id, storage_path
+             FROM attachments WHERE {filter}"
+        ))?;
+        let rows = stmt.query_map([value], |row| {
+            Ok(StoredAttachment {
+                id: row.get(0)?,
+                message_id: row.get(1)?,
+                filename: row.get(2)?,
+                mime_type: row.get(3)?,
+                size: row.get(4)?,
+                content_id: row.get(5)?,
+                storage_path: row.get::<_, Option<String>>(6)?.map(PathBuf::from),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Cache a fetched body and link the attachment files that were written for it.
+    pub fn save_body(
+        &mut self,
+        message: i64,
+        body: &Body,
+        files: &[(i64, &Path)],
+    ) -> Result<(), StoreError> {
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "UPDATE messages SET body_text = ?2, body_html = ?3, snippet = ?4, body_fetched = 1,
+                 list_id = coalesce(?5, list_id) WHERE id = ?1",
+            params![
+                message,
+                body.text,
+                body.html,
+                body.text.as_deref().and_then(snippet),
+                body.list_id
+            ],
+        )?;
+        for (attachment, path) in files {
+            tx.execute(
+                "UPDATE attachments SET storage_path = ?3 WHERE id = ?1 AND message_id = ?2",
+                params![attachment, message, path.to_string_lossy()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn snippet(text: &str) -> Option<String> {
+    // Only the start matters: a huge body must not be copied whole to keep 200 characters.
+    let mut flat = String::new();
+    for word in text.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+        if flat.len() >= SNIPPET_CHARS * 4 {
+            break;
+        }
+    }
+    let short: String = flat.chars().take(SNIPPET_CHARS).collect();
+    (!short.is_empty()).then_some(short)
+}

@@ -81,7 +81,6 @@ pub fn open_synthetic_profile(path: &Path) -> Result<MailStore, Box<dyn std::err
     }
     db.pragma_update(None, "foreign_keys", true)?;
     crate::drafts::init_schema(&db)?;
-    crate::uid_sync::init_schema(&db)?;
     Ok(MailStore { db })
 }
 

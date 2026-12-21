@@ -1,0 +1,377 @@
+//! What a synchronization pass writes: folders, pages of envelopes, flags and removals.
+//! Every method commits a whole step or nothing, so an interrupted pass resumes cleanly.
+
+use crate::{MailStore, StoreError};
+use nuvora_core::{Address, Envelope, Flags, FolderRole, Mailbox};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use std::collections::HashMap;
+
+/// The sync points a server reports when a folder is opened.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FolderState {
+    pub uid_validity: u32,
+    pub uid_next: u32,
+    pub highest_modseq: Option<u64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FolderRecord {
+    pub id: i64,
+    pub account_id: i64,
+    pub name: String,
+    pub role: Option<String>,
+    pub uid_validity: Option<u32>,
+    pub uid_next: Option<u32>,
+    pub highest_modseq: Option<u64>,
+    /// The lowest UID a finished page reached; an unfinished sweep resumes below it.
+    pub sync_cursor: Option<u32>,
+    pub initial_synced: bool,
+}
+
+impl MailStore {
+    pub fn folder(&self, id: i64) -> Result<Option<FolderRecord>, StoreError> {
+        self.find_folder("id = ?1", [id])
+    }
+
+    pub fn folder_named(
+        &self,
+        account: i64,
+        name: &str,
+    ) -> Result<Option<FolderRecord>, StoreError> {
+        self.find_folder("account_id = ?1 AND name = ?2", params![account, name])
+    }
+
+    pub fn folder_with_role(
+        &self,
+        account: i64,
+        role: FolderRole,
+    ) -> Result<Option<FolderRecord>, StoreError> {
+        self.find_folder(
+            "account_id = ?1 AND role = ?2 ORDER BY id LIMIT 1",
+            params![account, role.as_str()],
+        )
+    }
+
+    fn find_folder(
+        &self,
+        filter: &str,
+        values: impl rusqlite::Params,
+    ) -> Result<Option<FolderRecord>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                &format!(
+                    "SELECT id, account_id, name, role, uid_validity, uid_next, highest_modseq,
+                            sync_cursor, initial_synced FROM folders WHERE {filter}"
+                ),
+                values,
+                folder_row,
+            )
+            .optional()?)
+    }
+
+    /// Record a folder before its initial sweep. A changed UIDVALIDITY means every cached UID
+    /// now names some other message, so the cached mail goes away in the same transaction.
+    pub fn begin_folder_sweep(
+        &mut self,
+        account: i64,
+        mailbox: &Mailbox,
+        state: FolderState,
+    ) -> Result<FolderRecord, StoreError> {
+        let tx = self.db.transaction()?;
+        let known: Option<(i64, Option<u32>)> = tx
+            .query_row(
+                "SELECT id, uid_validity FROM folders WHERE account_id = ?1 AND name = ?2",
+                params![account, mailbox.name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let role = mailbox.role.map(FolderRole::as_str);
+        let modseq = state.highest_modseq.map(|value| value.to_string());
+        let id = match known {
+            None => tx.query_row(
+                "INSERT INTO folders(account_id, name, role, uid_validity, uid_next, highest_modseq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+                params![account, mailbox.name, role, state.uid_validity, state.uid_next, modseq],
+                |row| row.get(0),
+            )?,
+            Some((id, validity)) => {
+                if validity.is_some_and(|old| old != state.uid_validity) {
+                    tx.execute(
+                        "DELETE FROM messages WHERE folder_id = ?1 AND uid IS NOT NULL",
+                        [id],
+                    )?;
+                    tx.execute("UPDATE folders SET sync_cursor = NULL WHERE id = ?1", [id])?;
+                }
+                // The sync points are those of the first page: mail that arrives during the
+                // sweep stays above `uid_next` and the next incremental pass picks it up.
+                tx.execute(
+                    "UPDATE folders SET role = coalesce(?2, role), initial_synced = 0,
+                         uid_next = CASE WHEN sync_cursor IS NULL THEN ?3 ELSE uid_next END,
+                         highest_modseq = CASE WHEN sync_cursor IS NULL THEN ?4
+                                               ELSE highest_modseq END,
+                         uid_validity = ?5 WHERE id = ?1",
+                    params![id, role, state.uid_next, modseq, state.uid_validity],
+                )?;
+                id
+            }
+        };
+        tx.commit()?;
+        self.folder(id)?.ok_or(StoreError::Missing)
+    }
+
+    /// Store one page and move the resume cursor in the same transaction.
+    pub fn save_page(
+        &mut self,
+        folder: &FolderRecord,
+        page: &[Envelope],
+        cursor: u32,
+    ) -> Result<Vec<i64>, StoreError> {
+        let tx = self.db.transaction()?;
+        let ids = save_envelopes(&tx, folder, page)?;
+        tx.execute(
+            "UPDATE folders SET sync_cursor = ?2 WHERE id = ?1",
+            params![folder.id, cursor],
+        )?;
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    pub fn finish_folder_sweep(&self, folder: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE folders SET initial_synced = 1, sync_cursor = NULL, needs_resync = 0
+             WHERE id = ?1",
+            [folder],
+        )?;
+        Ok(())
+    }
+
+    /// Apply one incremental pass: changed flags, new mail, removed mail and the new sync
+    /// points, all or nothing. Returns the ids of the new messages.
+    pub fn save_changes(
+        &mut self,
+        folder: &FolderRecord,
+        flags: &[(u32, Flags)],
+        arrived: &[Envelope],
+        removed: &[u32],
+        state: FolderState,
+    ) -> Result<Vec<i64>, StoreError> {
+        let tx = self.db.transaction()?;
+        {
+            let mut update = tx.prepare(
+                "UPDATE messages SET seen = ?3, flagged = ?4, answered = ?5, deleted = ?6
+                 WHERE folder_id = ?1 AND uid = ?2",
+            )?;
+            for (uid, flags) in flags {
+                update.execute(params![
+                    folder.id,
+                    uid,
+                    flags.seen,
+                    flags.flagged,
+                    flags.answered,
+                    flags.deleted
+                ])?;
+            }
+            let mut delete =
+                tx.prepare("DELETE FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
+            for uid in removed {
+                delete.execute(params![folder.id, uid])?;
+            }
+        }
+        let ids = save_envelopes(&tx, folder, arrived)?;
+        tx.execute(
+            "UPDATE folders SET uid_next = ?2, highest_modseq = ?3 WHERE id = ?1",
+            params![
+                folder.id,
+                state.uid_next,
+                state.highest_modseq.map(|value| value.to_string())
+            ],
+        )?;
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    pub fn folder_uids(&self, folder: i64) -> Result<Vec<u32>, StoreError> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT uid FROM messages WHERE folder_id = ?1 AND uid IS NOT NULL")?;
+        let rows = stmt.query_map([folder], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Drop fully synchronized folders the server no longer lists.
+    pub fn prune_folders(&mut self, account: i64, listed: &[Mailbox]) -> Result<usize, StoreError> {
+        let tx = self.db.transaction()?;
+        let local: Vec<(i64, String)> = tx
+            .prepare("SELECT id, name FROM folders WHERE account_id = ?1 AND initial_synced = 1")?
+            .query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut pruned = 0;
+        for (id, name) in local {
+            if !listed.iter().any(|mailbox| mailbox.name == name) {
+                pruned += tx.execute("DELETE FROM folders WHERE id = ?1", [id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(pruned)
+    }
+}
+
+fn folder_row(row: &Row<'_>) -> rusqlite::Result<FolderRecord> {
+    Ok(FolderRecord {
+        id: row.get(0)?,
+        account_id: row.get(1)?,
+        name: row.get(2)?,
+        role: row.get(3)?,
+        uid_validity: row.get(4)?,
+        uid_next: row.get(5)?,
+        highest_modseq: row
+            .get::<_, Option<String>>(6)?
+            .and_then(|value| value.parse().ok()),
+        sync_cursor: row.get(7)?,
+        initial_synced: row.get(8)?,
+    })
+}
+
+fn save_envelopes(
+    tx: &Transaction<'_>,
+    folder: &FolderRecord,
+    page: &[Envelope],
+) -> rusqlite::Result<Vec<i64>> {
+    let mut upsert = tx.prepare(
+        "INSERT INTO messages(account_id, folder_id, uid, message_id, in_reply_to, reference_ids,
+             subject, from_name, from_address, to_addresses, date, seen, flagged, answered, deleted,
+             has_attachments, size, list_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+         ON CONFLICT(folder_id, uid) DO UPDATE SET
+             message_id = excluded.message_id, in_reply_to = excluded.in_reply_to,
+             reference_ids = excluded.reference_ids, subject = excluded.subject,
+             from_name = excluded.from_name, from_address = excluded.from_address,
+             to_addresses = excluded.to_addresses, date = excluded.date, seen = excluded.seen,
+             flagged = excluded.flagged, answered = excluded.answered, deleted = excluded.deleted,
+             has_attachments = excluded.has_attachments, size = excluded.size,
+             list_id = coalesce(excluded.list_id, list_id)
+         RETURNING id",
+    )?;
+    let mut ids = Vec::with_capacity(page.len());
+    for envelope in page {
+        let headers = &envelope.headers;
+        let from = headers.from.first();
+        let id: i64 = upsert.query_row(
+            params![
+                folder.account_id,
+                folder.id,
+                envelope.uid,
+                headers.message_id,
+                headers.in_reply_to,
+                headers.references,
+                headers.subject,
+                from.and_then(|sender| sender.name.as_deref()),
+                from.map(|sender| sender.address.as_str()),
+                addresses_json(tx, &headers.to)?,
+                headers.date,
+                envelope.flags.seen,
+                envelope.flags.flagged,
+                envelope.flags.answered,
+                envelope.flags.deleted,
+                envelope.attachments.iter().any(|part| !part.inline),
+                envelope.size,
+                headers.list_id,
+            ],
+            |row| row.get(0),
+        )?;
+        save_contacts(tx, folder.account_id, headers.from.iter().chain(&headers.to))?;
+        if let Some(labels) = &envelope.labels {
+            save_labels(tx, folder.account_id, id, labels)?;
+        }
+        save_attachments(tx, id, envelope)?;
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+/// `[{"name":…,"address":…}]`, the shape the interface reads. SQLite does the escaping.
+fn addresses_json(db: &Connection, list: &[Address]) -> rusqlite::Result<Option<String>> {
+    if list.is_empty() {
+        return Ok(None);
+    }
+    let mut stmt = db.prepare_cached("SELECT json_object('name', ?1, 'address', ?2)")?;
+    let items = list
+        .iter()
+        .map(|entry| stmt.query_row(params![entry.name, entry.address], |row| row.get(0)))
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(Some(format!("[{}]", items.join(","))))
+}
+
+fn save_contacts<'a>(
+    tx: &Transaction<'_>,
+    account: i64,
+    people: impl Iterator<Item = &'a Address>,
+) -> rusqlite::Result<()> {
+    let mut stmt = tx.prepare_cached(
+        "INSERT INTO contacts(account_id, email, name) VALUES (?1, ?2, ?3)
+         ON CONFLICT(account_id, email) DO UPDATE SET name = coalesce(name, excluded.name)",
+    )?;
+    for person in people.filter(|person| !person.address.is_empty()) {
+        stmt.execute(params![account, person.address.to_lowercase(), person.name])?;
+    }
+    Ok(())
+}
+
+fn save_labels(
+    tx: &Transaction<'_>,
+    account: i64,
+    message: i64,
+    labels: &[String],
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM message_labels WHERE message_id = ?1",
+        [message],
+    )?;
+    for name in labels.iter().filter(|name| !name.starts_with('\\')) {
+        let label: i64 = tx.query_row(
+            "INSERT INTO labels(account_id, name) VALUES (?1, ?2)
+             ON CONFLICT(account_id, name) DO UPDATE SET name = excluded.name RETURNING id",
+            params![account, name],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO message_labels(message_id, label_id) VALUES (?1, ?2)",
+            params![message, label],
+        )?;
+    }
+    Ok(())
+}
+
+/// Replace the attachment rows, keeping the file of every part that was already downloaded.
+fn save_attachments(
+    tx: &Transaction<'_>,
+    message: i64,
+    envelope: &Envelope,
+) -> rusqlite::Result<()> {
+    let saved: HashMap<String, String> = tx
+        .prepare_cached(
+            "SELECT part_id, storage_path FROM attachments
+             WHERE message_id = ?1 AND part_id IS NOT NULL AND storage_path IS NOT NULL",
+        )?
+        .query_map([message], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    tx.execute("DELETE FROM attachments WHERE message_id = ?1", [message])?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO attachments(message_id, filename, mime_type, size, content_id, part_id,
+             storage_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?;
+    for part in &envelope.attachments {
+        let path = part.part_id.as_ref().and_then(|id| saved.get(id));
+        insert.execute(params![
+            message,
+            part.filename,
+            part.mime_type,
+            part.size,
+            part.content_id,
+            part.part_id,
+            path
+        ])?;
+    }
+    Ok(())
+}

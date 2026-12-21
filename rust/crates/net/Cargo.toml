@@ -11,6 +11,9 @@ workspace = true
 
 [dependencies]
 rustls.workspace = true
+rustls-platform-verifier.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
