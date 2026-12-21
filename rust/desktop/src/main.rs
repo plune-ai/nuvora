@@ -1,6 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use nuvora_core::{InboxCursor, InboxRow, MailStore, SearchFilters, demo::synthetic_mailbox};
+use nuvora_store::{InboxCursor, InboxRow, MailStore, SearchFilters, demo::synthetic_mailbox};
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::Path, sync::Mutex};
 use tauri::{
@@ -276,7 +276,7 @@ struct RehearsalEndpoint {
     secure: bool,
 }
 
-impl From<RehearsalEndpoint> for nuvora_core::onboarding::RehearsalServer {
+impl From<RehearsalEndpoint> for nuvora_store::onboarding::RehearsalServer {
     fn from(endpoint: RehearsalEndpoint) -> Self {
         Self {
             host: endpoint.host,
@@ -298,7 +298,7 @@ struct RehearsalInput {
 #[tauri::command]
 fn add_rehearsal_account(demo: State<'_, Demo>, input: RehearsalInput) -> Result<i64, String> {
     let mut store = demo.0.lock().map_err(|_| "Preview unavailable")?;
-    let account = nuvora_core::onboarding::RehearsalAccount {
+    let account = nuvora_store::onboarding::RehearsalAccount {
         email: input.email,
         display_name: input.display_name,
         imap: input.imap.into(),
@@ -386,7 +386,7 @@ fn save_local_draft(
         .map_err(|_| "Could not read the clock")?
         .as_millis();
     let now = i64::try_from(now).map_err(|_| "Could not read the clock")?;
-    let content = nuvora_core::drafts::DraftContent {
+    let content = nuvora_store::drafts::DraftContent {
         to: draft.to,
         cc: draft.cc,
         bcc: draft.bcc,
@@ -482,10 +482,10 @@ fn smoke_result(
     if !smoke.0 {
         return Err("Smoke mode is disabled");
     }
-    if let Some(path) = std::env::var_os("NUVORA_SMOKE_REPORT") {
-        if std::fs::write(path, error.as_deref().unwrap_or("PASS")).is_err() {
-            return Err("Could not write the local smoke report");
-        }
+    if let Some(path) = std::env::var_os("NUVORA_SMOKE_REPORT")
+        && std::fs::write(path, error.as_deref().unwrap_or("PASS")).is_err()
+    {
+        return Err("Could not write the local smoke report");
     }
     let code = match error {
         None => {
@@ -530,7 +530,7 @@ fn legacy_theme_script(profile: &Path) -> Option<String> {
 
 #[cfg(feature = "mime-smoke")]
 fn seed_mime_smoke(store: &mut MailStore) -> Result<(), Box<dyn std::error::Error>> {
-    use nuvora_core::onboarding::*;
+    use nuvora_store::onboarding::*;
     let endpoint = || RehearsalServer {
         host: "127.0.0.1".into(),
         port: 1993,
@@ -565,7 +565,7 @@ fn seed_mime_smoke(store: &mut MailStore) -> Result<(), Box<dyn std::error::Erro
     ];
     let mut rows = Vec::new();
     for (index, bytes) in samples.into_iter().enumerate() {
-        let message = nuvora_core::mime::decode_plain(bytes).ok_or("Invalid MIME smoke fixture")?;
+        let message = nuvora_mime::decode_plain(bytes).ok_or("Invalid MIME smoke fixture")?;
         rows.push((
             index as u32 + 1,
             message.subject,
@@ -598,7 +598,7 @@ fn refresh_fixture(demo: State<'_, Demo>) -> Result<(), &'static str> {
     }
     #[cfg(feature = "refresh-eval")]
     {
-        use nuvora_core::receive_batch::{ReceiveMode, WireMessage, commit_received_batch};
+        use nuvora_store::receive_batch::{ReceiveMode, WireMessage, commit_received_batch};
         let mut store = demo.0.lock().map_err(|_| "Fixture unavailable")?;
         let account = store
             .list_accounts()
@@ -673,7 +673,7 @@ fn main() {
                 .write(true)
                 .open(&path)
                 .expect("fresh smoke snapshot path");
-            nuvora_core::demo::write_synthetic_snapshot(&path).expect("write synthetic snapshot");
+            nuvora_store::demo::write_synthetic_snapshot(&path).expect("write synthetic snapshot");
         }
         MailStore::open_snapshot(&path).expect("validate smoke snapshot read-only");
         Some(path)
@@ -711,13 +711,13 @@ fn main() {
         .setup(move |app| {
             let store = if let Some(source) = fixture.as_ref() {
                 let profile = source.with_file_name("rust-demo-mailbox-v1.sqlite");
-                nuvora_core::demo::open_synthetic_profile(&profile)?
+                nuvora_store::demo::open_synthetic_profile(&profile)?
             } else if smoke {
                 synthetic_mailbox()?
             } else {
                 let profile = preview_profile(app)?;
                 std::fs::create_dir_all(&profile)?;
-                nuvora_core::demo::open_synthetic_profile(
+                nuvora_store::demo::open_synthetic_profile(
                     &profile.join("rust-demo-mailbox-v1.sqlite"),
                 )?
             };

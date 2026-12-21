@@ -1,5 +1,4 @@
-#![cfg(feature = "loopback-tls")]
-use nuvora_core::imap_tls::open_verified_loopback;
+use nuvora_net::open_verified_loopback;
 use rustls::{
     RootCertStore, ServerConfig, ServerConnection, StreamOwned,
     pki_types::{PrivatePkcs8KeyDer, ServerName},
@@ -17,12 +16,14 @@ fn only_verified_peer_receives_synthetic_login() {
     let certificate = fixture.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(fixture.signing_key.serialize_der()).into();
     let server = Arc::new(
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![certificate.clone()], key)
-            .unwrap(),
+        ServerConfig::builder_with_provider(
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.clone()], key)
+        .unwrap(),
     );
     for (peer, trusted, success) in [
         ("imap.fixture.test", true, true),

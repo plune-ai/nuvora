@@ -1,5 +1,5 @@
 #![cfg(feature = "demo")]
-use nuvora_core::MailStore;
+use nuvora_store::MailStore;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::Duration;
@@ -54,32 +54,19 @@ fn receive_stream(
             .map(u32::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        #[cfg(feature = "mime")]
         let messages = session.uid_fetch(uids, "(UID FLAGS RFC822.SIZE BODY.PEEK[]<0.262145>)")?;
-        #[cfg(not(feature = "mime"))]
-        let messages = session.uid_fetch(uids, "(UID FLAGS BODY.PEEK[HEADER])")?;
         for message in messages.iter() {
             let uid = message.uid.ok_or("missing UID")?;
             if !expected.remove(&uid) {
                 return Err("unexpected or duplicate UID".into());
             }
-            #[cfg(feature = "mime")]
             let (subject, body) = {
                 let bytes = message.body().ok_or("missing body")?;
                 if message.size != u32::try_from(bytes.len()).ok() {
                     return Err("short or oversized literal".into());
                 }
-                let parsed = nuvora_core::mime::decode_plain(bytes).ok_or("invalid MIME")?;
+                let parsed = nuvora_mime::decode_plain(bytes).ok_or("invalid MIME")?;
                 (parsed.subject, Some(parsed.text))
-            };
-            #[cfg(not(feature = "mime"))]
-            let (subject, body) = {
-                let headers = std::str::from_utf8(message.header().ok_or("missing header")?)?;
-                let subject = headers
-                    .lines()
-                    .find_map(|line| line.strip_prefix("Subject: "))
-                    .ok_or("test subject missing")?;
-                (subject.to_string(), None)
             };
             decoded.push((
                 uid,
@@ -98,7 +85,7 @@ fn receive_stream(
             account,
             folder,
             (old_validity, cursor),
-            nuvora_core::uid_sync::CompleteEpoch {
+            nuvora_store::uid_sync::CompleteEpoch {
                 validity,
                 expected_messages: folder_info.exists as usize,
                 rows: &decoded,
@@ -201,10 +188,10 @@ fn sync_isolated_loopback_mailboxes_without_replays() {
     ));
     std::fs::create_dir(&dir).unwrap();
     let path = dir.join("fixture.sqlite");
-    let mut store = nuvora_core::demo::open_synthetic_profile(&path).unwrap();
+    let mut store = nuvora_store::demo::open_synthetic_profile(&path).unwrap();
     // The writable profile seeds distinct empty accounts using the same onboarding path.
     for email in ["alpha@example.test", "beta@example.test"] {
-        use nuvora_core::onboarding::*;
+        use nuvora_store::onboarding::*;
         let server = || RehearsalServer {
             host: "127.0.0.1".into(),
             port: 1143,
@@ -255,7 +242,7 @@ fn sync_isolated_loopback_mailboxes_without_replays() {
     let (port, worker) = fixture("Retry", 8, false, 77);
     assert_eq!(receive(&mut store, port, 3, a, 7, 77).unwrap(), 8);
     worker.join().unwrap();
-    let draft = nuvora_core::drafts::DraftContent {
+    let draft = nuvora_store::drafts::DraftContent {
         to: vec![],
         cc: vec![],
         bcc: vec![],
@@ -288,12 +275,9 @@ fn sync_isolated_loopback_mailboxes_without_replays() {
     std::fs::remove_dir(dir).unwrap();
 }
 
-#[cfg(feature = "loopback-tls")]
 #[test]
 fn read_only_sync_over_verified_tls() {
-    use nuvora_core::{
-        demo::open_synthetic_profile, imap_tls::open_verified_loopback, onboarding::*,
-    };
+    use nuvora_store::{demo::open_synthetic_profile, onboarding::*};
     use rustls::{
         RootCertStore, ServerConfig, ServerConnection, StreamOwned,
         pki_types::{PrivatePkcs8KeyDer, ServerName},
@@ -332,7 +316,7 @@ fn read_only_sync_over_verified_tls() {
         .id;
     let issued = rcgen::generate_simple_self_signed(vec!["imap.fixture.test".into()]).unwrap();
     let cert = issued.cert.der().clone();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let server = Arc::new(
         ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -374,9 +358,10 @@ fn read_only_sync_over_verified_tls() {
         if trusted {
             roots.add(cert.clone()).unwrap();
         }
-        let outcome = open_verified_loopback(address, ServerName::try_from(name).unwrap(), roots)
-            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) })
-            .and_then(|stream| receive_stream(&mut store, stream, account, folder, cursor, 77));
+        let outcome =
+            nuvora_net::open_verified_loopback(address, ServerName::try_from(name).unwrap(), roots)
+                .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) })
+                .and_then(|stream| receive_stream(&mut store, stream, account, folder, cursor, 77));
         assert_eq!(outcome.is_ok(), accepted);
         if let Ok(committed) = outcome {
             cursor = committed;
@@ -389,7 +374,6 @@ fn read_only_sync_over_verified_tls() {
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].subject.as_deref(), Some("TLS test header"));
     assert!(messages[0].seen && messages[0].flagged);
-    #[cfg(feature = "mime")]
     assert_eq!(
         store
             .read_plain_message(account, messages[0].id)

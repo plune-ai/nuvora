@@ -104,14 +104,15 @@ function AddAccount({
           </span>
           <div className="onb-head">
             <h1 className="onb-head__title">
-              {offline ? 'Added offline test account' : reconnected ? 'Reconnected' : 'Added'} {addedEmail}.
+              {offline ? 'Added offline test account' : reconnected ? 'Reconnected' : 'Added'}{' '}
+              {addedEmail}.
             </h1>
             <p className="onb-head__sub">
               {offline
                 ? 'No connection was attempted. This empty mailbox is stored only in the Rust preview.'
                 : reconnected
                   ? 'Sign-in is valid again and syncing resumes on its own. Nothing was re-entered and nothing was lost — mail, folders and drafts are as you left them.'
-                : 'Nuvora starts syncing this account now. Mail arrives as it downloads — you do not have to wait here.'}
+                  : 'Nuvora starts syncing this account now. Mail arrives as it downloads — you do not have to wait here.'}
             </p>
           </div>
           {offline || reconnected ? null : (
@@ -236,7 +237,9 @@ function AddAccount({
             </button>
           ) : null}
           <div className="onb-head">
-            <h1 className="onb-head__title">{offline ? 'Add an offline test account' : 'Set up your mailbox'}</h1>
+            <h1 className="onb-head__title">
+              {offline ? 'Add an offline test account' : 'Set up your mailbox'}
+            </h1>
             <p className="onb-head__sub">
               {offline
                 ? 'Use a fake .test address and 127.0.0.1 for both servers. No password or network connection is used.'

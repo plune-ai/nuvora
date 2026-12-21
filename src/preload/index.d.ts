@@ -98,7 +98,11 @@ export interface NuvoraApi {
   /** Save a composed message as an IMAP draft for the given account (#159). */
   saveDraft: (accountId: number, message: ComposedMessage) => Promise<SaveDraftResult>
   /** Rust preview only: create or update a local draft atomically, without IMAP. */
-  saveLocalDraft?: (accountId: number, message: ComposedMessage, existingId?: number) => Promise<SaveDraftResult>
+  saveLocalDraft?: (
+    accountId: number,
+    message: ComposedMessage,
+    existingId?: number
+  ) => Promise<SaveDraftResult>
   /** Rust preview only: one consistent body/envelope read from its separate draft store. */
   getLocalDraft?: (id: number) => Promise<(ComposedMessage & { accountId: number }) | null>
   /** Delete a stored draft — server expunge + local remove (#159). */

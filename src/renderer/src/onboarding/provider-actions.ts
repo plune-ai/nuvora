@@ -114,13 +114,7 @@ export function serverOrigin(
 
 /** Every input the manual form can put an error under. */
 export type FormField =
-  | 'email'
-  | 'username'
-  | 'password'
-  | 'imapHost'
-  | 'imapPort'
-  | 'smtpHost'
-  | 'smtpPort'
+  'email' | 'username' | 'password' | 'imapHost' | 'imapPort' | 'smtpHost' | 'smtpPort'
 
 // `validateManualAccount` (src/shared/account-validation.ts) returns human sentences,
 // not codes, and it is shared with main — so the form matches on them here rather than

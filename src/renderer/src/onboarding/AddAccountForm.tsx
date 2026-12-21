@@ -341,8 +341,9 @@ function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): Reac
     e.preventDefault()
     setAddError(null)
     const input = toInput(form)
-    const found = validateManualAccount(input).filter((problem) =>
-      !offline || !['username', 'password'].includes(problemField(problem) ?? ''))
+    const found = validateManualAccount(input).filter(
+      (problem) => !offline || !['username', 'password'].includes(problemField(problem) ?? '')
+    )
     setProblems(found)
     if (found.length > 0) return
     setSaving(true)
@@ -428,25 +429,27 @@ function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): Reac
           value={form.displayName}
           onValue={(v) => set('displayName', v)}
         />
-        {!offline ? <>
-        <Field
-          id="username"
-          label="Username"
-          value={form.username}
-          onValue={(v) => set('username', v)}
-          placeholder="usually your email"
-          problem={byField.get('username')}
-        />
-        <Field
-          id="password"
-          label="Password"
-          type="password"
-          value={form.password}
-          onValue={(v) => set('password', v)}
-          problem={byField.get('password')}
-          reveal
-        />
-        </> : null}
+        {!offline ? (
+          <>
+            <Field
+              id="username"
+              label="Username"
+              value={form.username}
+              onValue={(v) => set('username', v)}
+              placeholder="usually your email"
+              problem={byField.get('username')}
+            />
+            <Field
+              id="password"
+              label="Password"
+              type="password"
+              value={form.password}
+              onValue={(v) => set('password', v)}
+              problem={byField.get('password')}
+              reveal
+            />
+          </>
+        ) : null}
       </div>
 
       {autoNote ? (
@@ -486,28 +489,30 @@ function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): Reac
 
       {/* #91: receive protocol. POP3 is the honest label for "my provider only gives me
           POP3" — the incoming server fields are the same, the sync is a UIDL download. */}
-      {!offline ? <div className="onb-protocol" role="radiogroup" aria-label="Receive protocol">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={form.protocol === 'imap'}
-          className={`onb-protocol__opt${form.protocol === 'imap' ? ' onb-protocol__opt--active' : ''}`}
-          onClick={() => set('protocol', 'imap')}
-        >
-          IMAP
-          <span className="onb-protocol__hint">recommended — folders, flags, live push</span>
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={form.protocol === 'pop3'}
-          className={`onb-protocol__opt${form.protocol === 'pop3' ? ' onb-protocol__opt--active' : ''}`}
-          onClick={() => set('protocol', 'pop3')}
-        >
-          POP3
-          <span className="onb-protocol__hint">single inbox, polled every 5 minutes</span>
-        </button>
-      </div> : null}
+      {!offline ? (
+        <div className="onb-protocol" role="radiogroup" aria-label="Receive protocol">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={form.protocol === 'imap'}
+            className={`onb-protocol__opt${form.protocol === 'imap' ? ' onb-protocol__opt--active' : ''}`}
+            onClick={() => set('protocol', 'imap')}
+          >
+            IMAP
+            <span className="onb-protocol__hint">recommended — folders, flags, live push</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={form.protocol === 'pop3'}
+            className={`onb-protocol__opt${form.protocol === 'pop3' ? ' onb-protocol__opt--active' : ''}`}
+            onClick={() => set('protocol', 'pop3')}
+          >
+            POP3
+            <span className="onb-protocol__hint">single inbox, polled every 5 minutes</span>
+          </button>
+        </div>
+      ) : null}
 
       <ServerFields
         server="IMAP"
@@ -580,14 +585,16 @@ function AddAccountForm({ onAdded }: { onAdded: (email: string) => void }): Reac
       ) : null}
 
       <div className="onb-form__footer">
-        {!offline ? <button
-          type="button"
-          className="onb-btn"
-          onClick={() => void handleTest()}
-          disabled={testing || saving}
-        >
-          {testing ? 'Testing…' : 'Test connection'}
-        </button> : null}
+        {!offline ? (
+          <button
+            type="button"
+            className="onb-btn"
+            onClick={() => void handleTest()}
+            disabled={testing || saving}
+          >
+            {testing ? 'Testing…' : 'Test connection'}
+          </button>
+        ) : null}
         <span className="onb-form__verdict">
           {testResult && testedAt ? `Tested ${testedAt} · ${testSummary(testResult)}` : null}
         </span>

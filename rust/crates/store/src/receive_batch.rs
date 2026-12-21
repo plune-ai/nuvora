@@ -1,8 +1,5 @@
-use crate::{
-    MailStore,
-    mime::{MAX_WIRE_BYTES, decode_plain},
-    uid_sync::CompleteEpoch,
-};
+use crate::{MailStore, uid_sync::CompleteEpoch};
+use nuvora_mime::{MAX_WIRE_BYTES, decode_plain};
 
 pub struct WireMessage<'a> {
     pub uid: u32,
