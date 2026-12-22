@@ -1,5 +1,6 @@
 //! Engine events for the interface, and the return of snoozed mail.
 
+use nuvora_core::view::{Connection, ConnectionState};
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,13 +18,6 @@ struct Progress {
     folder_count: usize,
     stored: usize,
     done: bool,
-}
-
-#[derive(Clone, Serialize)]
-struct Connection {
-    state: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    detail: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -102,9 +96,9 @@ fn publish(app: &AppHandle, event: Event) {
         }
         Event::Connection { syncing, error } => {
             let state = match (&error, syncing) {
-                (Some(_), _) => "error",
-                (None, true) => "syncing",
-                (None, false) => "idle",
+                (Some(_), _) => ConnectionState::Error,
+                (None, true) => ConnectionState::Syncing,
+                (None, false) => ConnectionState::Idle,
             };
             let detail = error;
             emit(app, "sync:connection", Connection { state, detail });

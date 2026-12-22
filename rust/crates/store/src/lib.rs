@@ -11,14 +11,15 @@ mod profile;
 mod search;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
-pub use actions::{LocalFlags, Operation, QueuedOperation};
+pub use actions::{Operation, QueuedOperation};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
-pub use lists::{InboxCursor, InboxPage, InboxRow, Lane, MailAccount, MailFolder, MailLabel};
+pub use lists::{InboxCursor, InboxPage};
 pub use mailbox::{FolderRecord, FolderState};
+pub use nuvora_core::view::{InboxRow, Lane, LocalFlags, MailAccount, MailFolder, MailLabel};
 pub use outbox::{
     DeliveryOutcome, OutboxCounts, QueuedSend, RecoveredSends, ScheduledSendSummary, SendClaim,
 };
-pub use search::{AttachmentSearchHit, SearchFilters, SearchHit};
+pub use search::{AttachmentSearchHit, SearchFilters};
 
 use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};

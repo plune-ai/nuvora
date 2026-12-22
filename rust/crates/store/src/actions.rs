@@ -2,15 +2,9 @@
 //! list reacts at once and no change is lost when the app is offline or stops.
 
 use crate::{MailStore, StoreError};
-use nuvora_core::FolderRole;
+use nuvora_core::{FolderRole, view::LocalFlags};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct LocalFlags {
-    pub seen: bool,
-    pub flagged: bool,
-}
 
 /// A command waiting for the server. `uid_validity` guards against a renumbered folder: a UID
 /// from an older epoch names some other message, and the command must be dropped, not run.

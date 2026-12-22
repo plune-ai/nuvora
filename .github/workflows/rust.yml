@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb
-      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
@@ -69,7 +69,7 @@ jobs:
       - run: cargo clippy --locked --manifest-path rust/Cargo.toml -p nuvora-desktop --all-targets --all-features -- -D warnings
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-desktop.mjs
-      - if: runner.os == 'Windows'
+      - if: runner.os != 'Linux'
         run: node scripts/smoke-desktop.mjs
 
   # The Rust store and the shipped Electron DAO must read one database the same way.

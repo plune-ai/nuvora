@@ -263,13 +263,10 @@ fn a_body_becomes_searchable_and_a_new_envelope_keeps_downloaded_files() {
     assert_eq!(report.filename.as_deref(), Some("report.pdf"));
 
     let hits = store
-        .search_hits("quarterly", &SearchFilters::default())
+        .search_messages("quarterly", &SearchFilters::default())
         .unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(
-        hits[0].message.snippet.as_deref(),
-        Some("Quarterly numbers")
-    );
+    assert_eq!(hits[0].snippet.as_deref(), Some("Quarterly numbers"));
 
     store.save_page(&folder, &[with_file], 9).unwrap();
     let stored = store.message(id).unwrap().unwrap();

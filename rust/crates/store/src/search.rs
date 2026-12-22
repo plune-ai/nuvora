@@ -18,14 +18,6 @@ pub struct SearchFilters {
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
-pub struct SearchHit {
-    #[serde(flatten)]
-    pub message: InboxRow,
-    /// Unescaped text with FTS mark delimiters; never render as HTML.
-    pub highlight: String,
-}
-
-#[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentSearchHit {
     pub id: i64,
@@ -43,26 +35,13 @@ pub struct AttachmentSearchHit {
 }
 
 impl MailStore {
-    /// Search cached mail locally, returning just the matching headers.
+    /// Legacy prefix, rank and excerpt semantics. The renderer interprets mark
+    /// delimiters and uses text nodes; snippets are not trusted HTML.
     pub fn search_messages(
         &self,
         raw: &str,
         filters: &SearchFilters,
     ) -> Result<Vec<InboxRow>, StoreError> {
-        Ok(self
-            .search_hits(raw, filters)?
-            .into_iter()
-            .map(|hit| hit.message)
-            .collect())
-    }
-
-    /// Legacy prefix, rank and excerpt semantics. The renderer interprets mark
-    /// delimiters and uses text nodes; snippets are not trusted HTML.
-    pub fn search_hits(
-        &self,
-        raw: &str,
-        filters: &SearchFilters,
-    ) -> Result<Vec<SearchHit>, StoreError> {
         let query = match_query(raw);
         if query.is_empty() {
             return Ok(Vec::new());
@@ -89,9 +68,9 @@ impl MailStore {
                 filters.has_attachments
             ],
             |row| {
-                Ok(SearchHit {
-                    message: inbox_row(row)?,
+                Ok(InboxRow {
                     highlight: row.get(13)?,
+                    ..inbox_row(row)?
                 })
             },
         )?;

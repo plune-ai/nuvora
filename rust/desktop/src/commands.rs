@@ -6,15 +6,20 @@
 use crate::events::emit;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nuvora_auth::{Provider, Secret};
-use nuvora_core::{ComposedMessage, Credentials, FolderRole, ServerConfig};
+use nuvora_core::{
+    ComposedMessage, Credentials, FolderRole, ServerConfig,
+    view::{
+        AttachmentMeta, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount, MessageBody,
+        Removed,
+    },
+};
 use nuvora_imap::{Error as ImapError, ImapClient};
 use nuvora_net::Tls;
 use nuvora_pop3::{Error as Pop3Error, Pop3Client};
 use nuvora_providers::Source;
 use nuvora_smtp::Delivery;
 use nuvora_store::{
-    AttachmentSearchHit, AuthType, InboxRow, Lane, LocalFlags, MailAccount, NewAccount,
-    SearchFilters, SearchHit, StoreError, StoredAttachment,
+    AttachmentSearchHit, AuthType, NewAccount, SearchFilters, StoreError, StoredAttachment,
 };
 use nuvora_sync::{ConnectError, Engine, ReplyContext, SendResult};
 use serde::{Deserialize, Serialize};
@@ -382,9 +387,9 @@ pub fn search(
     mail: State<'_, Mail>,
     query: String,
     filters: Option<SearchFilters>,
-) -> Result<Vec<SearchHit>> {
+) -> Result<Vec<InboxRow>> {
     mail.engine
-        .store(|store| store.search_hits(&query, &filters.unwrap_or_default()))
+        .store(|store| store.search_messages(&query, &filters.unwrap_or_default()))
         .map_err(text)
 }
 
@@ -408,26 +413,6 @@ pub fn thread(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<InboxRow>> {
 
 // One message
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentMeta {
-    id: i64,
-    filename: Option<String>,
-    mime_type: Option<String>,
-    size: Option<i64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MessageBody {
-    id: i64,
-    body_html: Option<String>,
-    body_text: Option<String>,
-    fetched: bool,
-    body_unavailable: bool,
-    attachments: Vec<AttachmentMeta>,
-}
-
 /// The body for the reading pane. Opening a message is what marks it as read.
 #[tauri::command]
 pub async fn message_body(
@@ -446,11 +431,7 @@ pub async fn message_body(
     let Some(message) = stored else {
         return Ok(MessageBody {
             id: message_id,
-            body_html: None,
-            body_text: None,
-            fetched: false,
-            body_unavailable: false,
-            attachments: Vec::new(),
+            ..MessageBody::default()
         });
     };
     if !message.seen {
@@ -754,23 +735,9 @@ pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<Schedul
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FlagsChanged {
-    message_id: i64,
-    #[serde(flatten)]
-    flags: LocalFlags,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct LabelsChanged {
     message_id: i64,
     labels: Vec<String>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Removed {
-    message_id: i64,
 }
 
 #[derive(Clone, Serialize)]
@@ -800,12 +767,6 @@ fn change_flags(
         mail.engine.flush(place.account_id);
     }
     Ok(())
-}
-
-#[derive(Deserialize)]
-pub struct FlagChanges {
-    seen: Option<bool>,
-    flagged: Option<bool>,
 }
 
 #[tauri::command(async)]

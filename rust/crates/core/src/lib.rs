@@ -1,5 +1,7 @@
 //! Mail types shared by the protocol crates and the store. No I/O and no UI.
 
+pub mod view;
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
