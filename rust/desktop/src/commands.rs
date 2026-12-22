@@ -11,7 +11,8 @@ use nuvora_core::{
     view::{
         AttachmentMeta, AttachmentPreview, Autoconfig, Contact, FlagChanges, FlagsChanged,
         InboxRow, LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
-        Removed, ReplyContext, SendState, Server, Signature, UnsentSend,
+        Removed, ReplyContext, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState,
+        Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -707,6 +708,70 @@ pub fn delete_contact(mail: State<'_, Mail>, id: i64) -> Result<()> {
     mail.engine
         .store(|store| store.delete_contact(id))
         .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_rules(mail: State<'_, Mail>) -> Result<Vec<Rule>> {
+    mail.engine.store(|store| store.rules()).map_err(text)
+}
+
+/// A rule that can never do anything is refused: it would look saved and not work.
+fn checked(mut rule: Rule) -> Result<Rule> {
+    if rule.conditions.is_empty() {
+        return Err("Add a condition.".into());
+    }
+    if rule.actions.is_empty() {
+        return Err("Add an action.".into());
+    }
+    let blank = |condition: &RuleCondition| matches!(&condition.value, RuleValue::Text(text) if text.trim().is_empty());
+    if rule.conditions.iter().any(blank) {
+        return Err("Every condition needs a text to look for.".into());
+    }
+    for action in &rule.actions {
+        match action {
+            RuleAction::Move { folder_id: ..=0 } => return Err("Choose a folder.".into()),
+            RuleAction::Label { name } if name.trim().is_empty() => {
+                return Err("Name the label.".into());
+            }
+            _ => {}
+        }
+    }
+    if rule.name.trim().is_empty() {
+        rule.name = "Untitled rule".into();
+    }
+    Ok(rule)
+}
+
+#[tauri::command(async)]
+pub fn save_rule(mail: State<'_, Mail>, rule: Rule) -> Result<()> {
+    let rule = checked(rule)?;
+    mail.engine
+        .store(|store| store.save_rule(&rule))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn order_rules(mail: State<'_, Mail>, ids: Vec<i64>) -> Result<()> {
+    mail.engine
+        .store(|store| store.order_rules(&ids))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn delete_rule(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine
+        .store(|store| store.delete_rule(id))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn run_rules(mail: State<'_, Mail>) -> Result<RuleRun> {
+    let sorted = mail.engine.store(|store| store.apply_rules(None));
+    let run = sorted.map_err(text)?.run;
+    if run.actions > 0 {
+        mail.engine.flush_all();
+    }
+    Ok(run)
 }
 
 #[tauri::command(async)]

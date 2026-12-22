@@ -2,7 +2,10 @@
 
 use nuvora_auth::{Auth, Error as AuthError, Secret, SecretStore};
 use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
-use nuvora_core::{ComposedMessage, FolderRole};
+use nuvora_core::{
+    ComposedMessage, FolderRole,
+    view::{Rule, RuleAction, RuleCondition, RuleField, RuleOperator, RuleValue},
+};
 use nuvora_store::{AuthType, MailStore, NewAccount, SearchFilters};
 use nuvora_sync::{Engine, Event, SendResult};
 use std::{
@@ -247,6 +250,46 @@ async fn pushed_mail_and_changes_from_elsewhere_arrive_for_each_account() {
             .collect();
         assert!(seen.contains(&(Some("kept"), true)) && seen.contains(&(Some("fresh"), false)));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_sort_the_mail_that_arrives() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Trash", "\\Trash");
+    world.imap.state().deliver("INBOX", mail("spam before"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let rule = Rule {
+        enabled: true,
+        conditions: vec![RuleCondition {
+            field: RuleField::Subject,
+            op: RuleOperator::Contains,
+            value: RuleValue::Text("spam".into()),
+        }],
+        actions: vec![RuleAction::Delete],
+        ..Rule::default()
+    };
+    engine.store(|store| store.save_rule(&rule).unwrap());
+    {
+        let mut state = world.imap.state();
+        state.deliver("INBOX", mail("spam now"));
+        state.deliver("INBOX", mail("letter"));
+    }
+    engine.sync(account);
+    // Only the letter is announced, and the server has moved the other one.
+    let event = wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+    assert!(matches!(event, Event::NewMail { messages, .. } if messages.len() == 1));
+    until("the message is in Trash", || {
+        subjects(&engine, account, "Trash") == ["spam now"]
+    })
+    .await;
+    assert_eq!(
+        subjects(&engine, account, "INBOX"),
+        ["letter", "spam before"]
+    );
+    assert_eq!(world.imap.state().folder("Trash").messages.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

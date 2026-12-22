@@ -132,6 +132,16 @@ impl Engine {
         Ok(())
     }
 
+    /// Rules for mail that has just arrived. Returns what is still news after them. This comes
+    /// right after the mail is stored: a pass that stops later must not leave it out.
+    pub(crate) fn apply_rules(&self, account: i64, arrived: &[i64]) -> Result<Vec<i64>> {
+        let sorted = self.store(|store| store.apply_rules(Some(arrived)))?;
+        if sorted.run.actions > 0 {
+            self.flush(account);
+        }
+        Ok(sorted.news)
+    }
+
     /// The first synchronization of a folder, newest mail first, resuming after an interruption.
     async fn fill_folder(
         &self,
@@ -202,7 +212,7 @@ impl Engine {
             let any = !(states.is_empty() && arrived.is_empty() && removed.is_empty());
             Ok::<_, StoreError>((any, ids[old..].to_vec()))
         })?;
-        Ok((any, ids))
+        Ok((any, self.apply_rules(folder.account_id, &ids)?))
     }
 }
 

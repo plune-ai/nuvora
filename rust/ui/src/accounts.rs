@@ -7,6 +7,7 @@ use crate::{
     icons::{Glyph, Icon},
     keys::KeysWindow,
     modal::Modal,
+    rules::RulesWindow,
     setup::{self, Field, Form, Origin},
     signatures::SignaturesWindow,
     theme::Theme,
@@ -27,6 +28,7 @@ pub enum Window {
     Keys,
     Signatures,
     Contacts,
+    Rules,
 }
 
 /// The first screen, while there is no account.
@@ -55,6 +57,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
+        Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">

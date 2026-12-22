@@ -9,6 +9,7 @@ mod lists;
 mod mailbox;
 mod outbox;
 mod profile;
+mod rules;
 mod search;
 mod signatures;
 mod threads;

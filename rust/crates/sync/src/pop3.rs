@@ -100,17 +100,22 @@ impl Engine {
         let done = self
             .pop3_fetch(&mut client, &folder, &missing, &mut arrived)
             .await;
-        // What was stored before a failure is shown and announced too.
+        // What was stored before a failure is shown and announced too. The mail that was there
+        // before the account was added is no news.
+        let news = match folder.initial_synced {
+            true => self.apply_rules(account.id, &arrived)?,
+            false => Vec::new(),
+        };
         if !arrived.is_empty() || !folder.initial_synced {
             self.store(|store| store.rebuild_threads(account.id))?;
             self.emit(Event::Changed {
                 account: account.id,
             });
         }
-        if !arrived.is_empty() && folder.initial_synced {
+        if !news.is_empty() {
             self.emit(Event::NewMail {
                 account: account.id,
-                messages: arrived,
+                messages: news,
             });
         }
         done?;

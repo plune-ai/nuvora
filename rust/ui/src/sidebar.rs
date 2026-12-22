@@ -162,6 +162,14 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                 <button
                     type="button"
                     class="sidebar__item"
+                    on:click=move |_| mail.window.set(Window::Rules)
+                >
+                    <Glyph icon=Icon::Filter class="sidebar__icon" />
+                    <span class="sidebar__label">"Rules"</span>
+                </button>
+                <button
+                    type="button"
+                    class="sidebar__item"
                     on:click=move |_| mail.window.set(Window::Signatures)
                 >
                     <Glyph icon=Icon::Pen class="sidebar__icon" />
