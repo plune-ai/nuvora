@@ -90,7 +90,6 @@
     await until('the editor to take the focus', () =>
       document.activeElement?.closest('.rules__editor')
     )
-    // Without a visible window the editing commands of one engine do nothing.
     const surface = one('.sig-editor__surface')
     surface.textContent = 'John Doe'
     surface.dispatchEvent(new Event('input', { bubbles: true }))

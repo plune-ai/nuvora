@@ -165,7 +165,11 @@ fn Editor(
         if let Some(surface) = surface.get_untracked() {
             draft.update(|draft| {
                 draft.html = surface.inner_html();
-                draft.text = surface.inner_text();
+                // With line breaks, but WebKit gives nothing while the window has no size.
+                draft.text = Some(surface.inner_text())
+                    .filter(|text| !text.trim().is_empty())
+                    .or_else(|| surface.text_content())
+                    .unwrap_or_default();
             });
         }
     };
