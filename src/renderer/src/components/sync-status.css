@@ -26,6 +26,11 @@
   z-index: 50;
 }
 
+/* It would only cover the buttons under it. */
+.sync-status--idle {
+  display: none;
+}
+
 .sync-status__dot {
   width: 8px;
   height: 8px;

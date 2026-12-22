@@ -10,7 +10,7 @@ use crate::{
 use leptos::{ev, html, prelude::*};
 use nuvora_core::view::{FlagChanges, InboxRow, Lane};
 
-const ROW_HEIGHT: usize = 72;
+pub const ROW_HEIGHT: usize = 72;
 /// Rows kept ready above and below, so a fast scroll does not show a gap.
 const SPARE: usize = 6;
 
@@ -54,7 +54,7 @@ pub fn MessageList(mail: Mail) -> impl IntoView {
 }
 
 #[component]
-fn Nothing(mail: Mail) -> impl IntoView {
+pub fn Nothing(mail: Mail) -> impl IntoView {
     move || {
         if mail.load.get() == Load::Loading {
             return view! {

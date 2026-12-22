@@ -157,7 +157,11 @@ fn filled(text: &Option<String>) -> Option<&str> {
 }
 
 pub fn sender(row: &InboxRow) -> String {
-    let name = filled(&row.from_name).or_else(|| filled(&row.from_address));
+    person(&row.from_name, &row.from_address)
+}
+
+pub fn person(name: &Option<String>, address: &Option<String>) -> String {
+    let name = filled(name).or_else(|| filled(address));
     name.unwrap_or("(unknown sender)").to_owned()
 }
 

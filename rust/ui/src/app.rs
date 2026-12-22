@@ -8,14 +8,15 @@ use crate::{
     host::{self, Scope},
     list::MessageList,
     reading::Conversation,
+    search::{Files, Filters, Preview},
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar},
     sidebar::{self, Sidebar},
     theme,
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane, MailAccount, Removed,
-    UnsentSend,
+    AttachmentSearchHit, Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane,
+    MailAccount, Removed, SearchFilters, UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -49,6 +50,12 @@ pub struct Mail {
     pub scope: RwSignal<Scope>,
     /// While it is not empty, the list shows what was found instead of the scope.
     pub query: RwSignal<String>,
+    pub filters: RwSignal<SearchFilters>,
+    /// The search looks for files, not for messages.
+    pub files: RwSignal<bool>,
+    pub hits: RwSignal<Vec<AttachmentSearchHit>>,
+    /// The file shown in place of the open message.
+    pub preview: RwSignal<Option<AttachmentSearchHit>>,
     pub rows: RwSignal<Vec<InboxRow>>,
     pub load: RwSignal<Load>,
     /// Why the list could not be loaded.
@@ -85,6 +92,10 @@ impl Mail {
             counts: RwSignal::default(),
             scope: RwSignal::new(Scope::Inbox(None)),
             query: RwSignal::default(),
+            filters: RwSignal::default(),
+            files: RwSignal::new(false),
+            hits: RwSignal::default(),
+            preview: RwSignal::new(None),
             rows: RwSignal::default(),
             load: RwSignal::new(Load::Loading),
             error: RwSignal::new(None),
@@ -111,6 +122,9 @@ impl Mail {
         }
         self.scope.set(scope);
         self.query.set(String::new());
+        self.filters.set(SearchFilters::default());
+        self.files.set(false);
+        self.preview.set(None);
         self.open.set(None);
         self.selection.set(Selection::default());
         self.snoozing.set(Vec::new());
@@ -121,6 +135,7 @@ impl Mail {
 
     /// Open what a row stands for: a draft to go on with, or mail to read.
     pub fn open_row(self, id: i64) {
+        self.preview.set(None);
         if self.in_drafts() {
             self.resume(id);
         } else {
@@ -141,6 +156,10 @@ impl Mail {
             && self.query.with(String::is_empty)
     }
 
+    fn finding_files(self) -> bool {
+        self.files.get() && self.query.with(|query| !query.is_empty())
+    }
+
     fn searching_untracked(self) -> bool {
         self.query.with_untracked(|query| !query.is_empty())
     }
@@ -151,6 +170,7 @@ impl Mail {
             return;
         }
         self.query.set(text.to_owned());
+        self.load.set(Load::Loading);
         self.selection.set(Selection::default());
         set_timeout(
             {
@@ -168,13 +188,21 @@ impl Mail {
     /// Ask for the list again. What is on screen stays until the answer is here.
     pub fn load_rows(self) {
         let (scope, query) = (self.scope.get_untracked(), self.query.get_untracked());
+        let (filters, files) = (self.filters.get_untracked(), self.files.get_untracked());
         let request = self.request.get_value() + 1;
         self.request.set_value(request);
         spawn_local(async move {
+            let mut hits = Vec::new();
             let answer = if query.is_empty() {
                 host::messages(scope).await
+            } else if files {
+                let found = host::search_files(query, filters).await;
+                found.map(|found| {
+                    hits = found;
+                    Vec::new()
+                })
             } else {
-                host::search(query).await
+                host::search(query, filters).await
             };
             if self.request.get_value() != request {
                 return;
@@ -183,6 +211,7 @@ impl Mail {
             match answer {
                 Ok(rows) => {
                     self.rows.set(rows);
+                    self.hits.set(hits);
                     self.error.set(None);
                     self.forget_gone();
                 }
@@ -377,6 +406,9 @@ pub fn App() -> impl IntoView {
 #[component]
 fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let open = Memo::new(move |_| mail.open.get());
+    let preview = Memo::new(move |_| mail.preview.get());
+    let searching = Memo::new(move |_| mail.query.with(|query| !query.is_empty()));
+    let files = Memo::new(move |_| mail.finding_files());
     let field = NodeRef::<html::Input>::new();
     let scheduled =
         Memo::new(move |_| mail.scope.get() == Scope::Outbox && mail.query.with(String::is_empty));
@@ -395,7 +427,10 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     view! {
         <div class="inbox-app">
             <Sidebar mail theme />
-            <main class="inbox-main" class=("inbox-main--split", move || open.get().is_some())>
+            <main class="inbox-main" class=(
+                "inbox-main--split",
+                move || open.get().is_some() || preview.get().is_some(),
+            )>
                 <header class="inbox-header">
                     <h1 class="inbox-header__title">{move || mail.title()}</h1>
                     // The field keeps its own text: writing it back would break an input method
@@ -417,6 +452,9 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                         "New message"
                     </button>
                 </header>
+                <Show when=move || searching.get()>
+                    <Filters mail />
+                </Show>
                 {move || {
                     let ids = mail.snoozing.get();
                     (!ids.is_empty()).then(|| view! { <SnoozeBar mail ids /> })
@@ -429,7 +467,9 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                 })}
                 {move || {
                     // An empty list shows the error in its own place.
-                    let listed = mail.rows.with(|rows| !rows.is_empty()) || scheduled.get();
+                    let listed = mail.rows.with(|rows| !rows.is_empty())
+                        || mail.hits.with(|hits| !hits.is_empty())
+                        || scheduled.get();
                     let error = mail.error.get().filter(|_| listed)?;
                     Some(view! { <Banner role="alert" text=error signal=mail.error /> })
                 }}
@@ -439,20 +479,26 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                 <div class="msg-list-wrap">
                     <Show
                         when=move || scheduled.get()
-                        fallback=move || view! { <MessageList mail /> }
+                        fallback=move || view! {
+                            <Show
+                                when=move || files.get()
+                                fallback=move || view! { <MessageList mail /> }
+                            >
+                                <Files mail />
+                            </Show>
+                        }
                     >
                         <Outbox mail />
                     </Show>
                 </div>
             </main>
             {move || {
-                open.get().map(|message| {
-                    view! {
-                        <aside class="reading-pane">
-                            <Conversation mail message />
-                        </aside>
-                    }
-                })
+                let pane = match (preview.get(), open.get()) {
+                    (Some(file), _) => view! { <Preview mail file /> }.into_any(),
+                    (None, Some(message)) => view! { <Conversation mail message /> }.into_any(),
+                    (None, None) => return None,
+                };
+                Some(view! { <aside class="reading-pane">{pane}</aside> })
             }}
         </div>
     }
