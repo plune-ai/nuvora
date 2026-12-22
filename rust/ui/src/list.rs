@@ -274,6 +274,19 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 mail.snoozing.set(mail.targets(id));
             }));
         }
+        let sender = row.with_untracked(|row| row.as_ref()?.from_address.clone());
+        let own = mail.accounts.with_untracked(|accounts| {
+            let mut accounts = accounts.iter().flatten();
+            accounts.any(|account| Some(&account.email) == sender.as_ref())
+        });
+        if let Some(sender) = sender.filter(|_| !own) {
+            choices.push(match mail.blocked(&sender) {
+                true => Choice::new("Unblock sender", move || mail.unblock(sender.clone())),
+                false => {
+                    Choice::new("Block sender", move || mail.block(id, sender.clone())).danger()
+                }
+            });
+        }
         choices.push(choice("Delete", Action::Move("trash")).danger());
         mail.menu.set(Some(Menu::at(&event, choices)));
     };

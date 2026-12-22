@@ -4,8 +4,8 @@ use nuvora_core::{
     ComposedMessage,
     view::{
         AttachmentPreview, AttachmentSearchHit, Autoconfig, Contact, FlagChanges, InboxRow, Lane,
-        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, SearchFilters,
-        Signature, UnsentSend,
+        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rule, RuleRun,
+        SearchFilters, Signature, UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -77,6 +77,10 @@ struct Arguments {
     signature: Option<Signature>,
     #[serde(skip_serializing_if = "Option::is_none")]
     contact: Option<Contact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rule: Option<Rule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ids: Option<Vec<i64>>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -314,6 +318,38 @@ pub async fn delete_contact(id: i64) -> Answer<()> {
         ..Arguments::default()
     };
     call("delete_contact", arguments).await
+}
+
+pub async fn rules() -> Answer<Vec<Rule>> {
+    call("list_rules", Arguments::default()).await
+}
+
+pub async fn save_rule(rule: Rule) -> Answer<()> {
+    let arguments = Arguments {
+        rule: Some(rule),
+        ..Arguments::default()
+    };
+    call("save_rule", arguments).await
+}
+
+pub async fn order_rules(ids: Vec<i64>) -> Answer<()> {
+    let arguments = Arguments {
+        ids: Some(ids),
+        ..Arguments::default()
+    };
+    call("order_rules", arguments).await
+}
+
+pub async fn delete_rule(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_rule", arguments).await
+}
+
+pub async fn run_rules() -> Answer<RuleRun> {
+    call("run_rules", Arguments::default()).await
 }
 
 pub async fn signatures() -> Answer<Vec<Signature>> {

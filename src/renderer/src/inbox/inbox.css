@@ -496,6 +496,11 @@
   max-height: 50vh;
 }
 
+.rules > .compose__error {
+  margin: 0;
+  padding: 12px 20px 0;
+}
+
 .rules__item {
   display: flex;
   align-items: center;

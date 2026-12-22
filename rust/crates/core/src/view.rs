@@ -171,6 +171,77 @@ pub struct Contact {
     pub last_seen: Option<i64>,
 }
 
+/// "When a message matches these conditions, do these things to it." All conditions must hold.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    /// `None` for every account.
+    pub account_id: Option<i64>,
+    pub name: String,
+    pub enabled: bool,
+    pub conditions: Vec<RuleCondition>,
+    pub actions: Vec<RuleAction>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RuleCondition {
+    pub field: RuleField,
+    pub op: RuleOperator,
+    pub value: RuleValue,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleField {
+    From,
+    To,
+    Subject,
+    HasAttachment,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleOperator {
+    Contains,
+    Equals,
+    /// For yes and no.
+    Is,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RuleValue {
+    Flag(bool),
+    Text(String),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RuleAction {
+    MarkRead,
+    Label {
+        name: String,
+    },
+    Move {
+        folder_id: i64,
+    },
+    /// To Trash, as a person's own Delete.
+    Delete,
+}
+
+/// What the rules did.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RuleRun {
+    pub messages: usize,
+    pub actions: usize,
+}
+
 /// What a person puts under a message. A signed message has both forms.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

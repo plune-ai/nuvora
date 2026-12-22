@@ -247,6 +247,12 @@ impl Engine {
         }
     }
 
+    pub fn flush_all(&self) {
+        for account in lock(&self.0.running).values() {
+            account.signals.wake.notify_one();
+        }
+    }
+
     /// Stop the current pass. What it already stored stays, and the next pass continues.
     pub fn cancel(&self, account: i64) -> bool {
         let syncing = lock(&self.0.health)

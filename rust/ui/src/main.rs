@@ -13,6 +13,7 @@ mod list;
 mod modal;
 mod privacy;
 mod reading;
+mod rules;
 mod search;
 mod select;
 mod setup;

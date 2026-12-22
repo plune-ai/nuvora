@@ -129,6 +129,30 @@
     await until('the composer to close', () => !one('.compose__form'))
   }
 
+  const ruleText = 'When Subject contains “design”: mark as read'
+
+  // The rule stays for the second launch.
+  async function sortMail() {
+    row('Design review').querySelector('[aria-label="Mark as unread"]').click()
+    await until('the unread message', () =>
+      row('Design review').querySelector('[aria-label="Mark as read"]')
+    )
+    await click('the rules', () => named('.sidebar__label', 'Rules'))
+    await click('the new rule', () => named('.compose__attach', '+ New rule'))
+    const field = await until('the condition', () => one('[aria-label="Condition field"]'))
+    field.value = '2'
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+    await type('.rules__row input', 'design')
+    one('.rules__editor .compose__send').click()
+    await until('the rule', () => named('.rules__item-summary', ruleText))
+    await click('the run button', () => named('.compose__attach', 'Run on the inbox'))
+    await until('the result', () => named('.rules__status', '1 message changed.'))
+    one('.compose__close').click()
+    await until('the message to be read', () =>
+      row('Design review')?.querySelector('[aria-label="Mark as unread"]')
+    )
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
@@ -151,6 +175,7 @@
     row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
     await showing('Design review')
 
+    if (leptos) await sortMail()
     if (leptos) await completeRecipient()
     if (leptos) await addSignature()
     await compose('Smoke draft', 'Not finished yet.')
@@ -272,7 +297,13 @@
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
       throw new Error('the star is lost')
     }
-    if (leptos) await pressKeys()
+    if (leptos) {
+      await click('the rules', () => named('.sidebar__label', 'Rules'))
+      await until('the stored rule', () => named('.rules__item-summary', ruleText))
+      one('.compose__close').click()
+      await until('the rules to close', () => !one('.rules'))
+      await pressKeys()
+    }
     // The exported theme is imported once. A later choice must win over it.
     await until('the chosen theme', () => themeButton()?.textContent.trim() === 'Theme: system')
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
