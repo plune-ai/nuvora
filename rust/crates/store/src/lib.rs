@@ -15,11 +15,13 @@ pub use actions::{Operation, QueuedOperation};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
 pub use lists::{InboxCursor, InboxPage};
 pub use mailbox::{FolderRecord, FolderState};
-pub use nuvora_core::view::{InboxRow, Lane, LocalFlags, MailAccount, MailFolder, MailLabel};
+pub use nuvora_core::view::{
+    AttachmentSearchHit, InboxRow, Lane, LocalFlags, MailAccount, MailFolder, MailLabel,
+    SearchFilters,
+};
 pub use outbox::{
     DeliveryOutcome, OutboxCounts, QueuedSend, RecoveredSends, ScheduledSendSummary, SendClaim,
 };
-pub use search::{AttachmentSearchHit, SearchFilters};
 
 use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};

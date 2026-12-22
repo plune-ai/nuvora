@@ -4,35 +4,8 @@ use crate::{
     InboxRow, MailStore, StoreError,
     lists::{COLUMNS, inbox_row},
 };
+use nuvora_core::view::{AttachmentSearchHit, SearchFilters};
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct SearchFilters {
-    pub account_id: Option<i64>,
-    pub folder_id: Option<i64>,
-    pub date_from: Option<i64>,
-    pub date_to: Option<i64>,
-    pub has_attachments: bool,
-}
-
-#[derive(Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentSearchHit {
-    pub id: i64,
-    pub message_id: i64,
-    pub filename: String,
-    pub mime_type: Option<String>,
-    pub size: Option<i64>,
-    /// The file is on this computer.
-    pub has_file: bool,
-    pub account_id: i64,
-    pub subject: Option<String>,
-    pub from_name: Option<String>,
-    pub from_address: Option<String>,
-    pub date: Option<i64>,
-}
 
 impl MailStore {
     /// Legacy prefix, rank and excerpt semantics. The renderer interprets mark

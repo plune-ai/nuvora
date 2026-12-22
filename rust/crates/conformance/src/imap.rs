@@ -401,11 +401,15 @@ impl Connection {
                 for uid in picked {
                     let folder = state.folder(name);
                     let at = folder.messages.iter().position(|m| m.uid == uid)?;
-                    let raw = folder.messages[at].raw.clone();
+                    let copied = folder.messages[at].clone();
                     if action == "MOVE" {
                         folder.messages.remove(at);
                     }
-                    state.deliver(&words[3], raw);
+                    state.deliver(&words[3], copied.raw);
+                    if let Some(copy) = state.folder(&words[3]).messages.last_mut() {
+                        copy.flags = copied.flags;
+                        copy.structure = copied.structure;
+                    }
                 }
                 done(Vec::new())
             }

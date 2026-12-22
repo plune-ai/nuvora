@@ -9,9 +9,9 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, Autoconfig, FlagChanges, FlagsChanged, InboxRow, LabelsChanged, Lane,
-        MailAccount, ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, SendState,
-        Server, UnsentSend,
+        AttachmentMeta, AttachmentPreview, Autoconfig, FlagChanges, FlagsChanged, InboxRow,
+        LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, Removed,
+        ReplyContext, SendState, Server, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -486,18 +486,11 @@ pub async fn download_attachment(
     save_as(&window, name, &content).await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Preview {
-    mime_type: String,
-    data_url: String,
-}
-
 #[tauri::command]
 pub async fn attachment_bytes(
     mail: State<'_, Mail>,
     attachment_id: i64,
-) -> Result<Option<Preview>> {
+) -> Result<Option<AttachmentPreview>> {
     let Some((attachment, path)) = mail.attachment_file(attachment_id).await? else {
         return Ok(None);
     };
@@ -509,7 +502,7 @@ pub async fn attachment_bytes(
     let mime_type = attachment
         .mime_type
         .unwrap_or_else(|| "application/octet-stream".into());
-    Ok(Some(Preview {
+    Ok(Some(AttachmentPreview {
         data_url: format!("data:{mime_type};base64,{}", STANDARD.encode(content)),
         mime_type,
     }))

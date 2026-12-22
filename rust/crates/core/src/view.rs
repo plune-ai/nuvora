@@ -110,6 +110,43 @@ pub struct AttachmentMeta {
     pub size: Option<i64>,
 }
 
+/// What a search leaves out. An empty field leaves out nothing.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SearchFilters {
+    pub account_id: Option<i64>,
+    pub folder_id: Option<i64>,
+    pub date_from: Option<i64>,
+    pub date_to: Option<i64>,
+    pub has_attachments: bool,
+}
+
+/// A file found by its name or type, and the message it came with.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentSearchHit {
+    pub id: i64,
+    pub message_id: i64,
+    pub filename: String,
+    pub mime_type: Option<String>,
+    pub size: Option<i64>,
+    /// The file is on this computer.
+    pub has_file: bool,
+    pub account_id: i64,
+    pub subject: Option<String>,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub date: Option<i64>,
+}
+
+/// The content of a file as a `data:` address, the only one the window may show it from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPreview {
+    pub mime_type: String,
+    pub data_url: String,
+}
+
 /// A message as the reading pane shows it. The HTML is sanitized by the host.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

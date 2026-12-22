@@ -3,8 +3,9 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        Autoconfig, FlagChanges, InboxRow, Lane, MailAccount, ManualAccount, MessageBody,
-        PickedFile, ReplyContext, UnsentSend,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, FlagChanges, InboxRow, Lane,
+        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, SearchFilters,
+        UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -42,6 +43,8 @@ struct Arguments {
     attachment_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     query: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filters: Option<SearchFilters>,
     #[serde(skip_serializing_if = "Option::is_none")]
     changes: Option<FlagChanges>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,13 +141,23 @@ pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
     }
 }
 
-pub async fn search(query: String) -> Answer<Vec<InboxRow>> {
-    let query = Some(query);
-    let arguments = Arguments {
-        query,
+fn looking_for(query: String, filters: SearchFilters) -> Arguments {
+    Arguments {
+        query: Some(query),
+        filters: Some(filters),
         ..Arguments::default()
-    };
-    call("search", arguments).await
+    }
+}
+
+pub async fn search(query: String, filters: SearchFilters) -> Answer<Vec<InboxRow>> {
+    call("search", looking_for(query, filters)).await
+}
+
+pub async fn search_files(
+    query: String,
+    filters: SearchFilters,
+) -> Answer<Vec<AttachmentSearchHit>> {
+    call("search_attachments", looking_for(query, filters)).await
 }
 
 pub async fn accounts() -> Answer<Vec<MailAccount>> {
@@ -257,13 +270,20 @@ pub async fn delete_folder(folder: i64) -> Answer<()> {
     call("delete_folder", arguments).await
 }
 
-pub async fn download(attachment: i64) -> Answer<serde::de::IgnoredAny> {
-    let attachment_id = Some(attachment);
-    let arguments = Arguments {
-        attachment_id,
+fn file(attachment: i64) -> Arguments {
+    Arguments {
+        attachment_id: Some(attachment),
         ..Arguments::default()
-    };
-    call("download_attachment", arguments).await
+    }
+}
+
+pub async fn download(attachment: i64) -> Answer<serde::de::IgnoredAny> {
+    call("download_attachment", file(attachment)).await
+}
+
+/// `None` when the file cannot be had now, or is too large to show.
+pub async fn preview(attachment: i64) -> Answer<Option<AttachmentPreview>> {
+    call("attachment_bytes", file(attachment)).await
 }
 
 pub async fn export(message: i64) -> Answer<serde::de::IgnoredAny> {

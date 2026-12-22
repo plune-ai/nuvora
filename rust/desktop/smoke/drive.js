@@ -111,6 +111,7 @@
     await showing('Smoke draft')
     if (leptos) await changeDraft()
     if (leptos) await fileMail()
+    if (leptos) await findFile()
     // Sending waits for the undo time; then the copy goes to the Sent folder.
     await openFolder('Sent')
     await showing('Smoke answer')
@@ -185,6 +186,26 @@
     await menu(named('.sidebar__folder-name', 'Projects').closest('button'), 'Delete…')
     await click('the question', () => named('.sidebar__folder-confirm-btn', 'Delete'))
     await until('the folder to go', () => !named('.sidebar__folder-name', 'Projects'))
+  }
+
+  async function findFile() {
+    const choose = (label, text) => {
+      const list = one(`.inbox-filters [aria-label="${label}"]`)
+      list.value = [...list.options].find((e) => e.textContent === text).value
+      list.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    await type('input[aria-label="Search mail"]', 'plan')
+    await until('the filters', () => one('.inbox-filters'))
+    choose('Look for', 'Files')
+    await click('the file', () => one('.attach-row [aria-label="Preview plan.txt"]'))
+    await until('the text of the file', () =>
+      one('.attach-preview__text')?.textContent.includes('Ship the search.')
+    )
+    choose('Folder', 'INBOX')
+    await until('no file in another folder', () => !one('.attach-row'))
+    choose('Folder', 'Archive')
+    await click('the message of the file', () => one('.attach-row'))
+    await bodyShows('The notes are here.')
   }
 
   async function secondLaunch() {

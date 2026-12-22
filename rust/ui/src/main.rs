@@ -10,6 +10,7 @@ mod icons;
 mod list;
 mod modal;
 mod reading;
+mod search;
 mod select;
 mod setup;
 mod sidebar;
