@@ -247,7 +247,7 @@
     // In a narrow window, as the hidden one is on Linux, the message covers the list.
     await until(
       'the focus on its row',
-      () => document.activeElement === open() || open().offsetParent === null
+      () => document.activeElement === open() || getComputedStyle(open()).visibility === 'hidden'
     )
     await until('its text', () => one('.thread-msg__actions'))
     press('к', 'KeyR')
