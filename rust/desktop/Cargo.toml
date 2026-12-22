@@ -35,3 +35,6 @@ rfd = "0.18"
 serde.workspace = true
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
 tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sha2.workspace = true

@@ -148,11 +148,24 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
         .data_directory(profile.join("renderer"))
         .on_navigation(is_app_page)
         .on_new_window(|_, _| NewWindowResponse::Deny);
+    // WebKit on macOS has no data directory: without a name all profiles share one storage.
+    #[cfg(target_os = "macos")]
+    {
+        main = main.profile_identifier(web_data_id(&profile));
+    }
     if let Some(script) = legacy_theme_script(&profile) {
         main = main.initialization_script(script);
     }
     window(main).build()?;
     Ok(())
+}
+
+/// The same profile directory always gives the same name.
+#[cfg(target_os = "macos")]
+fn web_data_id(profile: &std::path::Path) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let hash: [u8; 32] = Sha256::digest(profile.as_os_str().as_encoded_bytes()).into();
+    std::array::from_fn(|index| hash[index])
 }
 
 /// Nothing but the app's own page may load in its window, whatever a message links to.
