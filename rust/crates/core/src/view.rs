@@ -146,6 +146,8 @@ pub struct LabelsChanged {
 #[serde(rename_all = "camelCase")]
 pub struct Removed {
     pub message_id: i64,
+    /// Put off, not gone: only the inbox leaves it out.
+    pub snoozed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

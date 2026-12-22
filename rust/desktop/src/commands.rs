@@ -802,7 +802,14 @@ pub fn snooze(
         .map_err(text)?;
     match (changed, until) {
         (false, _) => {}
-        (true, Some(_)) => emit(&app, "mail:removed", Removed { message_id }),
+        (true, Some(_)) => emit(
+            &app,
+            "mail:removed",
+            Removed {
+                message_id,
+                snoozed: true,
+            },
+        ),
         (true, None) => {
             let message_ids = [message_id];
             emit(&app, "mail:unsnoozed", Unsnoozed { message_ids });
@@ -826,7 +833,14 @@ fn relocate(
         })
         .map_err(text)?;
     if moved {
-        emit(app, "mail:removed", Removed { message_id });
+        emit(
+            app,
+            "mail:removed",
+            Removed {
+                message_id,
+                snoozed: false,
+            },
+        );
         if let Some(place) = place {
             mail.engine.flush(place.account_id);
         }

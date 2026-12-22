@@ -168,7 +168,10 @@
     await showing('Roadmap notes')
     // Put off, and called back before its time.
     await menu(row('Roadmap notes'), 'Snooze: Tomorrow morning')
-    await until('the message to be put off', () => !row('Roadmap notes'))
+    // A folder shows everything that lives in it, so the row stays and says when.
+    await until('the message to be put off', () =>
+      row('Roadmap notes')?.querySelector('.msg-row__time').textContent.includes('Tomorrow')
+    )
     await click('the Snoozed lane', () => named('.sidebar__lane .sidebar__label', 'Snoozed'))
     await showing('Roadmap notes')
     await menu(row('Roadmap notes'), 'Show again now')

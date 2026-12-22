@@ -330,6 +330,11 @@ pub fn App() -> impl IntoView {
         mail.refresh();
     });
     host::on("mail:removed", move |removed: Removed| {
+        // Folders, labels and searches show snoozed mail too: there the row stays.
+        let inbox = matches!(mail.scope.get_untracked(), Scope::Inbox(_));
+        if removed.snoozed && !(inbox && mail.query.with_untracked(String::is_empty)) {
+            return mail.refresh();
+        }
         mail.rows
             .update(|rows| rows.retain(|row| row.id != removed.message_id));
         mail.forget_gone();
