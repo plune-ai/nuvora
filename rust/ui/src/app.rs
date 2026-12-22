@@ -17,7 +17,7 @@ use crate::{
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
     AttachmentSearchHit, Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane,
-    MailAccount, Removed, SearchFilters, UnsentSend,
+    Letter, MailAccount, Removed, SearchFilters, UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -387,8 +387,29 @@ pub fn App() -> impl IntoView {
     // The window lives as long as the app, so nothing has to stop these.
     let _ = window_event_listener(ev::online, move |_| network(true));
     let _ = window_event_listener(ev::offline, move |_| network(false));
+    host::on("mail:write", move |letter: Letter| {
+        // Every window hears it; the one with the link has the focus.
+        if document().has_focus().unwrap_or(true) {
+            mail.compose(Draft {
+                to: letter.to,
+                subject: letter.subject.unwrap_or_default(),
+                ..Draft::new(mail.sender())
+            });
+        }
+    });
     mail.load_accounts();
-    mail.load_rows();
+    let alone = host::lone_message();
+    if alone.is_some() {
+        mail.open.set(alone);
+        // Closing the message closes its window.
+        Effect::new(move |_| {
+            if mail.open.get().is_none() {
+                mail.run(host::close_window());
+            }
+        });
+    } else {
+        mail.load_rows();
+    }
 
     // A memo: a refresh of the accounts must not build the window again.
     let none = Memo::new(move |_| {
@@ -396,6 +417,7 @@ pub fn App() -> impl IntoView {
             .with(|accounts| accounts.as_ref().map(Vec::is_empty))
     });
     let content = move || match none.get() {
+        _ if alone.is_some() => view! { <Alone mail /> }.into_any(),
         None => ().into_any(),
         Some(true) => view! { <Welcome mail theme /> }.into_any(),
         Some(false) => view! { <Inbox mail theme /> }.into_any(),
@@ -509,6 +531,21 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                 Some(view! { <aside class="reading-pane">{pane}</aside> })
             }}
         </div>
+    }
+}
+
+/// One message in a window of its own.
+#[component]
+fn Alone(mail: Mail) -> impl IntoView {
+    view! {
+        <main class="inbox-app">
+            <div class="reading-pane">
+                {move || mail.refused.get().map(|text| view! {
+                    <Banner role="alert" text signal=mail.refused />
+                })}
+                {move || mail.open.get().map(|message| view! { <Conversation mail message /> })}
+            </div>
+        </main>
     }
 }
 

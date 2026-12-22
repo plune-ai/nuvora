@@ -1,4 +1,5 @@
 use ammonia::{Builder, UrlRelative};
+use nuvora_core::view::Trackers;
 use std::{borrow::Cow, sync::LazyLock};
 
 /// Make a message body safe to hand to the interface: no scripts, forms, frames, event
@@ -43,9 +44,134 @@ static POLICY: LazyLock<Builder<'static>> = LazyLock::new(|| {
     policy
 });
 
+/// Companies that tell senders about opened mail. Their pictures count at any size.
+const TRACKER_HOSTS: [&str; 8] = [
+    "activehosted.com",
+    "hubspotemail.net",
+    "list-manage.com",
+    "mailersend.net",
+    "mailgun.net",
+    "mandrillapp.com",
+    "mcot.net",
+    "sendgrid.net",
+];
+
+/// Remote pictures in sanitized HTML that a person cannot see, or that come from a company
+/// that counts opened mail. It decides only what the reading pane says: remote pictures are
+/// blocked either way.
+pub fn trackers(clean: &str) -> Trackers {
+    let mut found = Trackers::default();
+    for (at, tag) in clean.match_indices("<img ") {
+        let (mut hidden, mut host) = (false, None);
+        for (name, value) in attributes(&clean[at + tag.len()..]) {
+            match name {
+                "src" => host = remote_host(value),
+                "width" | "height" => hidden |= tiny(value),
+                "style" => hidden |= value.split(';').any(hides),
+                _ => {}
+            }
+        }
+        let known = |host: &str| {
+            TRACKER_HOSTS.iter().any(|known| {
+                let rest = host.strip_suffix(known);
+                rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+            })
+        };
+        if let Some(host) = host.filter(|host| hidden || known(host)) {
+            found.pixels += 1;
+            found.hosts.insert(host);
+        }
+    }
+    found
+}
+
+/// The attributes of one tag. The sanitizer writes each as `name="value"`, without a bare quote
+/// in the value.
+fn attributes(mut tag: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::from_fn(move || {
+        let (name, rest) = tag.trim_start().split_once("=\"")?;
+        let (value, rest) = rest.split_once('"')?;
+        tag = rest;
+        (!name.contains('>')).then_some((name, value))
+    })
+}
+
+fn remote_host(address: &str) -> Option<String> {
+    let address = address.trim().to_ascii_lowercase();
+    let rest = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.rsplit('@').next()?.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
+/// `0`, `1`, `1px`, but not `1.5em` or `100%`.
+fn tiny(size: &str) -> bool {
+    let size = size.trim().trim_end_matches("px").trim_end();
+    size.parse::<f32>().is_ok_and(|size| size <= 1.0)
+}
+
+/// Whether one line of a style makes a picture invisible.
+fn hides(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    let Some((name, value)) = line.split_once(':') else {
+        return false;
+    };
+    let value = value.trim().trim_end_matches("!important").trim_end();
+    match name.trim() {
+        "display" => value == "none",
+        "visibility" => value == "hidden",
+        "opacity" => value.parse::<f32>().is_ok_and(|opacity| opacity <= 0.0),
+        "width" | "height" => tiny(value),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sanitize_html;
+    use super::{sanitize_html, trackers};
+
+    #[test]
+    fn a_picture_nobody_can_see_is_a_tracker() {
+        let count = |tag: &str| trackers(&sanitize_html(tag)).pixels;
+        for tracker in [
+            "<img src='https://t.example.com/open?id=1&n=2' width=1 height=1 alt=''>",
+            "<IMG WIDTH=0 SRC=HTTPS://A.test/p>",
+            "<img src='https://a.test/p' style='width:0;height:0;border:0'>",
+            "<img src='https://a.test/p' style='WIDTH: 1px !important'>",
+            "<img src='https://a.test/p' style='display:none'>",
+            "<img src='https://a.test/p' style='visibility:hidden'>",
+            "<img src='https://a.test/p' style='opacity:0.0'>",
+            "<img alt='a > b' src='http://a.test/p' height=1>",
+            "<img src='https://u1.ct.sendgrid.net/wf/open?md5=x' width=600 height=200>",
+            "<img src='https://list-manage.com/track/open.php?u=x'>",
+        ] {
+            assert_eq!(count(tracker), 1, "{tracker}");
+        }
+        for picture in [
+            "<img src='https://cdn.test/hero.jpg' width=600 height=200>",
+            "<img src='https://cdn.test/hero.jpg' width='100%'>",
+            "<img src='https://cdn.test/logo.png' style='opacity:0.05'>",
+            "<img src='https://cdn.test/logo.png' style='border-width:0;min-width:0'>",
+            "<img src='https://notsendgrid.net/logo.png'>",
+            "<img src='data:image/png;base64,AAA' width=1>",
+            "<img alt=x><p width=1>",
+            "",
+        ] {
+            assert_eq!(count(picture), 0, "{picture}");
+        }
+    }
+
+    #[test]
+    fn every_tracker_counts_and_every_host_is_named_once() {
+        let found = trackers(
+            "<img src=\"https://t.a.test/1\" width=\"1\"><img src=\"https://t.a.test/2\" \
+             width=\"1\"><img src=\"https://me@t.b.test:8080/3\" style=\"display:none\">",
+        );
+        assert_eq!(found.pixels, 3);
+        assert_eq!(Vec::from_iter(found.hosts), ["t.a.test", "t.b.test"]);
+    }
 
     #[test]
     fn removes_everything_that_can_act() {

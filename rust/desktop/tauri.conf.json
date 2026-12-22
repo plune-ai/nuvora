@@ -12,7 +12,7 @@
       "capabilities": [
         {
           "identifier": "main",
-          "windows": ["main"],
+          "windows": ["main", "message-*"],
           "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
         }
       ],

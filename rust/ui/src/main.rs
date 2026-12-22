@@ -10,11 +10,13 @@ mod icons;
 mod keys;
 mod list;
 mod modal;
+mod privacy;
 mod reading;
 mod search;
 mod select;
 mod setup;
 mod sidebar;
+mod speed;
 mod theme;
 
 fn main() {

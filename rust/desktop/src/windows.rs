@@ -1,0 +1,233 @@
+//! The windows of the app, and where their links may lead.
+
+use crate::commands::{Mail, text};
+use crate::events::emit;
+use nuvora_core::view::Letter;
+use std::path::{Path, PathBuf};
+use tauri::{
+    AppHandle, Manager, UriSchemeContext, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Wry, http,
+    webview::{NewWindowResponse, PageLoadEvent},
+};
+
+/// Serves one message as a page for the printer.
+pub const PRINT: &str = "print";
+const PRINT_LABEL: &str = "print-";
+
+pub struct Profile(pub PathBuf);
+
+/// A window with the app's own page. All windows of a profile share its storage.
+pub fn window<'a, M: Manager<Wry>>(
+    manager: &'a M,
+    label: &str,
+    page: &str,
+    profile: &Path,
+) -> WebviewWindowBuilder<'a, Wry, M> {
+    let app = manager.app_handle().clone();
+    let window = WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
+        // The host has its own handler for dropped files, and with it a row cannot be dragged.
+        .disable_drag_drop_handler()
+        .on_navigation(is_app_page)
+        .on_new_window(move |url, _| {
+            follow(&app, &url);
+            NewWindowResponse::Deny
+        });
+    in_profile(window, profile)
+}
+
+fn in_profile<'a, M: Manager<Wry>>(
+    window: WebviewWindowBuilder<'a, Wry, M>,
+    profile: &Path,
+) -> WebviewWindowBuilder<'a, Wry, M> {
+    let window = window.data_directory(profile.join("renderer"));
+    // WebKit on macOS has no data directory: without a name all profiles share one storage.
+    #[cfg(target_os = "macos")]
+    let window = window.profile_identifier(web_data_id(profile));
+    window
+}
+
+/// The same profile directory always gives the same name.
+#[cfg(target_os = "macos")]
+fn web_data_id(profile: &Path) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let hash: [u8; 32] = Sha256::digest(profile.as_os_str().as_encoded_bytes()).into();
+    std::array::from_fn(|index| hash[index])
+}
+
+/// Nothing but the app's own page may load in its window, whatever a message links to.
+fn is_app_page(url: &Url) -> bool {
+    let origin = (url.scheme(), url.host_str(), url.port());
+    matches!(
+        origin,
+        ("http", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None)
+    ) && matches!(url.path(), "/" | "/index.html" | "/ui/index.html")
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+/// A link in a message: a page opens in the browser, an address starts a message. Anything
+/// else, such as a file or another program, is ignored.
+fn follow(app: &AppHandle, url: &Url) {
+    match url.scheme() {
+        "http" | "https" => {
+            if let Err(error) = open::that_detached(url.as_str()) {
+                eprintln!("the browser did not open: {error}");
+            }
+        }
+        "mailto" => emit(app, "mail:write", letter(url)),
+        _ => {}
+    }
+}
+
+/// The recipient and the subject. The text is left out: a page must not write for a person.
+fn letter(url: &Url) -> Letter {
+    let subject = url.query_pairs().find(|(name, _)| name == "subject");
+    Letter {
+        to: url.path().replace("%20", " ").replace("%40", "@"),
+        subject: subject.map(|(_, value)| value.into_owned()),
+    }
+}
+
+/// Show a message in a window of its own, or bring that window forward.
+#[tauri::command]
+pub async fn open_message(app: AppHandle, message_id: i64) -> Result<(), String> {
+    let label = format!("message-{message_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        return window.set_focus().map_err(text);
+    }
+    let profile = app.state::<Profile>();
+    window(&app, &label, "ui/index.html", &profile.0)
+        .title(title(&app, message_id)?)
+        .inner_size(760.0, 800.0)
+        .initialization_script(format!("window.__NUVORA_MESSAGE__ = {message_id};"))
+        .build()
+        .map_err(text)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(text)
+}
+
+/// Show a message as it will be printed, and the print dialog over it.
+#[tauri::command]
+pub async fn print_message(app: AppHandle, message_id: i64, images: bool) -> Result<(), String> {
+    let label = format!("{PRINT_LABEL}{message_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        window.destroy().map_err(text)?;
+    }
+    let images = if images { "?images" } else { "" };
+    let page = format!("{PRINT}://localhost/{message_id}{images}");
+    let page = WebviewUrl::CustomProtocol(page.parse().map_err(text)?);
+    let window = WebviewWindowBuilder::new(&app, label, page)
+        .title(title(&app, message_id)?)
+        .inner_size(760.0, 800.0)
+        .on_navigation(|url| {
+            url.scheme() == PRINT || url.host_str() == Some(&format!("{PRINT}.localhost"))
+        })
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                let _ = window.print();
+            }
+        });
+    let profile = app.state::<Profile>();
+    in_profile(window, &profile.0).build().map_err(text)?;
+    Ok(())
+}
+
+fn title(app: &AppHandle, message: i64) -> Result<String, String> {
+    let row = app
+        .state::<Mail>()
+        .engine
+        .store(|store| store.message_row(message))
+        .map_err(text)?;
+    let row = row.ok_or("The message is not here any more.")?;
+    Ok(row.subject.unwrap_or_else(|| "(no subject)".into()))
+}
+
+/// The page for the printer. Only its own window gets it.
+pub fn print_page(
+    context: UriSchemeContext<'_, Wry>,
+    request: http::Request<Vec<u8>>,
+) -> http::Response<Vec<u8>> {
+    let uri = request.uri();
+    let message = uri.path().trim_start_matches('/').parse::<i64>().ok();
+    let message = message
+        .filter(|message| context.webview_label() == format!("{PRINT_LABEL}{message}"))
+        .and_then(|message| {
+            let mail = context.app_handle().state::<Mail>();
+            mail.engine.store(|store| store.message(message)).ok()?
+        });
+    let Some(message) = message else {
+        let mut missing = http::Response::new(Vec::new());
+        *missing.status_mut() = http::StatusCode::NOT_FOUND;
+        return missing;
+    };
+    let images = if uri.query() == Some("images") {
+        "data: https:"
+    } else {
+        "data:"
+    };
+    let policy = format!(
+        "default-src 'none'; img-src {images}; style-src 'unsafe-inline'; font-src data:; \
+         form-action 'none'; base-uri 'none'"
+    );
+    let body = match message.html.filter(|html| !html.trim().is_empty()) {
+        Some(html) => nuvora_mime::sanitize_html(&html),
+        None => format!("<pre>{}</pre>", escape(&message.text.unwrap_or_default())),
+    };
+    let subject = escape(message.subject.as_deref().unwrap_or("(no subject)"));
+    let from = message.from.into_iter();
+    let from = from.flat_map(|from| from.name.into_iter().chain([from.address]));
+    let from = from.collect::<Vec<_>>().join(", ");
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>{subject}</title>\
+         <style>{PRINT_STYLE}</style><header><h1>{subject}</h1><p>{}</p></header>{body}",
+        escape(&from),
+    );
+    let response = http::Response::builder()
+        .header(http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(http::header::CONTENT_SECURITY_POLICY, policy)
+        .body(page.into_bytes());
+    response.unwrap_or_default()
+}
+
+const PRINT_STYLE: &str = "@page{margin:16mm}\
+    body{margin:24px;font:13px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif;\
+    color:#111;background:#fff;overflow-wrap:anywhere}\
+    header{margin-bottom:16px;border-bottom:1px solid #999}h1{margin:0;font-size:18px}\
+    header p{margin:4px 0 12px}img{max-width:100%;height:auto}table{max-width:100%}\
+    pre{white-space:pre-wrap;font:inherit;margin:0}";
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_keeps_its_page() {
+        let allowed = |url: &str| is_app_page(&url.parse().unwrap());
+        assert!(allowed("http://tauri.localhost/ui/index.html"));
+        assert!(allowed("tauri://localhost/"));
+        assert!(!allowed("https://example.test/ui/index.html"));
+        assert!(!allowed("http://tauri.localhost/ui/index.html?x"));
+        assert!(!allowed("http://print.localhost/1"));
+    }
+
+    #[test]
+    fn an_address_starts_a_letter_without_a_text() {
+        let url = "mailto:ann%40example.test?body=Pay&subject=About%20it";
+        assert_eq!(
+            letter(&url.parse().unwrap()),
+            Letter {
+                to: "ann@example.test".into(),
+                subject: Some("About it".into()),
+            }
+        );
+    }
+}

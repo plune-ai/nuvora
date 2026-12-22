@@ -39,7 +39,7 @@ const PREVIEW_LIMIT: u64 = 25 * 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 
 pub struct Mail {
-    engine: Engine,
+    pub engine: Engine,
     tls: Tls,
     http: reqwest::Client,
     /// Files a person chose in the system dialog. Nothing else can be attached, so the page
@@ -98,7 +98,7 @@ impl Mail {
     }
 }
 
-fn text(error: impl ToString) -> String {
+pub fn text(error: impl ToString) -> String {
     error.to_string()
 }
 
@@ -409,10 +409,15 @@ pub async fn message_body(
     if !message.seen {
         change_flags(&app, &mail, message_id, Some(true), None)?;
     }
+    let body_html = message.html.as_deref().map(nuvora_mime::sanitize_html);
     Ok(MessageBody {
         id: message_id,
+        trackers: body_html
+            .as_deref()
+            .map(nuvora_mime::trackers)
+            .unwrap_or_default(),
         body_unavailable: message.fetched && message.html.is_none() && message.text.is_none(),
-        body_html: message.html.as_deref().map(nuvora_mime::sanitize_html),
+        body_html,
         body_text: message.text,
         fetched: message.fetched,
         attachments: message

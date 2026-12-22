@@ -8,6 +8,8 @@ use crate::{
     host,
     icons::{Glyph, Icon},
     list::Chips,
+    privacy,
+    speed::{self, SpeedReader, Word},
 };
 use leptos::{prelude::*, task::spawn_local};
 use nuvora_core::view::{AttachmentMeta, InboxRow, MessageBody};
@@ -76,6 +78,7 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
         snippet.map(|text| view! { <span class="thread-msg__snippet">{text}</span> })
     };
     let (account, labels) = (row.account_id, RwSignal::new(row.labels.clone()));
+    let from = StoredValue::new(row.from_address.clone());
     // The conversation is read once; a change of labels comes by itself.
     Effect::new(move |_| {
         mail.labelled.with(|changed| {
@@ -104,7 +107,7 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
             </button>
             <Show when=move || expanded.get()>
                 <LabelEditor mail id account labels />
-                <Content mail id />
+                <Content mail id from=from.get_value() />
             </Show>
         </article>
     }
@@ -179,7 +182,7 @@ fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>)
 }
 
 #[component]
-fn Content(mail: Mail, id: i64) -> impl IntoView {
+fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
     move || match body.get() {
         None => view! {
@@ -204,6 +207,10 @@ fn Content(mail: Mail, id: i64) -> impl IntoView {
                 }
                 _ => None,
             };
+            // Printing shows the images that are on screen, and no others.
+            let trusted = from.as_deref().is_some_and(privacy::is_trusted);
+            let images = RwSignal::new(trusted || privacy::is_shown(id));
+            let words = speed::words(body.body_text.as_deref().unwrap_or_default());
             let files = body.attachments.clone();
             let files = (!files.is_empty()).then(|| {
                 let files = files
@@ -214,8 +221,8 @@ fn Content(mail: Mail, id: i64) -> impl IntoView {
             });
             view! {
                 <div class="thread-msg__content">
-                    <Actions mail id />
-                    <Frame body />
+                    <Actions mail id words images />
+                    <Frame body from=from.clone() images />
                     {files}
                     {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
                 </div>
@@ -226,7 +233,8 @@ fn Content(mail: Mail, id: i64) -> impl IntoView {
 }
 
 #[component]
-fn Actions(mail: Mail, id: i64) -> impl IntoView {
+fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> impl IntoView {
+    let (words, speeding) = (StoredValue::new(words), RwSignal::new(false));
     let replying = RwSignal::new(false);
     Effect::new(move |_| {
         if mail.replying.get() == Some(id) {
@@ -256,21 +264,55 @@ fn Actions(mail: Mail, id: i64) -> impl IntoView {
             {action("Export", |mail, id| mail.run(async move {
                 host::export(id).await.map(|_| ())
             }))}
+            <button
+                type="button"
+                class="thread-msg__action"
+                on:click=move |_| mail.run(host::print(id, images.get_untracked()))
+            >
+                "Print"
+            </button>
+            <Show when=|| host::lone_message().is_none()>
+                <button
+                    type="button"
+                    class="thread-msg__action"
+                    on:click=move |_| mail.run(host::open_message(id))
+                >
+                    "Open in window"
+                </button>
+            </Show>
+            <Show when=move || !words.with_value(Vec::is_empty)>
+                <button
+                    type="button"
+                    class="thread-msg__action"
+                    on:click=move |_| speeding.set(true)
+                >
+                    "Speed read"
+                </button>
+            </Show>
         </div>
+        <Show when=move || speeding.get()>
+            <SpeedReader words=words.get_value() leave=move |()| speeding.set(false) />
+        </Show>
         <Show when=move || replying.get()>
             <QuickReply mail message=id open=replying />
         </Show>
     }
 }
 
-/// The message itself, in a frame that can run nothing and reach nothing.
+/// The message itself, in a frame that can run nothing and reach nothing. A link asks for a new
+/// window, and the host opens it in the browser instead.
 #[component]
-fn Frame(body: MessageBody) -> impl IntoView {
-    let images = RwSignal::new(false);
+fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> impl IntoView {
+    let id = body.id;
+    // A comma would add a second address to the stored list.
+    let from = from.filter(|from| !from.trim().is_empty() && !from.contains(','));
+    let trusted = RwSignal::new(from.as_deref().is_some_and(privacy::is_trusted));
+    let blocked = privacy::blocked(&body.trackers);
     let remote = body
         .body_html
         .as_deref()
         .is_some_and(format::has_remote_images);
+    let sender = StoredValue::new(from);
     let document = move || {
         let (html, text) = (body.body_html.as_deref(), body.body_text.as_deref());
         format::message_document(html, text, images.get())
@@ -279,20 +321,57 @@ fn Frame(body: MessageBody) -> impl IntoView {
         <div class="msg-body">
             <Show when=move || remote && !images.get()>
                 <div class="msg-body__banner">
-                    <span>"Remote images are blocked to protect your privacy."</span>
+                    <span>{blocked.clone()}</span>
                     <button
                         type="button"
                         class="msg-body__show"
-                        on:click=move |_| images.set(true)
+                        on:click=move |_| {
+                            privacy::show(id);
+                            images.set(true);
+                        }
                     >
                         "Show images"
+                    </button>
+                    {sender.get_value().map(|from| view! {
+                        <button
+                            type="button"
+                            class="msg-body__show msg-body__show--trust"
+                            on:click={
+                                let from = from.clone();
+                                move |_| {
+                                    privacy::trust(&from, true);
+                                    trusted.set(true);
+                                    images.set(true);
+                                }
+                            }
+                        >
+                            "Always for " {from.clone()}
+                        </button>
+                    })}
+                </div>
+            </Show>
+            <Show when=move || remote && trusted.get()>
+                <div class="msg-body__banner">
+                    <span>"Images from this sender are always shown."</span>
+                    <button
+                        type="button"
+                        class="msg-body__show"
+                        on:click=move |_| {
+                            if let Some(from) = sender.get_value() {
+                                privacy::trust(&from, false);
+                            }
+                            trusted.set(false);
+                            images.set(false);
+                        }
+                    >
+                        "Stop"
                     </button>
                 </div>
             </Show>
             <iframe
                 class="msg-body__frame"
                 title="Message content"
-                sandbox=""
+                sandbox="allow-popups"
                 srcdoc=document
             ></iframe>
         </div>
