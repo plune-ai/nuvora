@@ -2,6 +2,7 @@
 
 use crate::{
     app::{Mail, soon},
+    format::{self, Local},
     host,
     icons::{Glyph, Icon},
 };
@@ -72,6 +73,8 @@ pub enum Action {
     /// `archive` or `trash`.
     Move(&'static str),
     Folder(i64),
+    /// Until a moment, or not any more.
+    Snooze(Option<i64>),
 }
 
 pub const READ: Action = Action::Flags(FlagChanges {
@@ -107,6 +110,7 @@ impl Mail {
                     Action::Flags(changes) => host::set_flags(id, changes).await,
                     Action::Move(target) => host::move_to(id, target).await,
                     Action::Folder(folder) => host::move_to_folder(id, folder).await,
+                    Action::Snooze(until) => host::snooze(id, until).await,
                 };
                 if let Err(error) = answer {
                     refused += 1;
@@ -174,6 +178,67 @@ pub fn MoveTo(mail: Mail, id: i64, account: i64) -> impl IntoView {
     }
 }
 
+/// After a bar is gone with the button that had the focus.
+fn focus_list() {
+    soon(|| {
+        let page = document();
+        if page.active_element() == page.body().map(Into::into) {
+            focus(page.query_selector(".msg-list").ok().flatten());
+        }
+    });
+}
+
+/// The time to come back, when none of the offered ones fits.
+#[component]
+pub fn SnoozeBar(mail: Mail, ids: Vec<i64>) -> impl IntoView {
+    const HOUR: i64 = 3_600_000;
+    let field = NodeRef::<html::Input>::new();
+    field.on_load(|field| soon(move || focus(Some(field.into()))));
+    on_cleanup(focus_list);
+    let now = js_sys::Date::now() as i64;
+    let label = match ids.len() {
+        1 => "Snooze until".to_owned(),
+        many => format!("Snooze {many} messages until"),
+    };
+    let close = move || mail.snoozing.set(Vec::new());
+    view! {
+        <form
+            class="inbox-snoozebar"
+            on:submit=move |event| {
+                event.prevent_default();
+                let value = field.get_untracked().map(|field| field.value());
+                // The host refuses a moment that has passed while the bar was open.
+                if let Some(at) = value.and_then(|value| format::from_local_input(&value)) {
+                    mail.apply(Action::Snooze(Some(at)), ids.clone());
+                    close();
+                }
+            }
+            on:keydown=move |event| {
+                if event.key() == "Escape" {
+                    close();
+                }
+            }
+        >
+            <label class="inbox-snoozebar__label">
+                {label}
+                <input
+                    type="datetime-local"
+                    required
+                    min=format::local_input(Local::at(now))
+                    value=format::local_input(Local::at(now + HOUR))
+                    node_ref=field
+                />
+            </label>
+            <button type="submit" class="inbox-bulkbar__btn">
+                "Snooze"
+            </button>
+            <button type="button" class="inbox-bulkbar__clear" on:click=move |_| close()>
+                "Cancel"
+            </button>
+        </form>
+    }
+}
+
 /// The bar over the list, while something is chosen.
 #[component]
 pub fn BulkBar(mail: Mail) -> impl IntoView {
@@ -194,17 +259,7 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
         let ids = mail.selection.with_untracked(|chosen| chosen.ids.clone());
         mail.apply(action, ids.into_iter().collect());
     };
-    // The button that had the focus is gone with the bar.
-    on_cleanup(|| {
-        soon(|| {
-            let page = document();
-            let lost = page.active_element() == page.body().map(Into::into);
-            let list = page.query_selector(".msg-list").ok().flatten();
-            if let (true, Some(list)) = (lost, list) {
-                let _ = list.unchecked_into::<web_sys::HtmlElement>().focus();
-            }
-        });
-    });
+    on_cleanup(focus_list);
     view! {
         <div class="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
             <span class="inbox-bulkbar__count" role="status">
@@ -257,15 +312,15 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
 /// One line of a menu. It outlives the row that opened it.
 #[derive(Clone)]
 pub struct Choice {
-    label: &'static str,
+    label: String,
     danger: bool,
     run: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Choice {
-    pub fn new(label: &'static str, run: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(label: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
-            label,
+            label: label.into(),
             danger: false,
             run: Arc::new(run),
         }

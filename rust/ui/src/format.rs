@@ -80,6 +80,36 @@ pub fn full_date(at: i64) -> String {
     date.to_utc_string().into()
 }
 
+/// `hour` o'clock, some days from `now`. The browser knows about changed clocks.
+fn at_hour(now: i64, days: u32, hour: u32) -> i64 {
+    let date = js_sys::Date::new(&(now as f64).into());
+    date.set_date(date.get_date() + days);
+    date.set_hours(hour);
+    date.set_minutes(0);
+    date.set_seconds(0);
+    date.set_milliseconds(0);
+    date.get_time() as i64
+}
+
+/// Days until the next Monday, never today. Sunday is 0.
+fn to_monday(weekday: u32) -> u32 {
+    7 - (weekday + 6) % 7
+}
+
+/// When a message may come back. This evening is not offered in the evening.
+pub fn snooze_times(now: i64) -> Vec<(&'static str, i64)> {
+    let mut times = vec![
+        ("Later today", at_hour(now, 0, 18)),
+        ("Tomorrow morning", at_hour(now, 1, 8)),
+        (
+            "Next week",
+            at_hour(now, to_monday(Local::at(now).weekday), 8),
+        ),
+    ];
+    times.retain(|(_, at)| *at > now);
+    times
+}
+
 /// The value of an `<input type="datetime-local">`.
 pub fn local_input(at: Local) -> String {
     let date = format!("{:04}-{:02}-{:02}", at.year, at.month + 1, at.day);
@@ -212,6 +242,11 @@ pub fn has_remote_images(html: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_week_is_the_coming_monday_and_never_today() {
+        assert_eq!([0, 1, 2, 6].map(to_monday), [1, 7, 6, 2]);
+    }
 
     fn local(year: u32, month: u32, day: u32, day_number: i64) -> Local {
         Local {

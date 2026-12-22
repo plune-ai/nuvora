@@ -75,10 +75,20 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
         let snippet = snippet.clone().filter(|_| !expanded.get());
         snippet.map(|text| view! { <span class="thread-msg__snippet">{text}</span> })
     };
-    let labels = (!row.labels.is_empty()).then(|| {
-        let labels = row.labels.clone();
-        view! { <span class="thread-msg__labels"><Chips labels /></span> }
+    let (account, labels) = (row.account_id, RwSignal::new(row.labels.clone()));
+    // The conversation is read once; a change of labels comes by itself.
+    Effect::new(move |_| {
+        mail.labelled.with(|changed| {
+            if let Some(changed) = changed.as_ref().filter(|changed| changed.message_id == id) {
+                labels.set(changed.labels.clone());
+            }
+        });
     });
+    let chips = move || {
+        let labels = labels.get();
+        (!labels.is_empty())
+            .then(|| view! { <span class="thread-msg__labels"><Chips labels /></span> })
+    };
     view! {
         <article class="thread-msg" class=("thread-msg--open", expanded)>
             <button
@@ -90,12 +100,81 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
                 <span class="thread-msg__sender">{format::sender(&row)}</span>
                 <span class="thread-msg__time">{time}</span>
                 {collapsed}
-                {labels}
+                {chips}
             </button>
             <Show when=move || expanded.get()>
+                <LabelEditor mail id account labels />
                 <Content mail id />
             </Show>
         </article>
+    }
+}
+
+/// The labels of a message, for an account that has labels.
+#[component]
+fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>) -> impl IntoView {
+    let addable = Memo::new(move |_| {
+        let known = mail.accounts.with(|accounts| {
+            let account = accounts.iter().flatten().find(|known| known.id == account);
+            account
+                .map(|account| account.labels.clone())
+                .unwrap_or_default()
+        });
+        let names = known.into_iter().map(|label| label.name);
+        labels.with(|labels| {
+            names
+                .filter(|name| !labels.contains(name))
+                .collect::<Vec<_>>()
+        })
+    });
+    let set = move |name: String, on| mail.run(host::set_label(id, name, on));
+    let chip = move |name: String| {
+        let (label, colour, shown) = (
+            format!("Remove label {name}"),
+            format::label_colour(&name),
+            name.clone(),
+        );
+        view! {
+            <span class="label-chip label-chip--editable" style=colour>
+                {shown}
+                <button
+                    type="button"
+                    class="label-chip__x"
+                    aria-label=label
+                    on:click=move |_| set(name.clone(), false)
+                >
+                    <Glyph icon=Icon::Close size=11 />
+                </button>
+            </span>
+        }
+    };
+    let any = Memo::new(move |_| !addable.with(Vec::is_empty) || !labels.with(Vec::is_empty));
+    view! {
+        <Show when=move || any.get()>
+            <div class="label-editor">
+                <For each=move || labels.get() key=String::clone let:name>
+                    {chip(name)}
+                </For>
+                <Show when=move || !addable.with(Vec::is_empty)>
+                    <select
+                        class="label-editor__add"
+                        aria-label="Add label"
+                        on:change:target=move |event| {
+                            let name = event.target().value();
+                            event.target().set_value("");
+                            set(name, true);
+                        }
+                    >
+                        <option value="" disabled selected>
+                            "+ Label"
+                        </option>
+                        <For each=move || addable.get() key=String::clone let:name>
+                            <option value=name.clone()>{name.clone()}</option>
+                        </For>
+                    </select>
+                </Show>
+            </div>
+        </Show>
     }
 }
 

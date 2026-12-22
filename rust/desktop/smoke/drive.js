@@ -166,6 +166,19 @@
     if (one('.inbox-bulkbar')) throw new Error('a message that is gone is still selected')
     await openFolder('Projects')
     await showing('Roadmap notes')
+    // Put off, and called back before its time.
+    await menu(row('Roadmap notes'), 'Snooze: Tomorrow morning')
+    // A folder shows everything that lives in it, so the row stays and says when.
+    await until('the message to be put off', () =>
+      row('Roadmap notes')?.querySelector('.msg-row__time').textContent.includes('Tomorrow')
+    )
+    await click('the Snoozed lane', () => named('.sidebar__lane .sidebar__label', 'Snoozed'))
+    await showing('Roadmap notes')
+    await menu(row('Roadmap notes'), 'Show again now')
+    await until('the message to come back', () => !row('Roadmap notes'))
+    await click('the account', () => named('.sidebar__label', 'me@example.test'))
+    await openFolder('Projects')
+    await showing('Roadmap notes')
     await menu(row('Roadmap notes'), 'Archive')
     await openFolder('Archive')
     await showing('Roadmap notes')

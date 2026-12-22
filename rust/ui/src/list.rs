@@ -225,12 +225,12 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
     let account = Memo::new(move |_| row.with(|row| row.as_ref().map_or(0, |row| row.account_id)));
     let menu = move |event: web_sys::MouseEvent| {
         let choice =
-            |label, action| Choice::new(label, move || mail.apply(action, mail.targets(id)));
+            |label: &str, action| Choice::new(label, move || mail.apply(action, mail.targets(id)));
         let star = Action::Flags(FlagChanges {
             flagged: Some(!flagged.get_untracked()),
             ..FlagChanges::default()
         });
-        let choices = vec![
+        let mut choices = vec![
             match seen.get_untracked() {
                 true => choice("Mark as unread", UNREAD),
                 false => choice("Mark as read", READ),
@@ -244,8 +244,18 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 star,
             ),
             choice("Archive", Action::Move("archive")),
-            choice("Delete", Action::Move("trash")).danger(),
         ];
+        if mail.scope.get_untracked() == Scope::Lane(Lane::Snoozed) {
+            choices.push(choice("Show again now", Action::Snooze(None)));
+        } else {
+            for (name, at) in format::snooze_times(js_sys::Date::now() as i64) {
+                choices.push(choice(&format!("Snooze: {name}"), Action::Snooze(Some(at))));
+            }
+            choices.push(Choice::new("Snooze: pick a time…", move || {
+                mail.snoozing.set(mail.targets(id));
+            }));
+        }
+        choices.push(choice("Delete", Action::Move("trash")).danger());
         mail.menu.set(Some(Menu::at(&event, choices)));
     };
     let flag = move |changes| mail.run(host::set_flags(id, changes));

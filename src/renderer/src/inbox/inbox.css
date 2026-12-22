@@ -1028,7 +1028,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px 0;
+  padding: 8px 16px;
 }
 
 /* An editable chip carries a close icon after its name, so it lays out as a flex row and drops the
