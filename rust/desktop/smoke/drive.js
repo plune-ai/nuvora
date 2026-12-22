@@ -19,8 +19,10 @@
       const found = check()
       if (found) return found
       if (performance.now() > deadline) {
+        const { tagName, className } = document.activeElement
         throw new Error(
-          `never happened: ${what}. On screen: ${document.body.innerText.slice(0, 900)}`
+          `never happened: ${what}. Window ${innerWidth} × ${innerHeight}, ` +
+            `focus on ${tagName} ${className}. On screen: ${document.body.innerText.slice(0, 900)}`
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
