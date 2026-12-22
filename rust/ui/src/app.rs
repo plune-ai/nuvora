@@ -1,6 +1,7 @@
 //! The window: what is shown, and how it stays current.
 
 use crate::{
+    accounts::{AccountWindow, Welcome, Window},
     compose::{Composer, Leaving, ScheduledList, UndoBar},
     draft::Draft,
     format,
@@ -10,7 +11,7 @@ use crate::{
     sidebar::{self, Sidebar},
     theme,
 };
-use leptos::{html, prelude::*, task::spawn_local};
+use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
     Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, ScheduledSend,
 };
@@ -55,6 +56,7 @@ pub struct Mail {
     /// The message just sent, while it can be taken back.
     pub leaving: RwSignal<Option<Leaving>>,
     pub scheduled: RwSignal<Vec<ScheduledSend>>,
+    pub window: RwSignal<Window>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
     /// Counts list requests: an answer to an earlier one is out of date.
@@ -77,6 +79,7 @@ impl Mail {
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             scheduled: RwSignal::default(),
+            window: RwSignal::default(),
             now: RwSignal::new(js_sys::Date::now() as i64),
             request: StoredValue::new(0),
             waiting: StoredValue::new(false),
@@ -287,6 +290,14 @@ pub fn App() -> impl IntoView {
         }
         mail.refresh();
     });
+    let network = |online| {
+        spawn_local(async move {
+            let _ = host::network_changed(online).await;
+        });
+    };
+    // The window lives as long as the app, so nothing has to stop these.
+    let _ = window_event_listener(ev::online, move |_| network(true));
+    let _ = window_event_listener(ev::offline, move |_| network(false));
     mail.load_accounts();
     mail.load_rows();
 
@@ -297,19 +308,12 @@ pub fn App() -> impl IntoView {
     });
     let content = move || match none.get() {
         None => ().into_any(),
-        Some(true) => view! {
-            <main class="inbox-state">
-                <span>"There is no account yet."</span>
-                <span class="inbox-state__detail">
-                    "Start Nuvora without --new-ui and add one there."
-                </span>
-            </main>
-        }
-        .into_any(),
+        Some(true) => view! { <Welcome mail theme /> }.into_any(),
         Some(false) => view! { <Inbox mail theme /> }.into_any(),
     };
     view! {
         {content}
+        <AccountWindow mail connection />
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         <SyncStatus connection />

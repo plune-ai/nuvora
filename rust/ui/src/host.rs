@@ -3,12 +3,12 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        FlagChanges, InboxRow, Lane, MailAccount, MessageBody, PickedFile, ReplyContext,
-        ScheduledSend,
+        Autoconfig, FlagChanges, InboxRow, Lane, MailAccount, ManualAccount, MessageBody,
+        PickedFile, ReplyContext, ScheduledSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, pin::Pin};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -22,6 +22,7 @@ extern "C" {
 
 /// The host reports a failure as text that is meant for people.
 pub type Answer<T> = std::result::Result<T, String>;
+pub type Pending = Pin<Box<dyn Future<Output = Answer<()>>>>;
 
 /// Every argument that some command takes. The host ignores the absent ones.
 #[derive(Default, Serialize)]
@@ -51,6 +52,16 @@ struct Arguments {
     send_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input: Option<ManualAccount>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    online: Option<bool>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -210,19 +221,23 @@ pub async fn pick_attachments() -> Answer<Vec<PickedFile>> {
     call("pick_attachments", Arguments::default()).await
 }
 
-/// How the host answers when a message could not be stored.
-#[derive(Deserialize)]
-struct Stored {
-    ok: bool,
-    id: Option<i64>,
-    message: Option<String>,
+/// How the host answers when something may fail for a reason that a person can fix.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Verdict {
+    pub ok: bool,
+    pub code: Option<String>,
+    /// Why it did not work.
+    pub message: Option<String>,
+    pub id: Option<i64>,
+    pub email: Option<String>,
 }
 
-async fn store(command: &str, arguments: Arguments) -> Answer<Option<i64>> {
-    let stored: Stored = call(command, arguments).await?;
-    match stored.ok {
-        true => Ok(stored.id),
-        false => Err(stored.message.unwrap_or_else(|| "It did not work.".into())),
+async fn attempt(command: &str, arguments: Arguments) -> Answer<Verdict> {
+    let verdict: Verdict = call(command, arguments).await?;
+    match verdict.ok || verdict.code.as_deref() == Some("CANCELLED") {
+        true => Ok(verdict),
+        false => Err(verdict.message.unwrap_or_else(|| "It did not work.".into())),
     }
 }
 
@@ -232,7 +247,7 @@ pub async fn save_draft(account: i64, message: ComposedMessage) -> Answer<()> {
         message: Some(message),
         ..Arguments::default()
     };
-    store("save_draft", arguments).await.map(|_| ())
+    attempt("save_draft", arguments).await.map(|_| ())
 }
 
 /// Send at `at`. The answer is the place in the queue.
@@ -243,8 +258,10 @@ pub async fn schedule(account: i64, message: ComposedMessage, at: i64) -> Answer
         send_at: Some(at),
         ..Arguments::default()
     };
-    let id = store("schedule_send", arguments).await?;
-    id.ok_or_else(|| "The message was not queued.".into())
+    let queued = attempt("schedule_send", arguments).await?;
+    queued
+        .id
+        .ok_or_else(|| "The message was not queued.".into())
 }
 
 pub async fn scheduled() -> Answer<Vec<ScheduledSend>> {
@@ -262,4 +279,70 @@ pub async fn cancel_scheduled(id: i64) -> Answer<Option<ScheduledSend>> {
         },
     )
     .await
+}
+
+pub async fn autoconfig(email: &str) -> Answer<Autoconfig> {
+    let arguments = Arguments {
+        email: Some(email.into()),
+        ..Arguments::default()
+    };
+    call("autoconfig", arguments).await
+}
+
+/// What each server said.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ConnectionTest {
+    pub imap: Verdict,
+    pub smtp: Verdict,
+}
+
+fn with(input: ManualAccount) -> Arguments {
+    Arguments {
+        input: Some(input),
+        ..Arguments::default()
+    }
+}
+
+pub async fn test_connection(input: ManualAccount) -> Answer<ConnectionTest> {
+    call("test_connection", with(input)).await
+}
+
+pub async fn add_account(input: ManualAccount) -> Answer<()> {
+    attempt("add_account", with(input)).await.map(|_| ())
+}
+
+/// Sign in through the browser. The answer is the address, or `None` when the person backed out.
+pub async fn connect_provider(provider: &'static str) -> Answer<Option<String>> {
+    let arguments = Arguments {
+        provider: Some(provider),
+        ..Arguments::default()
+    };
+    let verdict = attempt("connect_provider", arguments).await?;
+    Ok(verdict.email)
+}
+
+pub async fn change_password(account: i64, password: String) -> Answer<()> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        password: Some(password),
+        ..Arguments::default()
+    };
+    call("change_password", arguments).await
+}
+
+pub async fn remove_account(account: i64) -> Answer<()> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        ..Arguments::default()
+    };
+    call("remove_account", arguments).await
+}
+
+/// The network came back or went away.
+pub async fn network_changed(online: bool) -> Answer<serde::de::IgnoredAny> {
+    let arguments = Arguments {
+        online: Some(online),
+        ..Arguments::default()
+    };
+    call("network_changed", arguments).await
 }

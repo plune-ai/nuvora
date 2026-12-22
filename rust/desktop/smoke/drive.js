@@ -4,6 +4,7 @@
 ;(() => {
   if (window.top !== window) return
   const ports = window.__SMOKE_PORTS__
+  const leptos = location.pathname.startsWith('/ui/')
   let step = 'start'
 
   const all = (selector) => [...document.querySelectorAll(selector)]
@@ -108,6 +109,7 @@
     await showing('Roadmap notes')
     await openFolder('Drafts')
     await showing('Smoke draft')
+    if (leptos) await changeDraft()
     // Sending waits for the undo time; then the copy goes to the Sent folder.
     await openFolder('Sent')
     await showing('Smoke answer')
@@ -121,6 +123,20 @@
     await showing('Old mailbox')
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
+  }
+
+  // The server must hold one draft after this: the new one replaces the old one.
+  async function changeDraft() {
+    await click('the Drafts lane', () => named('.sidebar__lane .sidebar__label', 'Drafts'))
+    await showing('Smoke draft')
+    row('Smoke draft').click()
+    const text = await until('the stored draft', () => one('.compose__body'))
+    if (text.value.trim() !== 'Not finished yet.') throw new Error(`the draft reads ${text.value}`)
+    if (one('#compose-to').value !== 'ann@example.test') throw new Error('the recipient is lost')
+    await type('.compose__form input.compose__input[type="text"]', 'Changed draft')
+    one('.compose__save-draft').click()
+    await showing('Changed draft')
+    await click('the account', () => named('.sidebar__label', 'me@example.test'))
   }
 
   async function secondLaunch() {
@@ -138,12 +154,12 @@
     await openFolder('Archive')
     await showing('Roadmap notes')
     await openFolder('Drafts')
-    await showing('Smoke draft')
+    await showing(leptos ? 'Changed draft' : 'Smoke draft')
     await openFolder('Sent')
     await showing('Smoke answer')
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
-    if (location.pathname.startsWith('/ui/')) await writeOffline()
+    if (leptos) await writeOffline()
   }
 
   // The queue needs no server: a message is on disk first, and it can be taken back.

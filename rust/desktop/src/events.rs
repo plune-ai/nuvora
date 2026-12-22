@@ -1,6 +1,6 @@
 //! Engine events for the interface, and the return of snoozed mail.
 
-use nuvora_core::view::{Connection, ConnectionState};
+use nuvora_core::view::{Connection, ConnectionState, Outbox};
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -25,13 +25,6 @@ struct Progress {
 struct NewMail {
     account_id: String,
     count: usize,
-}
-
-#[derive(Clone, Serialize)]
-struct Outbox {
-    queued: i64,
-    sending: i64,
-    failed: i64,
 }
 
 #[derive(Clone, Serialize)]
@@ -94,14 +87,22 @@ fn publish(app: &AppHandle, event: Event) {
             };
             emit(app, "sync:progress", progress);
         }
-        Event::Connection { syncing, error } => {
+        Event::Connection {
+            syncing,
+            error,
+            problems,
+        } => {
             let state = match (&error, syncing) {
                 (Some(_), _) => ConnectionState::Error,
                 (None, true) => ConnectionState::Syncing,
                 (None, false) => ConnectionState::Idle,
             };
-            let detail = error;
-            emit(app, "sync:connection", Connection { state, detail });
+            let connection = Connection {
+                state,
+                detail: error,
+                problems,
+            };
+            emit(app, "sync:connection", connection);
         }
         Event::NewMail { account, messages } => {
             let account_id = account.to_string();

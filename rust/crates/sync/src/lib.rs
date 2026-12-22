@@ -10,7 +10,7 @@ mod sweep;
 pub use outbox::SendResult;
 
 use nuvora_auth::{Auth, Error as AuthError, Provider, Secret};
-use nuvora_core::ServerConfig;
+use nuvora_core::{Credentials, ServerConfig, view::AccountProblem};
 use nuvora_imap::{Error as ImapError, ImapClient, Wake};
 use nuvora_net::Tls;
 use nuvora_store::{AccountSettings, AuthType, MailStore, NewAccount, OutboxCounts, StoreError};
@@ -51,6 +51,8 @@ pub enum Event {
     Connection {
         syncing: bool,
         error: Option<String>,
+        /// Why an account does not work, for each that does not.
+        problems: Vec<AccountProblem>,
     },
     /// Mail that arrived after the first synchronization.
     NewMail {
@@ -304,6 +306,24 @@ impl Engine {
         Ok((id, email))
     }
 
+    /// A new password for an account that signs in with one. Its mail stays.
+    pub async fn change_password(&self, id: i64, password: String) -> Result<()> {
+        let account = self.account(id)?;
+        let user = match self.0.auth.credentials(&account.email).await {
+            Ok(Credentials::Password { user, .. }) => user,
+            Ok(Credentials::XOAuth2 { .. }) => {
+                let why = "This account signs in on the provider's page.";
+                return Err(Failure::Refused(why.into()));
+            }
+            // Nothing is stored, for example after moving the profile to another computer.
+            Err(_) => account.email.clone(),
+        };
+        let secret = Secret::Password { user, password };
+        self.0.auth.save(&account.email, secret).await?;
+        self.start(id);
+        Ok(())
+    }
+
     /// Remove an account with its mail, files and secret. Nothing changes on the server.
     pub async fn remove_account(&self, id: i64) -> Result<()> {
         let Some(account) = self.store(|store| store.account(id))? else {
@@ -462,9 +482,19 @@ impl Engine {
 
     fn publish_health(&self) {
         let health = lock(&self.0.health);
+        let mut problems: Vec<_> = health
+            .iter()
+            .filter_map(|(id, health)| {
+                let text = health.error.clone()?;
+                let account_id = *id;
+                Some(AccountProblem { account_id, text })
+            })
+            .collect();
+        problems.sort_by_key(|problem| problem.account_id);
         let event = Event::Connection {
             syncing: health.values().any(|health| health.syncing),
-            error: health.values().find_map(|health| health.error.clone()),
+            error: problems.first().map(|problem| problem.text.clone()),
+            problems,
         };
         drop(health);
         self.emit(event);

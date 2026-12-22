@@ -1,6 +1,7 @@
 //! Accounts with their folders and labels, the smart lanes and the theme.
 
 use crate::{
+    accounts::Window,
     app::Mail,
     format,
     host::Scope,
@@ -125,6 +126,22 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
             </button>
 
             <div class="sidebar__footer">
+                <button
+                    type="button"
+                    class="sidebar__item"
+                    on:click=move |_| mail.window.set(Window::List)
+                >
+                    <Glyph icon=Icon::User class="sidebar__icon" />
+                    <span class="sidebar__label">"Accounts"</span>
+                </button>
+                <button
+                    type="button"
+                    class="sidebar__item"
+                    on:click=move |_| mail.window.set(Window::Add)
+                >
+                    <Glyph icon=Icon::Plus class="sidebar__icon" />
+                    <span class="sidebar__label">"Add account…"</span>
+                </button>
                 <button
                     type="button"
                     class="sidebar__item"

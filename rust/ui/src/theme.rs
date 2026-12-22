@@ -6,6 +6,29 @@ use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 
 const KEY: &str = "nv-theme";
+/// Set once the theme of the Electron app was looked at, also when there was none.
+const IMPORTED: &str = "nv-legacy-theme-initialized-v1";
+
+#[wasm_bindgen]
+extern "C" {
+    /// The host puts it there from a file that the Electron app exported.
+    #[wasm_bindgen(thread_local_v2, js_namespace = window, js_name = __NUVORA_LEGACY_THEME__)]
+    static LEGACY: Option<String>;
+}
+
+/// Take over the theme of the Electron app, once. A choice made here always wins.
+fn import() {
+    let Some(storage) = storage() else { return };
+    let has = |key| storage.get_item(key).ok().flatten().is_some();
+    if has(IMPORTED) {
+        return;
+    }
+    let theme = LEGACY.with(Clone::clone);
+    if let Some(theme) = theme.filter(|theme| !has(KEY) && ["light", "dark"].contains(&&**theme)) {
+        let _ = storage.set_item(KEY, &theme);
+    }
+    let _ = storage.set_item(IMPORTED, "1");
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Theme {
@@ -55,6 +78,7 @@ fn load() -> Theme {
 
 /// Paint in the right colours from the first frame, and keep up with later changes.
 pub fn follow() -> RwSignal<Theme> {
+    import();
     let theme = RwSignal::new(load());
     let system = window()
         .match_media("(prefers-color-scheme: dark)")
