@@ -2,10 +2,10 @@
 //! unknown is never repeated without a person.
 
 use crate::{Engine, Event, Failure, Result, reader::sender};
-use nuvora_core::{ComposedMessage, FolderRole};
+use nuvora_core::{ComposedMessage, FolderRole, view::UnsentSend};
 use nuvora_imap::ImapClient;
 use nuvora_smtp::{Delivery, Outgoing};
-use nuvora_store::{AccountSettings, DeliveryOutcome, QueuedSend, SendClaim, StoreError};
+use nuvora_store::{AccountSettings, DeliveryOutcome, SendClaim, StoreError};
 use std::{
     collections::HashMap,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -68,9 +68,19 @@ impl Engine {
         Ok(id)
     }
 
-    /// Take a scheduled message back. `None` when it is already on its way.
-    pub fn cancel_send(&self, id: i64) -> Result<Option<QueuedSend>> {
-        Ok(self.store(|store| store.cancel_scheduled(id))?)
+    /// Take a message back from the queue. `None` when it is already on its way.
+    pub fn cancel_send(&self, id: i64) -> Result<Option<UnsentSend>> {
+        let send = self.store(|store| store.take_back_send(id))?;
+        self.publish_outbox();
+        Ok(send)
+    }
+
+    /// Send again what was refused, or what may not have arrived.
+    pub fn retry_send(&self, id: i64) -> Result<()> {
+        self.store(|store| store.retry_send(id))?;
+        self.publish_outbox();
+        self.0.send.notify_one();
+        Ok(())
     }
 
     fn queue(

@@ -1,5 +1,8 @@
 use super::{MailStore, StoreError};
-use nuvora_core::ComposedMessage;
+use nuvora_core::{
+    ComposedMessage,
+    view::{SendState, UnsentSend},
+};
 use rusqlite::{OptionalExtension, params};
 
 #[derive(Debug, Eq, PartialEq)]
@@ -125,25 +128,58 @@ impl MailStore {
         Ok(sends)
     }
 
-    /// Take a scheduled message back, for editing. `None` when its sending already began.
-    pub fn cancel_scheduled(&self, id: i64) -> Result<Option<QueuedSend>, StoreError> {
-        let row = self
-            .db
-            .query_row(
-                "DELETE FROM outbox_queue WHERE id = ?1 AND type = 'send' AND status = 'scheduled'
-                 RETURNING account_id, coalesce(send_at, 0), payload",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
-            )
-            .optional()?;
-        Ok(row.and_then(|(account_id, send_at, payload)| {
-            Some(QueuedSend {
-                id,
-                account_id,
-                send_at,
-                message: serde_json::from_str(&payload).ok()?,
+    /// Everything that is not delivered: first what needs a person, then by time.
+    pub fn unsent_sends(&self) -> Result<Vec<UnsentSend>, StoreError> {
+        let mut stmt = self.db.prepare(
+            "SELECT id, account_id, coalesce(send_at, 0), status, last_error, payload
+             FROM outbox_queue WHERE type = 'send' AND status <> 'delivered'
+             ORDER BY status NOT IN ('failed', 'delivery_unknown'), send_at, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let payload: String = row.get(5)?;
+            Ok(UnsentSend {
+                id: row.get(0)?,
+                account_id: row.get(1)?,
+                send_at: row.get(2)?,
+                state: match row.get::<_, String>(3)?.as_str() {
+                    "scheduled" => SendState::Scheduled,
+                    "pending" => SendState::Waiting,
+                    "claimed_unsent" | "sending" => SendState::Sending,
+                    "failed" => SendState::Failed,
+                    _ => SendState::Unknown,
+                },
+                error: row.get(4)?,
+                // An unreadable message still has to be seen, to be dismissed.
+                message: serde_json::from_str(&payload).unwrap_or_default(),
             })
-        }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Take a message out of the queue, for editing. `None` when it is being sent or gone.
+    pub fn take_back_send(&self, id: i64) -> Result<Option<UnsentSend>, StoreError> {
+        let sends = self.unsent_sends()?;
+        let Some(send) = sends.into_iter().find(|send| send.id == id) else {
+            return Ok(None);
+        };
+        // The status is checked again: an attempt may have begun a moment ago.
+        let removed = self.db.execute(
+            "DELETE FROM outbox_queue WHERE id = ?1 AND type = 'send'
+               AND status IN ('scheduled', 'pending', 'failed', 'delivery_unknown')",
+            [id],
+        )?;
+        Ok((removed == 1).then_some(send))
+    }
+
+    /// Queue a message again that needs a person. Only a person may ask for this: an unknown
+    /// delivery may arrive twice.
+    pub fn retry_send(&self, id: i64) -> Result<bool, StoreError> {
+        Ok(self.db.execute(
+            "UPDATE outbox_queue SET status = 'pending', last_error = NULL,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1 AND type = 'send' AND status IN ('failed', 'delivery_unknown')",
+            [id],
+        )? == 1)
     }
 
     pub fn delete_send(&self, id: i64) -> Result<(), StoreError> {
@@ -318,6 +354,55 @@ mod tests {
     use super::*;
     use crate::fixture;
     use rusqlite::Connection;
+
+    #[test]
+    fn a_person_decides_about_what_was_not_sent() {
+        let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
+        store
+            .db
+            .execute_batch(
+                "INSERT INTO accounts(id,email,provider,auth_type) VALUES
+                    (1,'alpha@example.test','imap','password');
+                 INSERT INTO outbox_queue(id,account_id,type,payload,status,send_at,last_error)
+                 VALUES
+                    (1,1,'send','{\"subject\":\"later\"}','scheduled',200,NULL),
+                    (2,1,'send','{\"subject\":\"now\"}','sending',NULL,NULL),
+                    (3,1,'send','{\"subject\":\"no\"}','failed',NULL,'refused'),
+                    (4,1,'send','{\"subject\":\"maybe\"}','delivery_unknown',NULL,NULL),
+                    (5,1,'send','{\"subject\":\"done\"}','delivered',NULL,NULL);",
+            )
+            .unwrap();
+        let states = |store: &MailStore| -> Vec<_> {
+            let sends = store.unsent_sends().unwrap();
+            sends.iter().map(|send| (send.id, send.state)).collect()
+        };
+        assert_eq!(
+            states(&store),
+            [
+                (3, SendState::Failed),
+                (4, SendState::Unknown),
+                (2, SendState::Sending),
+                (1, SendState::Scheduled)
+            ]
+        );
+        // What is on its way or delivered cannot be taken back or sent again.
+        for id in [2, 5, 9] {
+            assert_eq!(store.take_back_send(id).unwrap(), None);
+            assert!(!store.retry_send(id).unwrap());
+        }
+        let back = store.take_back_send(3).unwrap().unwrap();
+        assert_eq!(back.message.subject, "no");
+        assert_eq!(back.error.as_deref(), Some("refused"));
+        assert!(store.retry_send(4).unwrap());
+        assert_eq!(
+            states(&store),
+            [
+                (2, SendState::Sending),
+                (4, SendState::Waiting),
+                (1, SendState::Scheduled)
+            ]
+        );
+    }
 
     #[test]
     fn scheduled_projection_only_lists_valid_due_times_and_does_not_modify_queue() {

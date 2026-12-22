@@ -189,7 +189,7 @@
     await type('#compose-to', 'ann@example.test')
     one('.compose__schedule-confirm').click()
     await until('the message to be scheduled', () => !one('.compose__form'))
-    await click('the scheduled list', () => named('.sidebar__label', 'Scheduled'))
+    await click('the outbox', () => named('.sidebar__label', 'Outbox'))
     await until('the scheduled message', () => named('.scheduled-row__subject', 'Smoke schedule'))
   }
 

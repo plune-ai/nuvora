@@ -2,7 +2,7 @@
 
 use crate::{
     accounts::{AccountWindow, Welcome, Window},
-    compose::{Composer, Leaving, ScheduledList, UndoBar},
+    compose::{Composer, Leaving, Outbox, UndoBar},
     draft::Draft,
     format,
     host::{self, Scope},
@@ -13,7 +13,7 @@ use crate::{
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, ScheduledSend,
+    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{collections::BTreeMap, time::Duration};
@@ -55,7 +55,8 @@ pub struct Mail {
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
     pub leaving: RwSignal<Option<Leaving>>,
-    pub scheduled: RwSignal<Vec<ScheduledSend>>,
+    /// Messages that are not delivered.
+    pub unsent: RwSignal<Vec<UnsentSend>>,
     pub window: RwSignal<Window>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
@@ -78,7 +79,7 @@ impl Mail {
             open: RwSignal::new(None),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
-            scheduled: RwSignal::default(),
+            unsent: RwSignal::default(),
             window: RwSignal::default(),
             now: RwSignal::new(js_sys::Date::now() as i64),
             request: StoredValue::new(0),
@@ -142,12 +143,6 @@ impl Mail {
         let request = self.request.get_value() + 1;
         self.request.set_value(request);
         spawn_local(async move {
-            if scope == Scope::Scheduled {
-                match host::scheduled().await {
-                    Ok(sends) => self.scheduled.set(sends),
-                    Err(error) => self.error.set(Some(error)),
-                }
-            }
             let answer = if query.is_empty() {
                 host::messages(scope).await
             } else {
@@ -181,6 +176,9 @@ impl Mail {
             }
             if let Ok(counts) = host::lane_counts().await {
                 self.counts.set(counts);
+            }
+            if let Ok(unsent) = host::unsent().await {
+                self.unsent.set(unsent);
             }
         });
     }
@@ -221,7 +219,7 @@ impl Mail {
         match self.scope.get() {
             Scope::Inbox(_) => "Inbox".into(),
             Scope::Lane(lane) => sidebar::lane_name(lane).0.into(),
-            Scope::Scheduled => "Scheduled".into(),
+            Scope::Outbox => "Outbox".into(),
             Scope::Folder(id) => named(&|account| {
                 let folder = account.folders.iter().find(|folder| folder.id == id)?;
                 Some(folder.name.clone())
@@ -246,7 +244,7 @@ impl Mail {
                 .iter()
                 .find(|account| account.labels.iter().any(|label| label.id == id))
                 .map(|account| account.id),
-            Scope::Lane(_) | Scope::Scheduled => None,
+            Scope::Lane(_) | Scope::Outbox => None,
         };
         shown.or_else(|| accounts.first().map(|account| account.id))
     }
@@ -272,6 +270,7 @@ pub fn App() -> impl IntoView {
 
     host::on("sync:progress", move |_: IgnoredAny| mail.refresh());
     host::on("mail:unsnoozed", move |_: IgnoredAny| mail.refresh());
+    host::on("outbox:changed", move |_: IgnoredAny| mail.refresh());
     host::on("sync:connection", move |state| connection.set(state));
     host::on("mail:flags", move |changed: FlagsChanged| {
         mail.rows.update(|rows| {
@@ -324,9 +323,8 @@ pub fn App() -> impl IntoView {
 fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let open = Memo::new(move |_| mail.open.get());
     let field = NodeRef::<html::Input>::new();
-    let scheduled = Memo::new(move |_| {
-        mail.scope.get() == Scope::Scheduled && mail.query.with(String::is_empty)
-    });
+    let scheduled =
+        Memo::new(move |_| mail.scope.get() == Scope::Outbox && mail.query.with(String::is_empty));
     // Going to another list ends the search.
     Effect::watch(
         move || mail.scope.get(),
@@ -376,7 +374,7 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                         when=move || scheduled.get()
                         fallback=move || view! { <MessageList mail /> }
                     >
-                        <ScheduledList mail />
+                        <Outbox mail />
                     </Show>
                 </div>
             </main>
