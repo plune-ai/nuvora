@@ -242,7 +242,11 @@
     const before = await until('an open message', open)
     press(before.nextElementSibling ? 'ArrowDown' : 'ArrowUp')
     await until('the next message', () => open() && open() !== before)
-    await until('the focus on its row', () => document.activeElement === open())
+    // In a narrow window, as the hidden one is on Linux, the message covers the list.
+    await until(
+      'the focus on its row',
+      () => document.activeElement === open() || open().offsetParent === null
+    )
     await until('its text', () => one('.thread-msg__actions'))
     press('к', 'KeyR')
     await until('the reply field', () => one('.inline-reply__text'))
