@@ -171,6 +171,29 @@ pub struct Contact {
     pub last_seen: Option<i64>,
 }
 
+/// A web app that opens beside the mail.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebApp {
+    /// `None` until it is stored.
+    pub id: Option<String>,
+    pub name: String,
+    pub url: String,
+    /// The name of a line icon for the known apps, a letter or an emoji for the others.
+    pub icon: String,
+    pub enabled: bool,
+    /// It comes with Nuvora: it can be switched off, but not changed or deleted.
+    pub built_in: bool,
+}
+
+/// How much an open app says is unread.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUnread {
+    pub app_id: String,
+    pub count: i64,
+}
+
 /// "When a message matches these conditions, do these things to it." All conditions must hold.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

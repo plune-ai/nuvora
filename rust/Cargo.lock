@@ -1099,9 +1099,6 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
-dependencies = [
- "serde_core",
-]
 
 [[package]]
 name = "derive-where"
@@ -1801,7 +1798,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 dependencies = [
  "fallible-iterator",
- "indexmap 2.15.0",
+ "indexmap",
  "stable_deref_trait",
 ]
 
@@ -1998,18 +1995,12 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "http",
- "indexmap 2.15.0",
+ "indexmap",
  "slab",
  "tokio",
  "tokio-util",
  "tracing",
 ]
-
-[[package]]
-name = "hashbrown"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
 
 [[package]]
 name = "hashbrown"
@@ -2370,17 +2361,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ccf963d57074747b455398a1763d174da80bcaba6f51e3671a82252b531a68b"
 dependencies = [
  "nom 8.0.0",
-]
-
-[[package]]
-name = "indexmap"
-version = "1.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd070e393353796e801d209ad339e89596eb4c8d430d18ede6a1cced8fafbd99"
-dependencies = [
- "autocfg",
- "hashbrown 0.12.3",
- "serde",
 ]
 
 [[package]]
@@ -2791,7 +2771,7 @@ checksum = "d84989bd3d604e66adbfe13a32bec2ea47bdcb6c9fcd643f784facbb32f6ef10"
 dependencies = [
  "anyhow",
  "camino",
- "indexmap 2.15.0",
+ "indexmap",
  "or_poisoned",
  "proc-macro2",
  "quote",
@@ -3356,6 +3336,7 @@ name = "nuvora-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "notify-rust",
  "nuvora-auth",
  "nuvora-conformance",
  "nuvora-core",
@@ -3374,7 +3355,6 @@ dependencies = [
  "sha2 0.11.3",
  "tauri",
  "tauri-build",
- "tauri-plugin-notification",
  "tokio",
 ]
 
@@ -3941,7 +3921,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "24b7d8d5181a0c291c2d97c98490da4bc3bd8968c4826523d80f6f5b04e60a0e"
 dependencies = [
  "base64 0.23.1",
- "indexmap 2.15.0",
+ "indexmap",
  "quick-xml 0.42.0",
  "serde",
  "time",
@@ -4267,7 +4247,7 @@ dependencies = [
  "futures",
  "guardian",
  "hydration_context",
- "indexmap 2.15.0",
+ "indexmap",
  "or_poisoned",
  "paste",
  "pin-project-lite",
@@ -4287,7 +4267,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a29e469b556f25486678e9f5f65fa21a0351d98affde9a7eea9fee286bf8ebd6"
 dependencies = [
  "guardian",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools",
  "or_poisoned",
  "paste",
@@ -4639,7 +4619,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fbf2ae1b8bc8e02df939598064d22402220cd5bbcca1c76f7d6a310974d5615"
 dependencies = [
  "dyn-clone",
- "indexmap 1.9.3",
  "schemars_derive",
  "serde",
  "serde_json",
@@ -5303,7 +5282,7 @@ dependencies = [
  "erased",
  "futures",
  "html-escape",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools",
  "js-sys",
  "next_tuple",
@@ -5486,42 +5465,6 @@ dependencies = [
  "syn 2.0.119",
  "tauri-codegen",
  "tauri-utils",
-]
-
-[[package]]
-name = "tauri-plugin"
-version = "2.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c458aa06455c8fe2a142e696b736e329ea8c79c4a9663a8f828aa379c9e323ff"
-dependencies = [
- "anyhow",
- "glob",
- "plist",
- "schemars",
- "serde",
- "serde_json",
- "tauri-utils",
- "walkdir",
-]
-
-[[package]]
-name = "tauri-plugin-notification"
-version = "2.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a226bfb8189ec4ab2c1936e66330ad06c44d9f6c54a674338208491dee177f"
-dependencies = [
- "log",
- "notify-rust",
- "rand",
- "serde",
- "serde_json",
- "serde_repr",
- "tauri",
- "tauri-plugin",
- "thiserror 2.0.21",
- "time",
- "url",
- "zbus 5.19.0",
 ]
 
 [[package]]
@@ -5806,7 +5749,7 @@ version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
- "indexmap 2.15.0",
+ "indexmap",
  "serde_core",
  "serde_spanned",
  "toml_datetime",
@@ -5830,7 +5773,7 @@ version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
 dependencies = [
- "indexmap 2.15.0",
+ "indexmap",
  "toml_datetime",
  "toml_parser",
  "winnow",
@@ -6303,7 +6246,7 @@ checksum = "4f08c9adee0428b7bddf3890fc27e015ac4b761cc608c822667102b8bfd6995e"
 dependencies = [
  "bitflags",
  "hashbrown 0.16.1",
- "indexmap 2.15.0",
+ "indexmap",
  "semver",
  "serde",
 ]

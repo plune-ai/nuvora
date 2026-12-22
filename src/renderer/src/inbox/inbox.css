@@ -527,6 +527,12 @@
   font-size: 12px;
 }
 
+/* What the whole window is about, above its list. */
+p.rules__status {
+  margin: 0;
+  padding: 12px 20px;
+}
+
 .rules__item-actions {
   flex: 0 0 auto;
   display: flex;

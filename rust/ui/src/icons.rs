@@ -43,6 +43,11 @@ pub enum Icon {
     Bell,
     Pin,
     Repeat,
+    Hash,
+    Bubble,
+    Triangle,
+    Done,
+    Board,
     Play,
     Pause,
 }
@@ -121,6 +126,19 @@ impl Icon {
             }
             Self::Pin => {
                 r#"<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>"#
+            }
+            Self::Hash => {
+                r#"<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>"#
+            }
+            Self::Bubble => r#"<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>"#,
+            Self::Triangle => {
+                r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>"#
+            }
+            Self::Done => {
+                r#"<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>"#
+            }
+            Self::Board => {
+                r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 7v7"/><path d="M16 7v4"/>"#
             }
             Self::Repeat => {
                 r#"<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#

@@ -1,11 +1,11 @@
 //! Engine events for the interface, the return of snoozed mail, and reminders.
 
+use notify_rust::Notification;
 use nuvora_core::view::{Connection, ConnectionState, Outbox};
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_notification::NotificationExt;
 use tokio::sync::broadcast::error::RecvError;
 
 /// How often to look for snoozed mail that is due and for events that start soon.
@@ -65,14 +65,36 @@ pub fn forward(app: AppHandle, engine: &Engine) {
                 emit(&window, "mail:unsnoozed", Unsnoozed { message_ids });
             }
             if let Ok(Some((title, text))) = snoozed.due_reminders(now) {
-                let notification = window.notification().builder().title(title).body(text);
-                if let Err(error) = notification.show() {
-                    eprintln!("reminder: {error}");
-                }
+                let identifier = window.config().identifier.clone();
+                std::thread::spawn(move || remind(&identifier, &title, &text));
             }
             tokio::time::sleep(CLOCK_CHECK).await;
         }
     });
+}
+
+/// Tauri has a plugin for this, but it also replaces `Notification` in the pages of web apps.
+fn remind(identifier: &str, title: &str, text: &str) {
+    let mut notification = Notification::new();
+    notification.summary(title).body(text).auto_icon();
+    // Windows shows nothing for a name it does not know, and it knows only installed apps.
+    #[cfg(windows)]
+    if !std::env::current_exe().is_ok_and(|exe| exe.components().any(|c| c.as_os_str() == "target"))
+    {
+        notification.app_id(identifier);
+    }
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application(identifier);
+    #[cfg(target_os = "linux")]
+    let _ = identifier;
+    match notification.show() {
+        // GNOME takes a notification away together with the connection that sent it.
+        #[cfg(target_os = "linux")]
+        Ok(shown) => shown.on_close(|| {}),
+        #[cfg(not(target_os = "linux"))]
+        Ok(_) => {}
+        Err(error) => eprintln!("reminder: {error}"),
+    }
 }
 
 fn publish(app: &AppHandle, event: Event) {

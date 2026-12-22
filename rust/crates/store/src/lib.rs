@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod apps;
 mod backup;
 mod bodies;
 mod calendar;

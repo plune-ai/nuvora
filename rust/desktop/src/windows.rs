@@ -35,7 +35,7 @@ pub fn window<'a, M: Manager<Wry>>(
     in_profile(window, profile)
 }
 
-fn in_profile<'a, M: Manager<Wry>>(
+pub fn in_profile<'a, M: Manager<Wry>>(
     window: WebviewWindowBuilder<'a, Wry, M>,
     profile: &Path,
 ) -> WebviewWindowBuilder<'a, Wry, M> {
@@ -67,7 +67,7 @@ fn is_app_page(url: &Url) -> bool {
 
 /// A link in a message: a page opens in the browser, an address starts a message. Anything
 /// else, such as a file or another program, is ignored.
-fn follow(app: &AppHandle, url: &Url) {
+pub fn follow(app: &AppHandle, url: &Url) {
     match url.scheme() {
         "http" | "https" => {
             if let Err(error) = open::that_detached(url.as_str()) {

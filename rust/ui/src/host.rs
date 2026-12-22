@@ -5,7 +5,7 @@ use nuvora_core::{
     view::{
         AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, FlagChanges,
         Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
-        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend,
+        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend, WebApp,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -91,6 +91,10 @@ struct Arguments {
     answer: Option<Rsvp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     event: Option<CalendarEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app: Option<WebApp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app_id: Option<String>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -439,6 +443,34 @@ pub async fn delete_rule(id: i64) -> Answer<()> {
 
 pub async fn run_rules() -> Answer<RuleRun> {
     call("run_rules", Arguments::default()).await
+}
+
+pub async fn apps() -> Answer<Vec<WebApp>> {
+    call("list_apps", Arguments::default()).await
+}
+
+pub async fn save_app(app: WebApp) -> Answer<()> {
+    let arguments = Arguments {
+        app: Some(app),
+        ..Arguments::default()
+    };
+    call("save_app", arguments).await
+}
+
+pub async fn delete_app(id: String) -> Answer<()> {
+    let arguments = Arguments {
+        app_id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_app", arguments).await
+}
+
+pub async fn open_app(id: String) -> Answer<()> {
+    let arguments = Arguments {
+        app_id: Some(id),
+        ..Arguments::default()
+    };
+    call("open_app", arguments).await
 }
 
 pub async fn signatures() -> Answer<Vec<Signature>> {
