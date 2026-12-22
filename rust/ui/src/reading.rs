@@ -2,6 +2,8 @@
 
 use crate::{
     app::Mail,
+    compose::QuickReply,
+    draft::Reply,
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
@@ -91,14 +93,14 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
                 {labels}
             </button>
             <Show when=move || expanded.get()>
-                <Content id />
+                <Content mail id />
             </Show>
         </article>
     }
 }
 
 #[component]
-fn Content(id: i64) -> impl IntoView {
+fn Content(mail: Mail, id: i64) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
     move || match body.get() {
         None => view! {
@@ -133,6 +135,7 @@ fn Content(id: i64) -> impl IntoView {
             });
             view! {
                 <div class="thread-msg__content">
+                    <Actions mail id />
                     <Frame body />
                     {files}
                     {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
@@ -140,6 +143,38 @@ fn Content(id: i64) -> impl IntoView {
             }
             .into_any()
         }
+    }
+}
+
+#[component]
+fn Actions(mail: Mail, id: i64) -> impl IntoView {
+    let replying = RwSignal::new(false);
+    let action = move |name: &'static str, run: fn(Mail, i64)| {
+        view! {
+            <button type="button" class="thread-msg__action" on:click=move |_| run(mail, id)>
+                {name}
+            </button>
+        }
+    };
+    view! {
+        <div class="thread-msg__actions">
+            <button
+                type="button"
+                class="thread-msg__action"
+                aria-expanded=move || replying.get().to_string()
+                on:click=move |_| replying.set(true)
+            >
+                "Reply"
+            </button>
+            {action("Reply all", |mail, id| mail.answer(id, Reply::All, String::new()))}
+            {action("Forward", |mail, id| mail.answer(id, Reply::Forward, String::new()))}
+            {action("Export", |mail, id| mail.run(async move {
+                host::export(id).await.map(|_| ())
+            }))}
+        </div>
+        <Show when=move || replying.get()>
+            <QuickReply mail message=id open=replying />
+        </Show>
     }
 }
 

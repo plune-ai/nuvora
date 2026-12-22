@@ -2,11 +2,10 @@
 //! connection per account stays open for these, so a message opens without a new sign-in.
 
 use crate::{Engine, Failure, Result};
-use nuvora_core::{Address, ComposedMessage, FolderRole, Headers};
+use nuvora_core::{Address, ComposedMessage, FolderRole, Headers, view::ReplyContext};
 use nuvora_imap::{Error as ImapError, ImapClient};
 use nuvora_mime::ParsedMessage;
 use nuvora_store::{AccountSettings, Body, MessageLocation, SavedFile};
-use serde::Serialize;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -17,24 +16,6 @@ const FRESH: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub(crate) struct Reader(tokio::sync::Mutex<Option<(ImapClient, Instant)>>);
-
-/// What the composer needs to answer a message, or to go on with a draft.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReplyContext {
-    pub account_id: i64,
-    pub account_email: String,
-    pub from: Vec<Address>,
-    pub reply_to: Vec<Address>,
-    pub to: Vec<Address>,
-    pub cc: Vec<Address>,
-    pub bcc: Vec<Address>,
-    pub subject: Option<String>,
-    pub date: Option<i64>,
-    pub message_id: Option<String>,
-    pub references: Option<String>,
-    pub body_text: Option<String>,
-}
 
 /// Run commands on the account's open connection, reconnecting once when it has died. The
 /// commands can therefore run twice and must be safe to repeat.
@@ -129,7 +110,8 @@ impl Engine {
 
     /// Who a reply goes to, and what it quotes. `None` when the message is gone.
     ///
-    /// Cc, Bcc and Reply-To are not stored, so this asks the server. Offline they stay empty.
+    /// Cc, Bcc and Reply-To are not stored, so this asks the server. Offline they stay
+    /// empty and the answer is marked as partial.
     pub async fn reply_context(&self, message: i64) -> Result<Option<ReplyContext>> {
         let Some(stored) = self.store(|store| store.message(message))? else {
             return Ok(None);
@@ -147,10 +129,13 @@ impl Engine {
             body_text: stored.text,
             ..ReplyContext::default()
         };
-        if let Ok(Some(headers)) = self.headers(message).await {
-            context.reply_to = headers.reply_to;
-            context.cc = headers.cc;
-            context.bcc = headers.bcc;
+        match self.headers(message).await {
+            Ok(Some(headers)) => {
+                context.reply_to = headers.reply_to;
+                context.cc = headers.cc;
+                context.bcc = headers.bcc;
+            }
+            _ => context.partial = true,
         }
         Ok(Some(context))
     }

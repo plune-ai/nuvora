@@ -1,6 +1,8 @@
 //! The window: what is shown, and how it stays current.
 
 use crate::{
+    compose::{Composer, Leaving, ScheduledList, UndoBar},
+    draft::Draft,
     format,
     host::{self, Scope},
     list::MessageList,
@@ -10,7 +12,7 @@ use crate::{
 };
 use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed,
+    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, ScheduledSend,
 };
 use serde::de::IgnoredAny;
 use std::{collections::BTreeMap, time::Duration};
@@ -19,6 +21,12 @@ use std::{collections::BTreeMap, time::Duration};
 const REFRESH: Duration = Duration::from_millis(500);
 /// A search starts when the typing pauses.
 const TYPING: Duration = Duration::from_millis(200);
+
+/// Run `then` once the new elements are on the page. Not an animation frame: a window that is
+/// hidden or minimized draws none.
+pub fn soon(then: impl FnOnce() + 'static) {
+    set_timeout(then, Duration::ZERO);
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Load {
@@ -39,7 +47,14 @@ pub struct Mail {
     pub load: RwSignal<Load>,
     /// Why the last request failed.
     pub error: RwSignal<Option<String>>,
+    /// Something worth knowing that is not a failure.
+    pub notice: RwSignal<Option<String>>,
     pub open: RwSignal<Option<i64>>,
+    /// The message being written.
+    pub composing: RwSignal<Option<Draft>>,
+    /// The message just sent, while it can be taken back.
+    pub leaving: RwSignal<Option<Leaving>>,
+    pub scheduled: RwSignal<Vec<ScheduledSend>>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
     /// Counts list requests: an answer to an earlier one is out of date.
@@ -57,7 +72,11 @@ impl Mail {
             rows: RwSignal::default(),
             load: RwSignal::new(Load::Loading),
             error: RwSignal::new(None),
+            notice: RwSignal::new(None),
             open: RwSignal::new(None),
+            composing: RwSignal::new(None),
+            leaving: RwSignal::new(None),
+            scheduled: RwSignal::default(),
             now: RwSignal::new(js_sys::Date::now() as i64),
             request: StoredValue::new(0),
             waiting: StoredValue::new(false),
@@ -74,6 +93,21 @@ impl Mail {
         self.rows.set(Vec::new());
         self.load.set(Load::Loading);
         self.load_rows();
+    }
+
+    /// Open what a row stands for: a draft to go on with, or mail to read.
+    pub fn open_row(self, id: i64) {
+        if self.in_drafts() {
+            self.resume(id);
+        } else {
+            self.open.set(Some(id));
+        }
+    }
+
+    /// The Drafts lane, not a search started from it.
+    pub fn in_drafts(self) -> bool {
+        let searching = self.query.with(|query| !query.is_empty());
+        self.scope.get() == Scope::Lane(Lane::Drafts) && !searching
     }
 
     fn searching_untracked(self) -> bool {
@@ -105,6 +139,12 @@ impl Mail {
         let request = self.request.get_value() + 1;
         self.request.set_value(request);
         spawn_local(async move {
+            if scope == Scope::Scheduled {
+                match host::scheduled().await {
+                    Ok(sends) => self.scheduled.set(sends),
+                    Err(error) => self.error.set(Some(error)),
+                }
+            }
             let answer = if query.is_empty() {
                 host::messages(scope).await
             } else {
@@ -142,7 +182,7 @@ impl Mail {
         });
     }
 
-    fn refresh(self) {
+    pub fn refresh(self) {
         if self.waiting.get_value() {
             return;
         }
@@ -178,6 +218,7 @@ impl Mail {
         match self.scope.get() {
             Scope::Inbox(_) => "Inbox".into(),
             Scope::Lane(lane) => sidebar::lane_name(lane).0.into(),
+            Scope::Scheduled => "Scheduled".into(),
             Scope::Folder(id) => named(&|account| {
                 let folder = account.folders.iter().find(|folder| folder.id == id)?;
                 Some(folder.name.clone())
@@ -187,6 +228,24 @@ impl Mail {
                 Some(label.name.clone())
             }),
         }
+    }
+
+    /// The account a new message starts from: the one on screen, or the first.
+    fn sender(self) -> Option<i64> {
+        let accounts = self.accounts.get_untracked().unwrap_or_default();
+        let shown = match self.scope.get_untracked() {
+            Scope::Inbox(account) => account,
+            Scope::Folder(id) => accounts
+                .iter()
+                .find(|account| account.folders.iter().any(|folder| folder.id == id))
+                .map(|account| account.id),
+            Scope::Label(id) => accounts
+                .iter()
+                .find(|account| account.labels.iter().any(|label| label.id == id))
+                .map(|account| account.id),
+            Scope::Lane(_) | Scope::Scheduled => None,
+        };
+        shown.or_else(|| accounts.first().map(|account| account.id))
     }
 
     /// Whose mail is shown.
@@ -251,6 +310,8 @@ pub fn App() -> impl IntoView {
     };
     view! {
         {content}
+        {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
+        {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         <SyncStatus connection />
     }
 }
@@ -259,6 +320,9 @@ pub fn App() -> impl IntoView {
 fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let open = Memo::new(move |_| mail.open.get());
     let field = NodeRef::<html::Input>::new();
+    let scheduled = Memo::new(move |_| {
+        mail.scope.get() == Scope::Scheduled && mail.query.with(String::is_empty)
+    });
     // Going to another list ends the search.
     Effect::watch(
         move || mail.scope.get(),
@@ -286,25 +350,30 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                         on:input:target=move |event| mail.search(&event.target().value())
                     />
                     <span class="inbox-header__scope">{move || mail.owner()}</span>
+                    <button
+                        type="button"
+                        class="inbox-header__compose"
+                        on:click=move |_| mail.compose(Draft::new(mail.sender()))
+                    >
+                        "New message"
+                    </button>
                 </header>
                 {move || {
-                    let shown = mail.rows.with(|rows| !rows.is_empty());
-                    let error = mail.error.get().filter(|_| shown)?;
-                    Some(view! {
-                        <div class="msg-body__banner" role="alert">
-                            <span>{error}</span>
-                            <button
-                                type="button"
-                                class="msg-body__show"
-                                on:click=move |_| mail.error.set(None)
-                            >
-                                "Close"
-                            </button>
-                        </div>
-                    })
+                    // An empty list shows the error in its own place.
+                    let listed = mail.rows.with(|rows| !rows.is_empty()) || scheduled.get();
+                    let error = mail.error.get().filter(|_| listed)?;
+                    Some(view! { <Banner role="alert" text=error signal=mail.error /> })
                 }}
+                {move || mail.notice.get().map(|text| view! {
+                    <Banner role="status" text signal=mail.notice />
+                })}
                 <div class="msg-list-wrap">
-                    <MessageList mail />
+                    <Show
+                        when=move || scheduled.get()
+                        fallback=move || view! { <MessageList mail /> }
+                    >
+                        <ScheduledList mail />
+                    </Show>
                 </div>
             </main>
             {move || {
@@ -316,6 +385,18 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                     }
                 })
             }}
+        </div>
+    }
+}
+
+#[component]
+fn Banner(role: &'static str, text: String, signal: RwSignal<Option<String>>) -> impl IntoView {
+    view! {
+        <div class="msg-body__banner" role=role>
+            <span>{text}</span>
+            <button type="button" class="msg-body__show" on:click=move |_| signal.set(None)>
+                "Close"
+            </button>
         </div>
     }
 }

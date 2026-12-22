@@ -1,7 +1,13 @@
 //! The desktop host: its commands and events.
 
-use nuvora_core::view::{FlagChanges, InboxRow, Lane, MailAccount, MessageBody};
-use serde::{Serialize, de::DeserializeOwned};
+use nuvora_core::{
+    ComposedMessage,
+    view::{
+        FlagChanges, InboxRow, Lane, MailAccount, MessageBody, PickedFile, ReplyContext,
+        ScheduledSend,
+    },
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
@@ -39,6 +45,12 @@ struct Arguments {
     changes: Option<FlagChanges>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<ComposedMessage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    send_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<i64>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -77,6 +89,8 @@ pub enum Scope {
     Lane(Lane),
     Folder(i64),
     Label(i64),
+    /// Messages that wait for their hour. They are not mail yet, so they have their own list.
+    Scheduled,
 }
 
 pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
@@ -103,6 +117,7 @@ pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
             let label_id = Some(id);
             call("list_label", Arguments { label_id, ..none }).await
         }
+        Scope::Scheduled => Ok(Vec::new()),
     }
 }
 
@@ -172,4 +187,79 @@ pub async fn download(attachment: i64) -> Answer<serde::de::IgnoredAny> {
         ..Arguments::default()
     };
     call("download_attachment", arguments).await
+}
+
+pub async fn export(message: i64) -> Answer<serde::de::IgnoredAny> {
+    call("export_message", about(message)).await
+}
+
+/// `None` when the message is gone.
+pub async fn reply_context(message: i64) -> Answer<Option<ReplyContext>> {
+    call("reply_context", about(message)).await
+}
+
+pub async fn draft_files(message: i64) -> Answer<Vec<PickedFile>> {
+    call("draft_files", about(message)).await
+}
+
+pub async fn delete_draft(message: i64) -> Answer<()> {
+    call("delete_draft", about(message)).await
+}
+
+pub async fn pick_attachments() -> Answer<Vec<PickedFile>> {
+    call("pick_attachments", Arguments::default()).await
+}
+
+/// How the host answers when a message could not be stored.
+#[derive(Deserialize)]
+struct Stored {
+    ok: bool,
+    id: Option<i64>,
+    message: Option<String>,
+}
+
+async fn store(command: &str, arguments: Arguments) -> Answer<Option<i64>> {
+    let stored: Stored = call(command, arguments).await?;
+    match stored.ok {
+        true => Ok(stored.id),
+        false => Err(stored.message.unwrap_or_else(|| "It did not work.".into())),
+    }
+}
+
+pub async fn save_draft(account: i64, message: ComposedMessage) -> Answer<()> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        message: Some(message),
+        ..Arguments::default()
+    };
+    store("save_draft", arguments).await.map(|_| ())
+}
+
+/// Send at `at`. The answer is the place in the queue.
+pub async fn schedule(account: i64, message: ComposedMessage, at: i64) -> Answer<i64> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        message: Some(message),
+        send_at: Some(at),
+        ..Arguments::default()
+    };
+    let id = store("schedule_send", arguments).await?;
+    id.ok_or_else(|| "The message was not queued.".into())
+}
+
+pub async fn scheduled() -> Answer<Vec<ScheduledSend>> {
+    call("list_scheduled", Arguments::default()).await
+}
+
+/// `None` when it is already on its way.
+pub async fn cancel_scheduled(id: i64) -> Answer<Option<ScheduledSend>> {
+    let id = Some(id);
+    call(
+        "cancel_scheduled",
+        Arguments {
+            id,
+            ..Arguments::default()
+        },
+    )
+    .await
 }

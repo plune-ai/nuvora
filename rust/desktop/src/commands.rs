@@ -10,7 +10,7 @@ use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
         AttachmentMeta, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount, MessageBody,
-        Removed,
+        PickedFile, Removed, ReplyContext, ScheduledSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -21,7 +21,7 @@ use nuvora_smtp::Delivery;
 use nuvora_store::{
     AttachmentSearchHit, AuthType, NewAccount, SearchFilters, StoreError, StoredAttachment,
 };
-use nuvora_sync::{ConnectError, Engine, ReplyContext, SendResult};
+use nuvora_sync::{ConnectError, Engine, SendResult};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -619,26 +619,50 @@ pub async fn send_message(
     })
 }
 
-#[derive(Serialize)]
-pub struct Picked {
-    path: String,
-    filename: String,
-    size: Option<u64>,
-}
-
 #[tauri::command]
-pub async fn pick_attachments(window: WebviewWindow, mail: State<'_, Mail>) -> Result<Vec<Picked>> {
+pub async fn pick_attachments(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+) -> Result<Vec<PickedFile>> {
     let dialog = rfd::AsyncFileDialog::new().set_parent(&window);
     let files = dialog.pick_files().await.unwrap_or_default();
     mail.choose(files.iter().map(|file| file.path().to_owned()));
     Ok(files
         .iter()
-        .map(|file| Picked {
+        .map(|file| PickedFile {
             path: file.path().to_string_lossy().into_owned(),
             filename: file.file_name(),
-            size: std::fs::metadata(file.path()).ok().map(|file| file.len()),
+            size: std::fs::metadata(file.path())
+                .ok()
+                .and_then(|file| i64::try_from(file.len()).ok()),
         })
         .collect())
+}
+
+/// The files of a stored draft, for going on with it. They are mail that is already here, so
+/// attaching them again gives the page nothing new to read.
+#[tauri::command]
+pub async fn draft_files(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<PickedFile>> {
+    mail.engine.fetch_body(message_id).await.map_err(text)?;
+    let files = mail
+        .engine
+        .store(|store| store.attachments(message_id))
+        .map_err(text)?;
+    files
+        .into_iter()
+        .map(|file| {
+            let filename = file.filename.unwrap_or_else(|| "attachment".into());
+            let path = file
+                .storage_path
+                .ok_or_else(|| format!("The file {filename} of this draft is not here."))?;
+            mail.choose([path.clone()]);
+            Ok(PickedFile {
+                path: path.to_string_lossy().into_owned(),
+                filename,
+                size: file.size,
+            })
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -691,44 +715,33 @@ pub fn schedule_send(
     })
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Scheduled {
-    id: i64,
-    account_id: i64,
-    send_at: i64,
-    message: ComposedMessage,
-}
-
-impl From<nuvora_store::QueuedSend> for Scheduled {
-    fn from(send: nuvora_store::QueuedSend) -> Self {
-        Self {
-            id: send.id,
-            account_id: send.account_id,
-            send_at: send.send_at,
-            message: send.message,
-        }
+fn scheduled(send: nuvora_store::QueuedSend) -> ScheduledSend {
+    ScheduledSend {
+        id: send.id,
+        account_id: send.account_id,
+        send_at: send.send_at,
+        message: send.message,
     }
 }
 
 #[tauri::command(async)]
-pub fn list_scheduled(mail: State<'_, Mail>) -> Result<Vec<Scheduled>> {
+pub fn list_scheduled(mail: State<'_, Mail>) -> Result<Vec<ScheduledSend>> {
     let sends = mail
         .engine
         .store(|store| store.scheduled_sends())
         .map_err(text)?;
-    Ok(sends.into_iter().map(Scheduled::from).collect())
+    Ok(sends.into_iter().map(scheduled).collect())
 }
 
 #[tauri::command(async)]
-pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<Scheduled>> {
+pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<ScheduledSend>> {
     let send = mail.engine.cancel_send(id).map_err(text)?;
     if let Some(send) = &send {
         // It goes back to the composer with files that were chosen before.
         let files = send.message.attachments.iter();
         mail.choose(files.filter_map(|file| file.path.as_ref().map(PathBuf::from)));
     }
-    Ok(send.map(Scheduled::from))
+    Ok(send.map(scheduled))
 }
 
 // Actions

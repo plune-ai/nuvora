@@ -143,6 +143,38 @@
     await showing('Smoke answer')
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
+    if (location.pathname.startsWith('/ui/')) await writeOffline()
+  }
+
+  // The queue needs no server: a message is on disk first, and it can be taken back.
+  async function writeOffline() {
+    row('Design review').click()
+    await click('the reply button', () => named('.thread-msg__action', 'Reply'))
+    await type('.inline-reply__text', 'Looks good.')
+    await click('the send button', () => one('.inline-reply .compose__send:not(:disabled)'))
+    await click('the undo button', () => one('.undo-bar__btn'))
+    const text = await until('the message to come back', () => one('.compose__body'))
+    if (!/^Looks good\.\n\n.*wrote:\n> /s.test(text.value)) {
+      throw new Error(`the reply reads ${text.value}`)
+    }
+    await until('the focus in the composer', () =>
+      one('dialog[open]')?.contains(document.activeElement)
+    )
+    await type('.compose__body', 'Changed.')
+    one('.compose__close').click()
+    await click('the question', () => named('.compose__footer button', 'Discard'))
+    await until('the composer to close', () => !one('.compose__form'))
+
+    await compose('Smoke schedule', 'Later.')
+    await type('#compose-to', 'not an address')
+    one('.compose__schedule-open').click()
+    await click('the schedule button', () => one('.compose__schedule-confirm'))
+    await until('the wrong address', () => one('.compose__form [role="alert"]'))
+    await type('#compose-to', 'ann@example.test')
+    one('.compose__schedule-confirm').click()
+    await until('the message to be scheduled', () => !one('.compose__form'))
+    await click('the scheduled list', () => named('.sidebar__label', 'Scheduled'))
+    await until('the scheduled message', () => named('.scheduled-row__subject', 'Smoke schedule'))
   }
 
   window.addEventListener('DOMContentLoaded', () => {

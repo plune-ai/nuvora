@@ -8,7 +8,6 @@ mod reader;
 mod sweep;
 
 pub use outbox::SendResult;
-pub use reader::ReplyContext;
 
 use nuvora_auth::{Auth, Error as AuthError, Provider, Secret};
 use nuvora_core::ServerConfig;

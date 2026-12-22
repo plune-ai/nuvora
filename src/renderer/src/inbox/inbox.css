@@ -850,6 +850,9 @@
 }
 
 .inbox-header__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -1265,6 +1268,23 @@
 .inbox-main--split {
   flex: 0 0 380px;
 }
+/* A narrow list keeps its button whole: the scope is also marked in the sidebar. */
+.inbox-main--split .inbox-header__scope {
+  display: none;
+}
+.inbox-main--split .inbox-search {
+  width: 0;
+  min-width: 60px;
+}
+/* No room for both: the open message replaces the list until it is closed. The list keeps its
+   size, and with it the place it was scrolled to. */
+@media (max-width: 860px) {
+  .inbox-main--split {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+}
 
 .reading-pane {
   flex: 1 1 auto;
@@ -1599,6 +1619,19 @@
   background: var(--nv-scrim);
 }
 
+/* The Leptos composer is a native modal dialog: undo the browser's own box around it. */
+dialog.compose-overlay {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+dialog.compose-overlay::backdrop {
+  background: transparent;
+}
 .compose {
   display: flex;
   flex-direction: column;
@@ -1717,6 +1750,7 @@
 }
 
 .compose__footer {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;

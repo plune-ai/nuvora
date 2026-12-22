@@ -50,6 +50,12 @@ pub async fn compose_draft(
     Ok(build(from, message, true).await?.raw)
 }
 
+/// Find a wrong address while the person can still correct it, not when the message leaves.
+pub fn check_recipients(message: &ComposedMessage) -> Result<(), ComposeError> {
+    let mut people = message.to.iter().chain(&message.cc).chain(&message.bcc);
+    people.try_for_each(|person| mailbox(person).map(|_| ()))
+}
+
 async fn build(
     from: &Address,
     message: &ComposedMessage,

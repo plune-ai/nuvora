@@ -1,6 +1,7 @@
 //! What the host answers and the interface shows. Both sides compile these types, so a change
 //! on one side cannot silently break the other.
 
+use crate::{Address, ComposedMessage};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -154,4 +155,43 @@ pub struct Connection {
     pub state: ConnectionState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+}
+
+/// What the composer needs to answer a message, or to go on with a draft.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyContext {
+    pub account_id: i64,
+    pub account_email: String,
+    pub from: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub subject: Option<String>,
+    pub date: Option<i64>,
+    pub message_id: Option<String>,
+    pub references: Option<String>,
+    pub body_text: Option<String>,
+    /// The server did not answer: Cc, Bcc and Reply-To are unknown.
+    #[serde(default)]
+    pub partial: bool,
+}
+
+/// A file on this computer that may be attached.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PickedFile {
+    pub path: String,
+    pub filename: String,
+    pub size: Option<i64>,
+}
+
+/// A message that waits for its time.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledSend {
+    pub id: i64,
+    pub account_id: i64,
+    pub send_at: i64,
+    pub message: ComposedMessage,
 }
