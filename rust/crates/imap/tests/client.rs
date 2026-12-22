@@ -193,6 +193,66 @@ async fn a_move_interrupted_at_any_step_never_loses_the_message() {
 }
 
 #[tokio::test]
+async fn an_interrupted_delete_ends_deleted_and_spares_the_neighbour() {
+    for extensions in [vec!["IMAP4rev1", "UIDPLUS"], vec!["IMAP4rev1"]] {
+        for step in ["SELECT", "UID STORE", "UID EXPUNGE"] {
+            for cut in [Cut::Before, Cut::After] {
+                let fake = FakeImap::start().await;
+                let neighbour = {
+                    let mut state = fake.state();
+                    state.capabilities = extensions.clone();
+                    let neighbour = state.deliver("INBOX", mail("keep"));
+                    state.set_flag("INBOX", neighbour, "\\Deleted", true);
+                    state.deliver("INBOX", mail("delete"));
+                    state.cut = Some((step, cut));
+                    neighbour
+                };
+                let case = format!("{extensions:?} {step} {cut:?}");
+                let mut client = connect(&fake).await;
+                let first = client.delete_message("INBOX", Some(1), 2).await;
+                fake.state().cut = None;
+                if first.is_err() {
+                    connect(&fake)
+                        .await
+                        .delete_message("INBOX", Some(1), 2)
+                        .await
+                        .unwrap();
+                }
+                let mut state = fake.state();
+                let left = &state.folder("INBOX").messages;
+                assert!(left.iter().any(|m| m.uid == neighbour), "{case}: neighbour");
+                assert!(
+                    left.iter()
+                        .all(|m| m.uid == neighbour || m.flags.contains("\\Deleted")),
+                    "{case}: still visible"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_folder_delete_can_be_repeated() {
+    for cut in [Cut::Before, Cut::After] {
+        let fake = FakeImap::start().await;
+        fake.state().add_folder("Bills", "");
+        fake.state().add_folder("Taxes", "");
+        fake.state().cut = Some(("DELETE", cut));
+        assert!(connect(&fake).await.delete_folder("Bills").await.is_err());
+        fake.state().cut = None;
+        let mut client = connect(&fake).await;
+        client.delete_folder("Bills").await.unwrap();
+        let left: Vec<_> = client.list().await.unwrap();
+        assert_eq!(left.len(), 2, "{cut:?}");
+        fake.state().refuse = Some("DELETE");
+        assert!(matches!(
+            client.delete_folder("Taxes").await,
+            Err(Error::Refused)
+        ));
+    }
+}
+
+#[tokio::test]
 async fn a_renumbered_folder_stops_a_queued_command() {
     let fake = FakeImap::start().await;
     {

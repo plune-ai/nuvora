@@ -394,6 +394,71 @@ async fn sent_mail_goes_out_once_and_is_filed() {
     assert_eq!(world.imap.state().uids("Drafts").len(), 1);
 }
 
+/// Every file under the profile, the database and its journal included.
+fn files(directory: &std::path::Path) -> Vec<PathBuf> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .flat_map(|entry| {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_profile_file_or_event_holds_the_password() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Sent", "\\Sent");
+    world.imap.state().deliver("INBOX", mail("one"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let mut heard = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    engine
+        .fetch_body(only_message(&engine, account))
+        .await
+        .unwrap();
+    engine.run().unwrap();
+    engine
+        .schedule(account, draft("later"), i64::MAX / 2)
+        .unwrap();
+    // Errors are where a secret leaks most easily.
+    world.imap.state().password = "changed elsewhere".into();
+    engine.reconnect();
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Connection { error: Some(_), .. })
+    })
+    .await;
+
+    // Plain, and as AUTH PLAIN sends it: base64 of "\0me@example.test\0correct horse".
+    let secrets = ["correct horse", "AG1lQGV4YW1wbGUudGVzdABjb3JyZWN0IGhvcnNl"];
+    let files = files(&world.directory);
+    assert!(files.iter().any(|path| path.ends_with("mail.sqlite")));
+    let mut address_seen = false;
+    for path in files {
+        let bytes = std::fs::read(&path).unwrap();
+        let holds = |text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        };
+        address_seen |= holds("me@example.test");
+        for secret in secrets {
+            assert!(!holds(secret), "{}", path.display());
+        }
+    }
+    assert!(address_seen, "the search reads what the app writes");
+    while let Ok(event) = heard.try_recv() {
+        assert!(!format!("{event:?}").contains(secrets[0]));
+    }
+    assert!(!format!("{:?}", password()).contains(secrets[0]));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unknown_delivery_is_never_repeated_and_a_schedule_can_be_taken_back() {
     let world = World::new().await;

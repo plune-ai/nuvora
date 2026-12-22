@@ -433,7 +433,14 @@ impl ImapClient {
     }
 
     pub async fn delete_folder(&mut self, name: &str) -> Result<()> {
-        limited(COMMAND_TIMEOUT, self.session.delete(utf7::encode(name))).await
+        let result = limited(COMMAND_TIMEOUT, self.session.delete(utf7::encode(name))).await;
+        // The answer to an earlier try may have been lost: a folder that is gone is deleted.
+        if matches!(result, Err(Error::Refused))
+            && !self.list().await?.iter().any(|folder| folder.name == name)
+        {
+            return Ok(());
+        }
+        result
     }
 
     /// Wait in IDLE until the open folder changes or `limit` passes. Servers may drop a
