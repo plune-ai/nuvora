@@ -155,6 +155,63 @@ pub struct Connection {
     pub state: ConnectionState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default)]
+    pub problems: Vec<AccountProblem>,
+}
+
+/// Why an account does not work now.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountProblem {
+    pub account_id: i64,
+    pub text: String,
+}
+
+/// A mail server as a person sets it up.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Server {
+    pub host: String,
+    pub port: u16,
+    /// TLS from the first byte; otherwise STARTTLS.
+    pub secure: bool,
+}
+
+/// The servers found for an address.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Autoconfig {
+    pub found: bool,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imap: Option<Server>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp: Option<Server>,
+    pub oauth_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+/// An account set up by hand. No `Debug`: it holds a password.
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualAccount {
+    pub email: String,
+    pub display_name: Option<String>,
+    pub username: String,
+    pub password: String,
+    pub imap: Server,
+    pub smtp: Server,
+    /// `pop3`, or IMAP.
+    #[serde(default)]
+    pub protocol: Option<String>,
+}
+
+/// `outbox:changed`: messages that are not delivered.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Outbox {
+    pub queued: i64,
+    pub sending: i64,
+    pub failed: i64,
 }
 
 /// What the composer needs to answer a message, or to go on with a draft.

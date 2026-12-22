@@ -1,0 +1,64 @@
+//! A window over the mail: the browser's own modal dialog. It keeps the focus inside, puts the
+//! mail behind out of reach, and gives the focus back when it goes away.
+
+use crate::icons::{Glyph, Icon};
+use leptos::{html, prelude::*};
+
+#[component]
+pub fn Modal(
+    title: &'static str,
+    /// Classes of the box besides `compose`.
+    #[prop(default = "")]
+    class: &'static str,
+    /// Nothing can be closed now.
+    #[prop(into, default = Signal::stored(false))]
+    busy: Signal<bool>,
+    /// The person wants to leave: the close button or `Escape`.
+    #[prop(into)]
+    leave: Callback<()>,
+    children: Children,
+) -> impl IntoView {
+    let dialog = NodeRef::<html::Dialog>::new();
+    dialog.on_load(|dialog| {
+        crate::app::soon(move || {
+            let _ = dialog.show_modal();
+        });
+    });
+    on_cleanup(move || {
+        if let Some(dialog) = dialog.get_untracked() {
+            dialog.close();
+        }
+    });
+    let leave = move || {
+        if !busy.get_untracked() {
+            leave.run(());
+        }
+    };
+    view! {
+        <dialog
+            class="compose-overlay"
+            aria-label=title
+            node_ref=dialog
+            on:cancel=move |event: web_sys::Event| {
+                event.prevent_default();
+                leave();
+            }
+        >
+            <section class=format!("compose {class}")>
+                <header class="compose__header">
+                    <span class="compose__title">{title}</span>
+                    <button
+                        type="button"
+                        class="compose__close"
+                        aria-label="Close"
+                        disabled=busy
+                        on:click=move |_| leave()
+                    >
+                        <Glyph icon=Icon::Close size=15 />
+                    </button>
+                </header>
+                {children()}
+            </section>
+        </dialog>
+    }
+}

@@ -530,15 +530,36 @@ async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() 
             event,
             Event::Connection {
                 error: Some(_),
-                syncing: false
+                syncing: false,
+                ..
             }
         )
     })
     .await;
     assert!(!format!("{event:?}").contains("correct horse"));
+    let Event::Connection { problems, .. } = event else {
+        unreachable!()
+    };
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].account_id, account);
     world.imap.state().log.clear();
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(world.imap.state().log.len() <= 1);
+
+    let new = "changed elsewhere".to_owned();
+    engine.change_password(account, new).await.unwrap();
+    wait_for(&mut events, |event| {
+        matches!(
+            event,
+            Event::Connection {
+                error: None,
+                syncing: false,
+                ..
+            }
+        )
+    })
+    .await;
+    pass_over(&mut events, account).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

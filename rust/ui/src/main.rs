@@ -1,5 +1,6 @@
 //! The interface. It holds no mail of its own: everything comes from the desktop host.
 
+mod accounts;
 mod app;
 mod compose;
 mod draft;
@@ -7,7 +8,9 @@ mod format;
 mod host;
 mod icons;
 mod list;
+mod modal;
 mod reading;
+mod setup;
 mod sidebar;
 mod theme;
 

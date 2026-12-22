@@ -213,6 +213,17 @@
 }
 
 /* Status chips: 8px radius, a glyph, and the words. Never the colour on its own. */
+.acct-row__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.acct-row__form .compose__input {
+  flex: 1 1 180px;
+}
+
 .acct-chip {
   display: inline-flex;
   flex: 0 0 auto;

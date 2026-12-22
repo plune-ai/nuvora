@@ -9,8 +9,8 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount, MessageBody,
-        PickedFile, Removed, ReplyContext, ScheduledSend,
+        AttachmentMeta, Autoconfig, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount,
+        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, ScheduledSend, Server,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -22,7 +22,7 @@ use nuvora_store::{
     AttachmentSearchHit, AuthType, NewAccount, SearchFilters, StoreError, StoredAttachment,
 };
 use nuvora_sync::{ConnectError, Engine, SendResult};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashSet},
     io::ErrorKind,
@@ -139,45 +139,24 @@ pub struct Works {
 
 // Accounts
 
-#[derive(Deserialize, Serialize)]
-pub struct Server {
-    host: String,
-    port: u16,
-    secure: bool,
-}
-
-impl From<ServerConfig> for Server {
-    fn from(server: ServerConfig) -> Self {
-        Self {
-            host: server.host,
-            port: server.port,
-            secure: server.implicit_tls,
-        }
+fn server(config: ServerConfig) -> Server {
+    Server {
+        host: config.host,
+        port: config.port,
+        secure: config.implicit_tls,
     }
 }
 
-impl From<Server> for ServerConfig {
-    fn from(server: Server) -> Self {
-        Self {
-            host: server.host.trim().into(),
-            port: server.port,
-            implicit_tls: server.secure,
-        }
+fn server_config(server: Server) -> ServerConfig {
+    ServerConfig {
+        host: server.host.trim().into(),
+        port: server.port,
+        implicit_tls: server.secure,
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Autoconfig {
-    found: bool,
-    source: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    imap: Option<Server>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    smtp: Option<Server>,
-    oauth_required: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    display_name: Option<String>,
+fn is_pop3(input: &ManualAccount) -> bool {
+    input.protocol.as_deref() == Some("pop3")
 }
 
 #[tauri::command]
@@ -189,41 +168,18 @@ pub async fn autoconfig(mail: State<'_, Mail>, email: String) -> Result<Autoconf
             source: match settings.source {
                 Source::BuiltIn => "builtin",
                 Source::Ispdb => "ispdb",
-            },
-            imap: settings.imap.map(Server::from),
-            smtp: settings.smtp.map(Server::from),
+            }
+            .into(),
+            imap: settings.imap.map(server),
+            smtp: settings.smtp.map(server),
             oauth_required: settings.oauth_required,
             display_name: settings.name,
         },
         None => Autoconfig {
-            found: false,
-            source: "none",
-            imap: None,
-            smtp: None,
-            oauth_required: false,
-            display_name: None,
+            source: "none".into(),
+            ..Autoconfig::default()
         },
     })
-}
-
-/// No `Debug`: it holds a password.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManualAccount {
-    email: String,
-    display_name: Option<String>,
-    username: String,
-    password: String,
-    imap: Server,
-    smtp: Server,
-    #[serde(default)]
-    protocol: Option<String>,
-}
-
-impl ManualAccount {
-    fn is_pop3(&self) -> bool {
-        self.protocol.as_deref() == Some("pop3")
-    }
 }
 
 #[derive(Serialize)]
@@ -245,12 +201,12 @@ pub async fn test_connection(
     mail: State<'_, Mail>,
     input: ManualAccount,
 ) -> Result<ConnectionTest> {
-    let pop3 = input.is_pop3();
+    let pop3 = is_pop3(&input);
     let credentials = Credentials::Password {
         user: input.username.trim().into(),
         password: input.password,
     };
-    let (incoming, outgoing) = (input.imap.into(), input.smtp.into());
+    let (incoming, outgoing) = (server_config(input.imap), server_config(input.smtp));
     let imap = async {
         let failed = if pop3 {
             match Pop3Client::connect(&mail.tls, &incoming, &credentials).await {
@@ -297,7 +253,7 @@ pub async fn test_connection(
 
 #[tauri::command]
 pub async fn add_account(mail: State<'_, Mail>, input: ManualAccount) -> Result<Outcome<Added>> {
-    let provider = if input.is_pop3() { "pop3" } else { "imap" };
+    let provider = if is_pop3(&input) { "pop3" } else { "imap" };
     let email = input.email.trim().to_lowercase();
     let name = input.display_name.map(|name| name.trim().to_owned());
     let account = NewAccount {
@@ -305,8 +261,8 @@ pub async fn add_account(mail: State<'_, Mail>, input: ManualAccount) -> Result<
         display_name: name.filter(|name| !name.is_empty()),
         provider: provider.into(),
         auth: AuthType::Password,
-        incoming: input.imap.into(),
-        smtp: input.smtp.into(),
+        incoming: server_config(input.imap),
+        smtp: server_config(input.smtp),
     };
     let secret = Secret::Password {
         user: input.username.trim().into(),
@@ -339,6 +295,21 @@ pub async fn connect_provider(mail: State<'_, Mail>, provider: String) -> Result
         Err(ConnectError::Auth(error)) => Outcome::Problem(problem(error.code(), error)),
         Err(ConnectError::Other(error)) => Outcome::Problem(problem("FAILED", error)),
     })
+}
+
+#[tauri::command]
+pub async fn change_password(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    password: String,
+) -> Result<()> {
+    let changed = mail.engine.change_password(account_id, password);
+    changed.await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn remove_account(mail: State<'_, Mail>, account_id: i64) -> Result<()> {
+    mail.engine.remove_account(account_id).await.map_err(text)
 }
 
 // Lists

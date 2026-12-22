@@ -7,6 +7,7 @@ use crate::{
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
+    modal::Modal,
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{PickedFile, ScheduledSend};
@@ -104,10 +105,8 @@ enum Busy {
     Sending,
 }
 
-/// The browser's own modal dialog: it keeps the focus inside and the mail behind out of reach.
 #[component]
 pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
-    let dialog = NodeRef::<html::Dialog>::new();
     let text = NodeRef::<html::Textarea>::new();
     let opened = now();
     let title = match (draft.origin, draft.in_reply_to.is_some()) {
@@ -127,23 +126,14 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
     let send_at = RwSignal::new(format::local_input(Local::at(opened + HOUR)));
     let still = Memo::new(move |_| busy.get() != Busy::No);
 
-    dialog.on_load(move |dialog| {
+    // The answer goes above the quote.
+    text.on_load(|text| {
         soon(move || {
-            let _ = dialog.show_modal();
-            // The answer goes above the quote.
-            if let Some(text) = text.get_untracked() {
-                let _ = text.set_selection_range(0, 0);
-            }
+            let _ = text.set_selection_range(0, 0);
         });
     });
 
-    let close = move || {
-        // Closing gives the focus back to where it was.
-        if let Some(dialog) = dialog.get_untracked() {
-            dialog.close();
-        }
-        mail.composing.set(None);
-    };
+    let close = move || mail.composing.set(None);
     let leave = move || {
         if busy.get_untracked() != Busy::No {
             return;
@@ -256,28 +246,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
         })
     };
     view! {
-        <dialog
-            class="compose-overlay"
-            aria-label=title
-            node_ref=dialog
-            on:cancel=move |event: web_sys::Event| {
-                event.prevent_default();
-                leave();
-            }
-        >
-            <section class="compose">
-                <header class="compose__header">
-                    <span class="compose__title">{title}</span>
-                    <button
-                        type="button"
-                        class="compose__close"
-                        aria-label="Close composer"
-                        disabled=still
-                        on:click=move |_| leave()
-                    >
-                        <Glyph icon=Icon::Close size=15 />
-                    </button>
-                </header>
+        <Modal title busy=still leave=move |()| leave()>
                 <form
                     class="compose__form"
                     on:submit=move |event| {
@@ -435,8 +404,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                         </footer>
                     </Show>
                 </form>
-            </section>
-        </dialog>
+        </Modal>
     }
 }
 

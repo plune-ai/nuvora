@@ -39,6 +39,8 @@ fn main() {
             commands::test_connection,
             commands::add_account,
             commands::connect_provider,
+            commands::change_password,
+            commands::remove_account,
             commands::list_accounts,
             commands::list_lane,
             commands::list_folder,
