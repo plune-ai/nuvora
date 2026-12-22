@@ -62,6 +62,8 @@ fn main() {
             commands::schedule_send,
             commands::list_scheduled,
             commands::cancel_scheduled,
+            commands::list_unsent,
+            commands::retry_send,
             commands::set_flags,
             commands::set_label,
             commands::snooze,

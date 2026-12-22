@@ -9,7 +9,7 @@ use crate::{
     theme::{self, Theme},
 };
 use leptos::prelude::*;
-use nuvora_core::view::{Lane, MailAccount};
+use nuvora_core::view::{Lane, MailAccount, SendState, UnsentSend};
 
 const LANES_KEY: &str = "nv-lanes";
 const DEFAULT_LANES: [Lane; 7] = [
@@ -72,6 +72,14 @@ fn key(lane: Lane) -> String {
 pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
     let accounts = move || mail.accounts.get().unwrap_or_default();
     let unread = Signal::derive(move || accounts().iter().map(|account| account.unread).sum());
+    // The badge counts only what waits for a person.
+    let stuck = Signal::derive(move || {
+        mail.unsent.with(|unsent| {
+            let stuck =
+                |send: &&UnsentSend| matches!(send.state, SendState::Failed | SendState::Unknown);
+            i64::try_from(unsent.iter().filter(stuck).count()).unwrap_or(0)
+        })
+    });
     let pinned = RwSignal::new(load_lanes());
     let more = RwSignal::new(false);
     let lanes = move || match more.get() {
@@ -88,7 +96,7 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                 <Account mail id=account.id />
             </For>
 
-            <Item mail scope=Scope::Scheduled label="Scheduled" count=Signal::stored(0)>
+            <Item mail scope=Scope::Outbox label="Outbox" count=stuck counts="not sent">
                 <Glyph icon=Icon::Send class="sidebar__icon" />
             </Item>
             <div class="sidebar__title sidebar__title--section">"Smart lanes"</div>
@@ -165,6 +173,7 @@ fn Item(
     scope: Scope,
     #[prop(into)] label: Signal<String>,
     #[prop(into)] count: Signal<i64>,
+    #[prop(default = "unread")] counts: &'static str,
     children: Children,
 ) -> impl IntoView {
     let active = Memo::new(move |_| mail.scope.get() == scope);
@@ -175,7 +184,7 @@ fn Item(
             class=("sidebar__item--active", active)
             aria-current=move || active.get().then_some("true")
             aria-label=move || {
-                (count.get() > 0).then(|| format!("{}, {} unread", label.get(), count.get()))
+                (count.get() > 0).then(|| format!("{}, {} {counts}", label.get(), count.get()))
             }
             on:click=move |_| mail.show(scope)
         >
@@ -242,7 +251,7 @@ fn Account(mail: Mail, id: i64) -> impl IntoView {
         Scope::Inbox(shown) => shown == Some(id),
         Scope::Folder(folder) => account.folders.iter().any(|own| own.id == folder),
         Scope::Label(label) => account.labels.iter().any(|own| own.id == label),
-        Scope::Lane(_) | Scope::Scheduled => false,
+        Scope::Lane(_) | Scope::Outbox => false,
     };
     let expanded = Memo::new(move |_| account.with(|account| account.as_ref().is_some_and(owns)));
     let folders = move || {

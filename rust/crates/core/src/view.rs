@@ -243,12 +243,30 @@ pub struct PickedFile {
     pub size: Option<i64>,
 }
 
-/// A message that waits for its time.
+/// Where a message that is not delivered stands.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SendState {
+    /// It leaves at `send_at`.
+    Scheduled,
+    /// It leaves as soon as the server can be reached.
+    Waiting,
+    /// It is being handed over now.
+    Sending,
+    /// It was not sent, and will not be without a person.
+    Failed,
+    /// The connection broke at the worst moment: it may have been delivered.
+    Unknown,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScheduledSend {
+pub struct UnsentSend {
     pub id: i64,
     pub account_id: i64,
     pub send_at: i64,
+    pub state: SendState,
+    /// Why the last attempt did not work.
+    pub error: Option<String>,
     pub message: ComposedMessage,
 }

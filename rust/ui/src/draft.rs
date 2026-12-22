@@ -3,7 +3,7 @@
 
 use nuvora_core::{
     Address, ComposedAttachment, ComposedMessage,
-    view::{PickedFile, ReplyContext, ScheduledSend},
+    view::{PickedFile, ReplyContext, UnsentSend},
 };
 
 const PARTIAL: &str = "The mail server did not answer, so other recipients may be missing. Check \
@@ -102,7 +102,7 @@ impl Draft {
         }
     }
 
-    pub fn from_scheduled(send: ScheduledSend, origin: Option<i64>) -> Self {
+    pub fn from_queue(send: UnsentSend, origin: Option<i64>) -> Self {
         let message = send.message;
         let file = |file: ComposedAttachment| {
             Some(PickedFile {
@@ -252,6 +252,7 @@ fn forwarded(original: &ReplyContext, date: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nuvora_core::view::SendState;
 
     fn person(name: &str, address: &str) -> Address {
         Address {
@@ -347,11 +348,13 @@ mod tests {
         assert!(draft.body.starts_with("Yes.\n\nAnn"));
         let message = draft.message();
         assert_eq!(message.to, ["ann@example.test", "Bo <bo@example.test>"]);
-        let back = Draft::from_scheduled(
-            ScheduledSend {
+        let back = Draft::from_queue(
+            UnsentSend {
                 id: 1,
                 account_id: 7,
                 send_at: 0,
+                state: SendState::Scheduled,
+                error: None,
                 message,
             },
             Some(5),

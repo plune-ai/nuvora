@@ -10,7 +10,8 @@ use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
         AttachmentMeta, Autoconfig, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount,
-        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, ScheduledSend, Server,
+        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, SendState, Server,
+        UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -686,33 +687,35 @@ pub fn schedule_send(
     })
 }
 
-fn scheduled(send: nuvora_store::QueuedSend) -> ScheduledSend {
-    ScheduledSend {
-        id: send.id,
-        account_id: send.account_id,
-        send_at: send.send_at,
-        message: send.message,
-    }
+/// Every message that is not delivered.
+#[tauri::command(async)]
+pub fn list_unsent(mail: State<'_, Mail>) -> Result<Vec<UnsentSend>> {
+    mail.engine
+        .store(|store| store.unsent_sends())
+        .map_err(text)
 }
 
 #[tauri::command(async)]
-pub fn list_scheduled(mail: State<'_, Mail>) -> Result<Vec<ScheduledSend>> {
-    let sends = mail
-        .engine
-        .store(|store| store.scheduled_sends())
-        .map_err(text)?;
-    Ok(sends.into_iter().map(scheduled).collect())
+pub fn list_scheduled(mail: State<'_, Mail>) -> Result<Vec<UnsentSend>> {
+    let mut sends = list_unsent(mail)?;
+    sends.retain(|send| send.state == SendState::Scheduled);
+    Ok(sends)
 }
 
 #[tauri::command(async)]
-pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<ScheduledSend>> {
+pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<UnsentSend>> {
     let send = mail.engine.cancel_send(id).map_err(text)?;
     if let Some(send) = &send {
         // It goes back to the composer with files that were chosen before.
         let files = send.message.attachments.iter();
         mail.choose(files.filter_map(|file| file.path.as_ref().map(PathBuf::from)));
     }
-    Ok(send.map(scheduled))
+    Ok(send)
+}
+
+#[tauri::command(async)]
+pub fn retry_send(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine.retry_send(id).map_err(text)
 }
 
 // Actions

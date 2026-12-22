@@ -1996,6 +1996,13 @@ dialog.compose-overlay::backdrop {
   font-size: 12px;
 }
 
+.scheduled-row__why {
+  margin-top: 4px;
+  color: var(--nv-danger-ink);
+  font-size: 12px;
+  white-space: normal;
+}
+
 .scheduled-row__actions {
   flex: 0 0 auto;
   display: flex;

@@ -1,5 +1,5 @@
 //! Writing: the composer, the short reply under a message, the undo time after sending and the
-//! list of messages that wait for their hour.
+//! list of messages that are not delivered.
 
 use crate::{
     app::{Mail, soon},
@@ -10,7 +10,7 @@ use crate::{
     modal::Modal,
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
-use nuvora_core::view::{PickedFile, ScheduledSend};
+use nuvora_core::view::{PickedFile, SendState, UnsentSend};
 
 /// How long a sent message can be taken back.
 const UNDO: i64 = 10_000;
@@ -53,10 +53,10 @@ impl Mail {
     /// Take a queued message back and open it for writing.
     fn take_back(self, id: i64, origin: Option<i64>) {
         self.run(async move {
-            let send = host::cancel_scheduled(id).await?;
+            let send = host::take_back(id).await?;
             self.refresh();
             let send = send.ok_or("This message is already on its way.")?;
-            self.compose(Draft::from_scheduled(send, origin));
+            self.compose(Draft::from_queue(send, origin));
             Ok(())
         });
     }
@@ -599,36 +599,79 @@ pub fn UndoBar(mail: Mail, sent: Leaving) -> impl IntoView {
     }
 }
 
-/// Messages that wait for their hour, the soonest first.
+/// Messages that are not delivered. Those that need a person come first.
 #[component]
-pub fn ScheduledList(mail: Mail) -> impl IntoView {
+pub fn Outbox(mail: Mail) -> impl IntoView {
     move || {
-        let sends = mail.scheduled.get();
+        let sends = mail.unsent.get();
         if sends.is_empty() {
             return view! {
-                <div class="inbox-state"><span>"Nothing is scheduled."</span></div>
+                <div class="inbox-state"><span>"Everything is sent."</span></div>
             }
             .into_any();
         }
         let rows = sends
             .into_iter()
-            .map(|send| view! { <Waiting mail send /> })
+            .map(|send| view! { <Unsent mail send /> })
             .collect_view();
         view! { <ul class="scheduled-list">{rows}</ul> }.into_any()
     }
 }
 
 #[component]
-fn Waiting(mail: Mail, send: ScheduledSend) -> impl IntoView {
+fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
     let id = send.id;
-    let when = format::future_time(Local::at(send.send_at), Local::at(mail.now.get_untracked()));
+    let now = Local::at(mail.now.get_untracked());
+    let (icon, state) = match send.state {
+        SendState::Scheduled => (
+            Icon::Calendar,
+            format::future_time(Local::at(send.send_at), now),
+        ),
+        SendState::Waiting => (Icon::Clock, "Waiting for the server".into()),
+        SendState::Sending => (Icon::Send, "Sending…".into()),
+        SendState::Failed => (Icon::Alert, "Not sent".into()),
+        SendState::Unknown => (Icon::Alert, "May have been sent".into()),
+    };
+    let why = match send.state {
+        SendState::Unknown => Some(
+            "The connection broke while sending. Look in the Sent folder or ask the recipient \
+             before you send it again: it could arrive twice."
+                .into(),
+        ),
+        _ => send.error,
+    };
+    let stuck = matches!(send.state, SendState::Failed | SendState::Unknown);
     let subject = format::subject(&Some(send.message.subject));
     let from = mail.accounts.with_untracked(|accounts| {
         let mut accounts = accounts.iter().flatten();
         let account = accounts.find(|account| account.id == send.account_id)?;
         Some(format!("from {}", format::account_name(account)))
     });
-    let label = format!("Take back “{subject}”");
+    let action = |name: &'static str, run: Callback<()>| {
+        view! {
+            <button
+                type="button"
+                class="inbox-bulkbar__btn"
+                aria-label=format!("{name}: {subject}")
+                on:click=move |_| run.run(())
+            >
+                {name}
+            </button>
+        }
+    };
+    let again = stuck.then(|| {
+        action(
+            "Send again",
+            Callback::new(move |()| mail.run(host::retry_send(id))),
+        )
+    });
+    // It opens for writing instead of vanishing: this could be its only copy.
+    let back = (send.state != SendState::Sending).then(|| {
+        action(
+            "Take back",
+            Callback::new(move |()| mail.take_back(id, None)),
+        )
+    });
     view! {
         <li class="scheduled-row">
             <span
@@ -642,24 +685,15 @@ fn Waiting(mail: Mail, send: ScheduledSend) -> impl IntoView {
                         {format!("To: {}", send.message.to.join(", "))}
                     </span>
                     <span class="scheduled-row__when">
-                        <Glyph icon=Icon::Calendar size=12 />
-                        {when}
+                        <Glyph icon size=12 />
+                        {state}
                     </span>
                 </span>
-                <span class="scheduled-row__subject">{subject}</span>
+                <span class="scheduled-row__subject">{subject.clone()}</span>
                 {from.map(|from| view! { <span class="scheduled-row__from">{from}</span> })}
+                {why.map(|why| view! { <span class="scheduled-row__why">{why}</span> })}
             </span>
-            <span class="scheduled-row__actions">
-                // It opens for writing instead of vanishing: this could be its only copy.
-                <button
-                    type="button"
-                    class="inbox-bulkbar__btn"
-                    aria-label=label
-                    on:click=move |_| mail.take_back(id, None)
-                >
-                    "Take back"
-                </button>
-            </span>
+            <span class="scheduled-row__actions">{again} {back}</span>
         </li>
     }
 }

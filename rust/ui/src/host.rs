@@ -4,7 +4,7 @@ use nuvora_core::{
     ComposedMessage,
     view::{
         Autoconfig, FlagChanges, InboxRow, Lane, MailAccount, ManualAccount, MessageBody,
-        PickedFile, ReplyContext, ScheduledSend,
+        PickedFile, ReplyContext, UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -100,8 +100,8 @@ pub enum Scope {
     Lane(Lane),
     Folder(i64),
     Label(i64),
-    /// Messages that wait for their hour. They are not mail yet, so they have their own list.
-    Scheduled,
+    /// Messages that are not delivered. They are not mail yet, so they have their own list.
+    Outbox,
 }
 
 pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
@@ -128,7 +128,7 @@ pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
             let label_id = Some(id);
             call("list_label", Arguments { label_id, ..none }).await
         }
-        Scope::Scheduled => Ok(Vec::new()),
+        Scope::Outbox => Ok(Vec::new()),
     }
 }
 
@@ -264,12 +264,25 @@ pub async fn schedule(account: i64, message: ComposedMessage, at: i64) -> Answer
         .ok_or_else(|| "The message was not queued.".into())
 }
 
-pub async fn scheduled() -> Answer<Vec<ScheduledSend>> {
-    call("list_scheduled", Arguments::default()).await
+pub async fn unsent() -> Answer<Vec<UnsentSend>> {
+    call("list_unsent", Arguments::default()).await
+}
+
+/// Send again what did not go out.
+pub async fn retry_send(id: i64) -> Answer<()> {
+    let id = Some(id);
+    call(
+        "retry_send",
+        Arguments {
+            id,
+            ..Arguments::default()
+        },
+    )
+    .await
 }
 
 /// `None` when it is already on its way.
-pub async fn cancel_scheduled(id: i64) -> Answer<Option<ScheduledSend>> {
+pub async fn take_back(id: i64) -> Answer<Option<UnsentSend>> {
     let id = Some(id);
     call(
         "cancel_scheduled",
