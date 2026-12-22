@@ -409,10 +409,15 @@ pub async fn message_body(
     if !message.seen {
         change_flags(&app, &mail, message_id, Some(true), None)?;
     }
+    let body_html = message.html.as_deref().map(nuvora_mime::sanitize_html);
     Ok(MessageBody {
         id: message_id,
+        trackers: body_html
+            .as_deref()
+            .map(nuvora_mime::trackers)
+            .unwrap_or_default(),
         body_unavailable: message.fetched && message.html.is_none() && message.text.is_none(),
-        body_html: message.html.as_deref().map(nuvora_mime::sanitize_html),
+        body_html,
         body_text: message.text,
         fetched: message.fetched,
         attachments: message

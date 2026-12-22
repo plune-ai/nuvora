@@ -89,6 +89,9 @@
     row('Design review').click()
     const frame = await bodyShows('Please review the layout.')
     if (/<script/i.test(frame.srcdoc)) throw new Error('a script from the message was kept')
+    await until('the tracking pixel to be named', () =>
+      one('.msg-body .msg-body__banner')?.textContent.includes('1 tracking pixel (t.example.test)')
+    )
     await until('the opened message to be read', () =>
       row('Design review')?.querySelector('[aria-label="Mark as unread"]')
     )

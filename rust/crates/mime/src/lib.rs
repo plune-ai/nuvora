@@ -3,7 +3,7 @@
 
 mod html;
 
-pub use html::sanitize_html;
+pub use html::{sanitize_html, trackers};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mail_parser::{AddressList, Message, MessageParser, MessagePart};

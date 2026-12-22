@@ -68,7 +68,8 @@ async fn servers() -> Servers {
         state.add_folder("Sent", "\\Sent");
         state.add_folder("Drafts", "\\Drafts");
         state.add_folder("Archive", "\\Archive");
-        let html = "<p>Please review the layout.</p><script>document.title='x'</script>";
+        let html = "<p>Please review the layout.</p><script>document.title='x'</script>\
+                    <img src='https://t.example.test/open.gif' width=1 height=1>";
         let html_type = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n";
         state.deliver("INBOX", mail("Design review", html_type, html));
         let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";

@@ -3,6 +3,7 @@
 
 use crate::{Address, ComposedMessage};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +148,14 @@ pub struct AttachmentPreview {
     pub data_url: String,
 }
 
+/// Pictures that only tell the sender that the message was opened.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Trackers {
+    pub pixels: usize,
+    /// Whose they are, each once.
+    pub hosts: BTreeSet<String>,
+}
+
 /// A message as the reading pane shows it. The HTML is sanitized by the host.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,6 +166,7 @@ pub struct MessageBody {
     pub fetched: bool,
     pub body_unavailable: bool,
     pub attachments: Vec<AttachmentMeta>,
+    pub trackers: Trackers,
 }
 
 // Events
