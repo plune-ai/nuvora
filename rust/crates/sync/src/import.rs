@@ -1,4 +1,4 @@
-//! Mail and contacts from files of other programs. They stay on this computer.
+//! Mail, contacts and events from files of other programs. They stay on this computer.
 
 use crate::{Engine, Event, Failure, Result, pop3::read};
 use nuvora_core::view::{Contact, Imported};
@@ -14,7 +14,7 @@ use std::{
 const REFRESH: usize = 50;
 
 impl Engine {
-    /// Take in `.eml`, `.mbox` and `.vcf` files. The content decides what a file is. One file
+    /// Take in `.eml`, `.mbox`, `.vcf` and `.ics` files. The content decides what a file is. One file
     /// that cannot be read does not stop the others.
     pub async fn import(&self, account: i64, files: Vec<PathBuf>) -> Result<Imported> {
         self.account(account)?;
@@ -39,6 +39,12 @@ impl Engine {
                         let added = self.store(|store| store.import_contacts(account, &cards))?;
                         done.contacts += added;
                         done.known += cards.len() - added;
+                    }
+                    Part::Calendar(raw) => {
+                        let (added, known) = self.import_events(account, &raw)?;
+                        done.events += added;
+                        done.known += known;
+                        done.unreadable += usize::from(added + known == 0);
                     }
                     Part::Message(raw) => match self.import_message(account, raw).await? {
                         Some(true) => {
@@ -98,6 +104,7 @@ impl Engine {
 enum Part {
     Message(Vec<u8>),
     Contacts(Vec<u8>),
+    Calendar(Vec<u8>),
     Unreadable,
 }
 
@@ -111,9 +118,12 @@ fn parts(mut file: impl BufRead, mut take: impl FnMut(Part) -> bool) -> io::Resu
     let start = file.fill_buf()?;
     let start = start.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(start);
     let archive = start.starts_with(b"From ");
-    let contacts = start
-        .get(..11)
-        .is_some_and(|start| start.eq_ignore_ascii_case(b"BEGIN:VCARD"));
+    let begins = |text: &[u8]| {
+        start
+            .get(..text.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(text))
+    };
+    let (contacts, calendar) = (begins(b"BEGIN:VCARD"), begins(b"BEGIN:VCALENDAR"));
     let (mut line, mut part, mut too_large) = (Vec::new(), Vec::new(), false);
     let mut after_blank = true;
     let mut finish = |part: &mut Vec<u8>, too_large: &mut bool| {
@@ -122,9 +132,10 @@ fn parts(mut file: impl BufRead, mut take: impl FnMut(Part) -> bool) -> io::Resu
             return take(Part::Unreadable);
         }
         part.is_empty()
-            || take(match contacts {
-                true => Part::Contacts(part),
-                false => Part::Message(part),
+            || take(match (contacts, calendar) {
+                (true, _) => Part::Contacts(part),
+                (_, true) => Part::Calendar(part),
+                _ => Part::Message(part),
             })
     };
     loop {
@@ -190,6 +201,10 @@ mod tests {
         assert!(matches!(
             read_all(b"begin:vcard\n")[..],
             [Part::Contacts(_)]
+        ));
+        assert!(matches!(
+            read_all(b"\xEF\xBB\xBFBEGIN:VCALENDAR\r\n")[..],
+            [Part::Calendar(_)]
         ));
         assert!(read_all(b"").is_empty());
         let mut large = b"From a\n".to_vec();

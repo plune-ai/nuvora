@@ -36,6 +36,7 @@ struct ProfileLock(#[allow(dead_code)] File);
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             commands::autoconfig,
             commands::test_connection,
@@ -73,6 +74,12 @@ fn main() {
             commands::export_contacts,
             commands::back_up,
             commands::restore,
+            commands::list_events,
+            commands::save_event,
+            commands::delete_event,
+            commands::answer_event,
+            commands::invitation,
+            commands::take_invitation,
             commands::list_rules,
             commands::save_rule,
             commands::order_rules,

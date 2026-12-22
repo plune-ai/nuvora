@@ -7,9 +7,7 @@ fn main() -> ExitCode {
     }
     match nuvora_store::verify_shipped_schema() {
         Ok(count) => {
-            println!(
-                "Verified {count} legacy migrations and the inbox query on an in-memory database."
-            );
+            println!("Verified {count} migrations and the inbox query on an in-memory database.");
             ExitCode::SUCCESS
         }
         Err(error) => {

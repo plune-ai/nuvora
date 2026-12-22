@@ -12,16 +12,16 @@ pub fn focused(element: web_sys::Element) {
     });
 }
 
+/// The dialog itself, without a look of its own.
 #[component]
-pub fn Modal(
-    title: &'static str,
-    /// Classes of the box besides `compose`.
-    #[prop(default = "")]
-    class: &'static str,
+pub fn Dialog(
+    /// What a screen reader calls it.
+    label: &'static str,
+    #[prop(default = "compose-overlay")] class: &'static str,
     /// Nothing can be closed now.
     #[prop(into, default = Signal::stored(false))]
     busy: Signal<bool>,
-    /// The person wants to leave: the close button or `Escape`.
+    /// The person wants to leave with `Escape`.
     #[prop(into)]
     leave: Callback<()>,
     children: Children,
@@ -37,21 +37,39 @@ pub fn Modal(
             dialog.close();
         }
     });
-    let leave = move || {
-        if !busy.get_untracked() {
-            leave.run(());
-        }
-    };
     view! {
         <dialog
-            class="compose-overlay"
-            aria-label=title
+            class=class
+            aria-label=label
             node_ref=dialog
             on:cancel=move |event: web_sys::Event| {
                 event.prevent_default();
-                leave();
+                if !busy.get_untracked() {
+                    leave.run(());
+                }
             }
         >
+            {children()}
+        </dialog>
+    }
+}
+
+#[component]
+pub fn Modal(
+    title: &'static str,
+    /// Classes of the box besides `compose`.
+    #[prop(default = "")]
+    class: &'static str,
+    /// Nothing can be closed now.
+    #[prop(into, default = Signal::stored(false))]
+    busy: Signal<bool>,
+    /// The person wants to leave: the close button or `Escape`.
+    #[prop(into)]
+    leave: Callback<()>,
+    children: Children,
+) -> impl IntoView {
+    view! {
+        <Dialog label=title busy leave>
             <section class=format!("compose {class}")>
                 <header class="compose__header">
                     <span class="compose__title">{title}</span>
@@ -60,13 +78,13 @@ pub fn Modal(
                         class="compose__close"
                         aria-label="Close"
                         disabled=busy
-                        on:click=move |_| leave()
+                        on:click=move |_| leave.run(())
                     >
                         <Glyph icon=Icon::Close size=15 />
                     </button>
                 </header>
                 {children()}
             </section>
-        </dialog>
+        </Dialog>
     }
 }

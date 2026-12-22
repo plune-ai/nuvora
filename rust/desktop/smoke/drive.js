@@ -205,6 +205,28 @@
     await showing('Old mailbox')
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
+    if (leptos) await answerInvitation()
+  }
+
+  const everyDay = () =>
+    until('the event on every day of the week', () => {
+      const titles = all('.cal-card__title')
+      return titles.length === 7 && titles.every((e) => e.textContent === 'Stand-up') && titles[0]
+    })
+
+  async function answerInvitation() {
+    await click('the answer', () => named('.invite-card__btn', 'Accept'))
+    await until('the answer to stay', () => one('.invite-card__btn[aria-pressed="true"]'))
+    await click('the calendar', () => named('.sidebar__label', 'Calendar'))
+    await everyDay()
+    await click('the new event', () => named('.cal-new', 'New event'))
+    await type('.cal-modal input[placeholder="Add a title"]', 'Lunch')
+    one('.cal-modal button[type="submit"]').click()
+    await until('the event', () => named('.cal-card__title', 'Lunch'))
+    named('.cal-card__title', 'Lunch').closest('button').click()
+    await click('the delete button', () => named('.cal-btn', 'Delete'))
+    await until('the window to close', () => !one('.cal-modal'))
+    await everyDay()
   }
 
   // The server must hold one draft after this: the new one replaces the old one.
@@ -302,6 +324,15 @@
       await until('the stored rule', () => named('.rules__item-summary', ruleText))
       one('.compose__close').click()
       await until('the rules to close', () => !one('.rules'))
+      await click('the calendar', () => named('.sidebar__label', 'Calendar'))
+      ;(await everyDay()).closest('button').click()
+      await until('the stored answer', () => named('.cal-rsvp__btn--active', 'Going'))
+      one('.cal-modal__close').click()
+      await until('the event to close', () => !one('.cal-modal'))
+      await click('all accounts', () => named('.sidebar__label', 'All accounts'))
+      await until('the inbox', () => row('Design review'))
+      row('Design review').click()
+      await bodyShows('Please review the layout.')
       await pressKeys()
     }
     // The exported theme is imported once. A later choice must win over it.

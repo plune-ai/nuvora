@@ -2,6 +2,7 @@
 //! no function here opens a file or a connection.
 
 mod html;
+pub mod lines;
 mod vcard;
 
 pub use html::{sanitize_html, trackers};
@@ -368,5 +369,22 @@ Content-Type: multipart/mixed; boundary=mix\r\n\r\n\
             ));
         }
         let _ = parse_message(raw.as_bytes());
+    }
+
+    /// Some programs send the calendar part only as another form of the text.
+    #[test]
+    fn an_invitation_without_a_file_name_is_still_a_file() {
+        let raw = b"Content-Type: multipart/alternative; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/plain\r\n\r\nCome\r\n\
+            --b\r\nContent-Type: text/html\r\n\r\n<p>Come</p>\r\n\
+            --b\r\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\r\n\
+            Content-Transfer-Encoding: base64\r\n\r\nQkVHSU46VkNBTEVOREFS\r\n--b--\r\n";
+        let message = parse_message(raw).unwrap();
+        assert!(message.text.unwrap().trim() == "Come");
+        let [file] = &message.attachments[..] else {
+            panic!("{:?}", message.attachments);
+        };
+        assert_eq!(file.mime_type.as_deref(), Some("text/calendar"));
+        assert_eq!(file.content, b"BEGIN:VCALENDAR");
     }
 }

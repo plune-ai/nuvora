@@ -28,7 +28,7 @@ pub enum SendResult {
     Unknown,
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as i64)
@@ -78,12 +78,11 @@ impl Engine {
     /// Send again what was refused, or what may not have arrived.
     pub fn retry_send(&self, id: i64) -> Result<()> {
         self.store(|store| store.retry_send(id))?;
-        self.publish_outbox();
-        self.0.send.notify_one();
+        self.send_queued();
         Ok(())
     }
 
-    fn queue(
+    pub(crate) fn queue(
         &self,
         account: i64,
         mut message: ComposedMessage,
@@ -253,6 +252,12 @@ impl Engine {
             self.sync(account.id);
         }
         Ok(())
+    }
+
+    /// Something was put into the outbox: show it, and try to send it.
+    pub(crate) fn send_queued(&self) {
+        self.publish_outbox();
+        self.0.send.notify_one();
     }
 
     fn publish_outbox(&self) {

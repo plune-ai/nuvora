@@ -6,7 +6,8 @@
 //
 //   node scripts/smoke-desktop.mjs [path/to/binary built with --features smoke]
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -79,7 +80,7 @@ for (const [ui, args] of [
   } finally {
     // WebView2 helper processes may hold the profile for a moment after the window is gone.
     try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
     } catch (error) {
       console.warn(`Left the disposable profile behind: ${error.message}`)
     }

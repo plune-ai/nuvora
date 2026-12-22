@@ -1,6 +1,6 @@
 //! The writable mail profile: the shipped schema, applied in order and never edited.
 
-use crate::{LEGACY, MailStore, StoreError, applied_migrations};
+use crate::{MIGRATIONS, MailStore, StoreError, applied_migrations};
 use rusqlite::{Connection, params};
 use std::{path::Path, time::Duration};
 
@@ -34,7 +34,7 @@ pub(crate) fn migrate(db: &mut Connection) -> Result<(), StoreError> {
         )",
     )?;
     let applied = applied_migrations(db)?;
-    for (index, (name, sql)) in LEGACY.iter().enumerate().skip(applied) {
+    for (index, (name, sql)) in MIGRATIONS.iter().enumerate().skip(applied) {
         let step = db.transaction()?;
         step.execute_batch(sql)?;
         step.execute(
@@ -58,7 +58,7 @@ mod tests {
                 applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
         )
         .unwrap();
-        for (index, (name, sql)) in LEGACY.iter().enumerate().take(8) {
+        for (index, (name, sql)) in MIGRATIONS.iter().enumerate().take(8) {
             db.execute_batch(sql).unwrap();
             db.execute(
                 "INSERT INTO schema_migrations(version, name) VALUES (?1, ?2)",
@@ -73,7 +73,7 @@ mod tests {
         .unwrap();
         migrate(&mut db).unwrap();
         migrate(&mut db).unwrap();
-        assert_eq!(applied_migrations(&db).unwrap(), LEGACY.len());
+        assert_eq!(applied_migrations(&db).unwrap(), MIGRATIONS.len());
         let kept: i64 = db
             .query_row("SELECT count(*) FROM accounts", [], |row| row.get(0))
             .unwrap();
@@ -81,7 +81,7 @@ mod tests {
 
         db.execute(
             "INSERT INTO schema_migrations(version, name) VALUES (?1, 'future')",
-            [LEGACY.len() as i64 + 1],
+            [MIGRATIONS.len() as i64 + 1],
         )
         .unwrap();
         assert!(matches!(

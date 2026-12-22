@@ -1,5 +1,6 @@
 //! Contacts in vCard files, versions 2.1 to 4.0: the name, the addresses and the categories.
 
+use crate::lines::{escape, filled, lines, split, value_start};
 use mail_parser::decoders::charsets::charset_decoder;
 use std::fmt::Write;
 
@@ -79,66 +80,22 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
 
 /// All cards as one file that other programs read.
 pub fn write_vcards(cards: &[Card]) -> String {
-    let safe = |text: &str| {
-        let text = text.replace('\\', "\\\\").replace(',', "\\,");
-        let text = text.replace(';', "\\;").replace("\r\n", "\n");
-        text.replace(['\r', '\n'], "\\n")
-    };
     let mut file = String::new();
     for card in cards {
         // `N` has to be there in version 3, and nothing here knows which word is the family name.
-        let name = safe(card.name.as_deref().unwrap_or(&card.email));
+        let name = escape(card.name.as_deref().unwrap_or(&card.email));
         let _ = write!(
             file,
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{name}\r\nN:;{name};;;\r\nEMAIL:{}\r\n",
-            safe(&card.email)
+            escape(&card.email)
         );
         if !card.categories.is_empty() {
-            let names: Vec<_> = card.categories.iter().map(|name| safe(name)).collect();
+            let names: Vec<_> = card.categories.iter().map(|name| escape(name)).collect();
             let _ = write!(file, "CATEGORIES:{}\r\n", names.join(","));
         }
         file.push_str("END:VCARD\r\n");
     }
     file
-}
-
-fn filled(text: String) -> Option<String> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
-}
-
-/// Whole lines: a line that starts with a space goes on with the last one, and so does the line
-/// after a quoted-printable one that ends with `=`.
-fn lines(raw: &[u8]) -> Vec<Vec<u8>> {
-    let raw = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw);
-    let mut lines = Vec::<Vec<u8>>::new();
-    for line in raw.split(|&byte| byte == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        match (lines.last_mut(), line.first()) {
-            (Some(last), Some(b' ' | b'\t')) => last.extend(&line[1..]),
-            (Some(last), _) if last.ends_with(b"=") && is_quoted(last) => {
-                last.pop();
-                last.extend(line);
-            }
-            _ => lines.push(line.to_vec()),
-        }
-    }
-    lines
-}
-
-fn is_quoted(line: &[u8]) -> bool {
-    let head = &line[..value_start(line).unwrap_or(0)];
-    let head = String::from_utf8_lossy(head).to_uppercase();
-    head.contains("QUOTED-PRINTABLE")
-}
-
-/// The colon before the value. A parameter in quotes may hold one as well.
-fn value_start(line: &[u8]) -> Option<usize> {
-    let mut quoted = false;
-    line.iter().position(|&byte| {
-        quoted ^= byte == b'"';
-        byte == b':' && !quoted
-    })
 }
 
 /// Phones still write version 2.1, where a name in another script is quoted-printable.
@@ -171,30 +128,6 @@ fn decode(value: &[u8], parameters: &[&str]) -> String {
         Some(decoder) => decoder(&bytes),
         None => String::from_utf8_lossy(&bytes).into_owned(),
     }
-}
-
-/// Split at a separator that has no backslash before it, and take the backslashes away.
-fn split(value: &str, separator: Option<char>) -> Vec<String> {
-    let mut parts = vec![String::new()];
-    let mut chars = value.chars();
-    while let Some(c) = chars.next() {
-        let c = match c {
-            '\\' => match chars.next() {
-                Some('n' | 'N') => '\n',
-                Some(c) => c,
-                None => break,
-            },
-            c if Some(c) == separator => {
-                parts.push(String::new());
-                continue;
-            }
-            c => c,
-        };
-        if let Some(part) = parts.last_mut() {
-            part.push(c);
-        }
-    }
-    parts
 }
 
 #[cfg(test)]

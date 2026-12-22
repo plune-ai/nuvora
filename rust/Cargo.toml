@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 nuvora-auth = { path = "crates/auth" }
+nuvora-calendar = { path = "crates/calendar" }
 nuvora-conformance = { path = "crates/conformance" }
 nuvora-core = { path = "crates/core" }
 nuvora-imap = { path = "crates/imap" }
@@ -27,6 +28,7 @@ async-imap = { version = "0.12", default-features = false, features = ["runtime-
 base64 = "0.22"
 getrandom = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 keyring = "4.2"
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1"] }
 mail-parser = "1.0.1"
