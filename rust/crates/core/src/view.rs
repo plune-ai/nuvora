@@ -171,6 +171,20 @@ pub struct Contact {
     pub last_seen: Option<i64>,
 }
 
+/// How far the synchronization of an account is.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub account_id: i64,
+    /// `None` when the pass is over.
+    pub folder: Option<String>,
+    pub folder_index: usize,
+    pub folder_count: usize,
+    /// Messages of this folder stored so far.
+    pub stored: usize,
+    pub done: bool,
+}
+
 /// A web app that opens beside the mail.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
