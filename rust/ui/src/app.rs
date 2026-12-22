@@ -6,6 +6,7 @@ use crate::{
     draft::Draft,
     format,
     host::{self, Scope},
+    keys::{self, Keys},
     list::MessageList,
     reading::Conversation,
     search::{Files, Filters, Preview},
@@ -71,6 +72,9 @@ pub struct Mail {
     pub snoozing: RwSignal<Vec<i64>>,
     /// The last change of labels.
     pub labelled: RwSignal<Option<LabelsChanged>>,
+    /// The message to answer below its text, asked for with a key.
+    pub replying: RwSignal<Option<i64>>,
+    pub keys: RwSignal<Keys>,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -106,6 +110,8 @@ impl Mail {
             menu: RwSignal::new(None),
             snoozing: RwSignal::default(),
             labelled: RwSignal::new(None),
+            replying: RwSignal::new(None),
+            keys: RwSignal::new(keys::load()),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
@@ -136,6 +142,7 @@ impl Mail {
     /// Open what a row stands for: a draft to go on with, or mail to read.
     pub fn open_row(self, id: i64) {
         self.preview.set(None);
+        self.replying.set(None);
         if self.in_drafts() {
             self.resume(id);
         } else {
@@ -300,7 +307,7 @@ impl Mail {
     }
 
     /// The account a new message starts from: the one on screen, or the first.
-    fn sender(self) -> Option<i64> {
+    pub fn sender(self) -> Option<i64> {
         let accounts = self.accounts.get_untracked().unwrap_or_default();
         let shown = match self.scope.get_untracked() {
             Scope::Inbox(account) => account,
@@ -410,6 +417,7 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let searching = Memo::new(move |_| mail.query.with(|query| !query.is_empty()));
     let files = Memo::new(move |_| mail.finding_files());
     let field = NodeRef::<html::Input>::new();
+    keys::listen(mail, field);
     let scheduled =
         Memo::new(move |_| mail.scope.get() == Scope::Outbox && mail.query.with(String::is_empty));
     let choosing =

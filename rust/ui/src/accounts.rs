@@ -4,6 +4,7 @@ use crate::{
     app::{Mail, soon},
     format, host,
     icons::{Glyph, Icon},
+    keys::KeysWindow,
     modal::Modal,
     setup::{self, Field, Form, Origin},
     theme::Theme,
@@ -11,13 +12,17 @@ use crate::{
 use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::view::{Connection, MailAccount};
 
-/// The accounts window: closed, the list, or a new account.
+/// The window over the mail.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Window {
     #[default]
     Closed,
+    /// The accounts.
     List,
+    /// A new account.
     Add,
+    /// Keyboard shortcuts.
+    Keys,
 }
 
 /// The first screen, while there is no account.
@@ -43,6 +48,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
     let close = move |()| mail.window.set(Window::Closed);
     move || match mail.window.get() {
         Window::Closed => ().into_any(),
+        Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">

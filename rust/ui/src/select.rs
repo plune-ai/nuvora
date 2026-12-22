@@ -22,6 +22,10 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub fn ids(&self) -> Vec<i64> {
+        self.ids.iter().copied().collect()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty()
     }
@@ -60,7 +64,7 @@ impl Selection {
     /// What an action on the row `id` is about: the whole selection when the row is in it.
     fn targets(&self, id: i64) -> Vec<i64> {
         match self.contains(id) {
-            true => self.ids.iter().copied().collect(),
+            true => self.ids(),
             false => vec![id],
         }
     }
@@ -449,22 +453,18 @@ fn focus(element: Option<web_sys::Element>) {
 mod tests {
     use super::*;
 
-    fn ids(selection: &Selection) -> Vec<i64> {
-        selection.ids.iter().copied().collect()
-    }
-
     #[test]
     fn a_range_follows_the_order_on_screen_and_keeps_its_start() {
         let shown = [50, 40, 30, 20, 10];
         let mut selection = Selection::default();
         selection.extend(40, &shown);
-        assert_eq!(ids(&selection), [40]);
+        assert_eq!(selection.ids(), [40]);
         selection.extend(20, &shown);
-        assert_eq!(ids(&selection), [20, 30, 40]);
+        assert_eq!(selection.ids(), [20, 30, 40]);
         selection.extend(50, &shown);
-        assert_eq!(ids(&selection), [20, 30, 40, 50]);
+        assert_eq!(selection.ids(), [20, 30, 40, 50]);
         selection.toggle(30);
-        assert_eq!(ids(&selection), [20, 40, 50]);
+        assert_eq!(selection.ids(), [20, 40, 50]);
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         assert_eq!(selection.targets(2), [2]);
         // The start of the range left too, so the next one starts anew.
         selection.extend(3, &[1, 3]);
-        assert_eq!(ids(&selection), [1, 3]);
+        assert_eq!(selection.ids(), [1, 3]);
         assert_eq!(selection.targets(3), [1, 3]);
     }
 }
