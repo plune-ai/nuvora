@@ -60,6 +60,9 @@ impl Engine {
         if send_at <= now() {
             return Err(Failure::Refused("Choose a time in the future.".into()));
         }
+        // Nobody is looking when it leaves, so a wrong address must be said now.
+        nuvora_smtp::check_recipients(&message)
+            .map_err(|error| Failure::Refused(error.to_string()))?;
         let id = self.queue(account, message, Some(send_at))?;
         self.0.send.notify_one();
         Ok(id)

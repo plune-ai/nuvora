@@ -74,6 +74,24 @@ pub fn future_time(date: Local, now: Local) -> String {
     }
 }
 
+/// When the quoted message was written. In UTC, because its reader may be anywhere.
+pub fn full_date(at: i64) -> String {
+    let date = js_sys::Date::new(&(at as f64).into());
+    date.to_utc_string().into()
+}
+
+/// The value of an `<input type="datetime-local">`.
+pub fn local_input(at: Local) -> String {
+    let date = format!("{:04}-{:02}-{:02}", at.year, at.month + 1, at.day);
+    format!("{date}T{}", at.time())
+}
+
+/// The input has no time zone, and the browser reads such a text as local time.
+pub fn from_local_input(value: &str) -> Option<i64> {
+    let at = js_sys::Date::new(&value.into()).get_time();
+    at.is_finite().then_some(at as i64)
+}
+
 /// `820 B`, `4.2 KB`, `13 MB`.
 pub fn bytes(size: i64) -> String {
     if size < 1024 {

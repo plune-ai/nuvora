@@ -242,13 +242,13 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
             aria-setsize=total
             aria-current=move || selected.get().then_some("true")
             tabindex="0"
-            on:click=move |_| mail.open.set(Some(id))
+            on:click=move |_| mail.open_row(id)
             on:keydown=move |event| {
                 // A key pressed on a button inside the row belongs to that button.
                 let own = event.target() == event.current_target();
                 if own && matches!(event.key().as_str(), "Enter" | " ") {
                     event.prevent_default();
-                    mail.open.set(Some(id));
+                    mail.open_row(id);
                 }
             }
         >
@@ -310,15 +310,17 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                         ..FlagChanges::default()
                     })
                 ></button>
-                <button
-                    type="button"
-                    class="msg-row__move"
-                    aria-label="Archive"
-                    title="Archive"
-                    on:click=move |_| mail.run(host::move_to(id, "archive"))
-                >
-                    <Glyph icon=Icon::Inbox size=15 />
-                </button>
+                <Show when=move || !mail.in_drafts()>
+                    <button
+                        type="button"
+                        class="msg-row__move"
+                        aria-label="Archive"
+                        title="Archive"
+                        on:click=move |_| mail.run(host::move_to(id, "archive"))
+                    >
+                        <Glyph icon=Icon::Inbox size=15 />
+                    </button>
+                </Show>
                 <button
                     type="button"
                     class="msg-row__move"

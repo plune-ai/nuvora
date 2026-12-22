@@ -54,6 +54,7 @@ fn main() {
             commands::export_message,
             commands::send_message,
             commands::pick_attachments,
+            commands::draft_files,
             commands::save_draft,
             commands::delete_draft,
             commands::schedule_send,

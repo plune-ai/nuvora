@@ -485,6 +485,11 @@ async fn an_unknown_delivery_is_never_repeated_and_a_schedule_can_be_taken_back(
         .schedule(account, draft("changed my mind"), soon + 3_600_000)
         .unwrap();
     assert!(engine.schedule(account, draft("past"), 1).is_err());
+    let wrong = ComposedMessage {
+        cc: vec!["ann@".into()],
+        ..draft("wrong address")
+    };
+    assert!(engine.schedule(account, wrong, soon + 3_600_000).is_err());
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(world.smtp.state().accepted.len(), 1, "never sent twice");
     let back = engine.cancel_send(id).unwrap().unwrap();
