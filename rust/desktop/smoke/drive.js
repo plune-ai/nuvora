@@ -86,7 +86,10 @@
   async function addSignature() {
     await click('the signatures', () => named('.sidebar__label', 'Signatures'))
     await click('the new signature', () => named('.compose__attach', '+ New signature'))
-    const surface = await until('the editor', () => one('.sig-editor__surface'))
+    await until('the editor to take the focus', () =>
+      document.activeElement?.closest('.rules__editor')
+    )
+    const surface = one('.sig-editor__surface')
     surface.focus()
     document.execCommand('insertText', false, 'John Doe')
     one('.rules__toggle input').click()

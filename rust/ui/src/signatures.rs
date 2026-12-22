@@ -3,7 +3,7 @@
 use crate::{
     app::{Mail, soon},
     format, host,
-    modal::Modal,
+    modal::{Modal, focused},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::Signature;
@@ -235,7 +235,7 @@ fn Editor(
                     class="compose__input"
                     placeholder="Untitled signature"
                     value=first.with_value(|first| first.name.clone())
-                    autofocus
+                    use:focused
                     on:input:target=move |event| {
                         let name = event.target().value();
                         draft.update(|draft| draft.name = name);

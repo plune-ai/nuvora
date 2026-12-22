@@ -7,7 +7,7 @@ use crate::{
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
-    modal::Modal,
+    modal::{Modal, focused},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::{
@@ -410,7 +410,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                             <button
                                 type="button"
                                 class="compose__send"
-                                autofocus
+                                use:focused
                                 on:click=move |_| leaving.set(false)
                             >
                                 "Keep writing"
