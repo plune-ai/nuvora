@@ -62,13 +62,13 @@ impl MailStore {
             .query_row(
                 "SELECT m.account_id, f.name, m.uid, f.uid_validity, m.seen, m.flagged
                  FROM messages m JOIN folders f ON f.id = m.folder_id
-                 WHERE m.id = ?1 AND m.uid IS NOT NULL",
+                 WHERE m.id = ?1",
                 [message],
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
                         row.get::<_, String>(1)?,
-                        row.get::<_, u32>(2)?,
+                        row.get::<_, Option<u32>>(2)?,
                         row.get::<_, Option<u32>>(3)?,
                         row.get::<_, bool>(4)?,
                         row.get::<_, bool>(5)?,
@@ -99,18 +99,21 @@ impl MailStore {
             "UPDATE messages SET seen = ?2, flagged = ?3 WHERE id = ?1",
             params![message, now.seen, now.flagged],
         )?;
-        enqueue(
-            &tx,
-            account,
-            "flag",
-            &Operation::Flag {
-                folder,
-                uid,
-                add,
-                remove,
-                uid_validity,
-            },
-        )?;
+        // Mail from a file is on no server.
+        if let Some(uid) = uid {
+            enqueue(
+                &tx,
+                account,
+                "flag",
+                &Operation::Flag {
+                    folder,
+                    uid,
+                    add,
+                    remove,
+                    uid_validity,
+                },
+            )?;
+        }
         tx.commit()?;
         Ok(Some(now))
     }
@@ -200,14 +203,23 @@ impl MailStore {
                 |row| row.get(0),
             )
             .optional()?;
-        match target {
-            Some(folder) => self.move_to_folder(message, folder),
-            None => Ok(false),
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        if self.move_to_folder(message, target)? {
+            return Ok(true);
         }
+        // Nobody else will ever empty the Trash of mail from a file.
+        Ok(role == FolderRole::Trash
+            && self.db.execute(
+                "DELETE FROM messages WHERE id = ?1 AND uid IS NULL",
+                [message],
+            )? > 0)
     }
 
     /// Move a message to another folder of the same account. The row disappears now; the
-    /// target folder's next synchronization brings it back under its new UID.
+    /// target folder's next synchronization brings it back under its new UID. Mail from a file
+    /// is on no server and only changes its place here.
     pub fn move_to_folder(&mut self, message: i64, target: i64) -> Result<bool, StoreError> {
         let tx = self.db.transaction()?;
         let row = tx
@@ -215,13 +227,13 @@ impl MailStore {
                 "SELECT m.account_id, src.name, m.uid, src.uid_validity, dst.name
                  FROM messages m JOIN folders src ON src.id = m.folder_id
                  JOIN folders dst ON dst.id = ?2 AND dst.account_id = m.account_id
-                 WHERE m.id = ?1 AND m.uid IS NOT NULL AND dst.id <> src.id",
+                 WHERE m.id = ?1 AND dst.id <> src.id",
                 params![message, target],
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
                         row.get::<_, String>(1)?,
-                        row.get::<_, u32>(2)?,
+                        row.get::<_, Option<u32>>(2)?,
                         row.get::<_, Option<u32>>(3)?,
                         row.get::<_, String>(4)?,
                     ))
@@ -230,6 +242,14 @@ impl MailStore {
             .optional()?;
         let Some((account, source_folder, uid, uid_validity, target_folder)) = row else {
             return Ok(false);
+        };
+        let Some(uid) = uid else {
+            tx.execute(
+                "UPDATE messages SET folder_id = ?2 WHERE id = ?1",
+                [message, target],
+            )?;
+            tx.commit()?;
+            return Ok(true);
         };
         tx.execute("DELETE FROM messages WHERE id = ?1", [message])?;
         enqueue(

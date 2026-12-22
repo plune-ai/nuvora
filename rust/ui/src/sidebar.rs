@@ -135,54 +135,16 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
             </button>
 
             <div class="sidebar__footer">
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::List)
-                >
-                    <Glyph icon=Icon::User class="sidebar__icon" />
-                    <span class="sidebar__label">"Accounts"</span>
-                </button>
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::Add)
-                >
-                    <Glyph icon=Icon::Plus class="sidebar__icon" />
-                    <span class="sidebar__label">"Add account…"</span>
-                </button>
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::Contacts)
-                >
-                    <Glyph icon=Icon::People class="sidebar__icon" />
-                    <span class="sidebar__label">"Contacts"</span>
-                </button>
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::Rules)
-                >
-                    <Glyph icon=Icon::Filter class="sidebar__icon" />
-                    <span class="sidebar__label">"Rules"</span>
-                </button>
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::Signatures)
-                >
-                    <Glyph icon=Icon::Pen class="sidebar__icon" />
-                    <span class="sidebar__label">"Signatures"</span>
-                </button>
-                <button
-                    type="button"
-                    class="sidebar__item"
-                    on:click=move |_| mail.window.set(Window::Keys)
-                >
-                    <Glyph icon=Icon::Keyboard class="sidebar__icon" />
-                    <span class="sidebar__label">"Shortcuts"</span>
-                </button>
+                {WINDOWS.map(|(window, icon, label)| view! {
+                    <button
+                        type="button"
+                        class="sidebar__item"
+                        on:click=move |_| mail.window.set(window)
+                    >
+                        <Glyph icon=icon class="sidebar__icon" />
+                        <span class="sidebar__label">{label}</span>
+                    </button>
+                }).collect_view()}
                 <button
                     type="button"
                     class="sidebar__item"
@@ -198,6 +160,17 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
         </nav>
     }
 }
+
+const WINDOWS: [(Window, Icon, &str); 8] = [
+    (Window::List, Icon::User, "Accounts"),
+    (Window::Add, Icon::Plus, "Add account…"),
+    (Window::Contacts, Icon::People, "Contacts"),
+    (Window::Rules, Icon::Filter, "Rules"),
+    (Window::Signatures, Icon::Pen, "Signatures"),
+    (Window::Import, Icon::Download, "Import…"),
+    (Window::Backup, Icon::Box, "Backup…"),
+    (Window::Keys, Icon::Keyboard, "Shortcuts"),
+];
 
 /// One place to go to. The badge is a bare number, so a screen reader hears what it counts.
 #[component]

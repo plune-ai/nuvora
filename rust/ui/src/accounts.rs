@@ -3,6 +3,7 @@
 use crate::{
     app::{Mail, soon},
     contacts::ContactsWindow,
+    data::{BackupWindow, ImportWindow},
     format, host,
     icons::{Glyph, Icon},
     keys::KeysWindow,
@@ -29,6 +30,8 @@ pub enum Window {
     Signatures,
     Contacts,
     Rules,
+    Import,
+    Backup,
 }
 
 /// The first screen, while there is no account.
@@ -45,6 +48,13 @@ pub fn Welcome(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                 {move || theme.get().label()}
             </button>
             <Wizard mail />
+            <button
+                type="button"
+                class="compose__attach"
+                on:click=move |_| mail.window.set(Window::Backup)
+            >
+                "Restore a backup…"
+            </button>
         </main>
     }
 }
@@ -58,6 +68,8 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
+        Window::Import => view! { <ImportWindow mail leave=close /> }.into_any(),
+        Window::Backup => view! { <BackupWindow leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">

@@ -218,6 +218,9 @@ impl Engine {
         if folder.name == name {
             return Ok(());
         }
+        if folder.is_local() {
+            return Ok(self.store(|store| store.rename_folder(folder.id, name))?);
+        }
         self.check_settled(folder.id)?;
         let account = self.account(folder.account_id)?;
         with_reader!(self, account, |client| client
@@ -245,6 +248,9 @@ impl Engine {
         };
         if folder.role.is_some() || folder.name.eq_ignore_ascii_case("INBOX") {
             return Err(Failure::Refused("This folder cannot be deleted.".into()));
+        }
+        if folder.is_local() {
+            return Ok(self.store(|store| store.delete_folder(folder.id))?);
         }
         self.check_settled(folder.id)?;
         let account = self.account(folder.account_id)?;

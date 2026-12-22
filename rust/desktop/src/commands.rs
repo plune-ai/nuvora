@@ -3,19 +3,20 @@
 //! Commands that only touch the store run on Tauri's worker threads (`async`), never on the
 //! thread that draws the window.
 
-use crate::events::emit;
+use crate::{events::emit, windows::Profile};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
         AttachmentMeta, AttachmentPreview, Autoconfig, Contact, FlagChanges, FlagsChanged,
-        InboxRow, LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
-        Removed, ReplyContext, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState,
-        Server, Signature, UnsentSend,
+        Imported, InboxRow, LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody,
+        PickedFile, Removed, ReplyContext, Rule, RuleAction, RuleCondition, RuleRun, RuleValue,
+        SendState, Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
+use nuvora_mime::{Card, write_vcards};
 use nuvora_net::Tls;
 use nuvora_pop3::{Error as Pop3Error, Pop3Client};
 use nuvora_providers::Source;
@@ -588,6 +589,73 @@ pub async fn send_message(
         ),
         Err(error) => failed("permanent", error.to_string()),
     })
+}
+
+#[tauri::command]
+pub async fn import_files(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+    account_id: i64,
+) -> Result<Option<Imported>> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title("Import mail or contacts")
+        .add_filter("Mail and contacts", &["eml", "mbox", "mbx", "vcf"])
+        .add_filter("All files", &["*"]);
+    let Some(files) = dialog.pick_files().await else {
+        return Ok(None);
+    };
+    let files = files.iter().map(|file| file.path().to_owned()).collect();
+    let done = mail.engine.import(account_id, files).await;
+    done.map(Some).map_err(text)
+}
+
+#[tauri::command]
+pub async fn export_contacts(window: WebviewWindow, mail: State<'_, Mail>) -> Result<Saved> {
+    let contacts = mail.engine.store(|store| store.contacts()).map_err(text)?;
+    let cards = contacts.into_iter().map(|contact| Card {
+        name: contact.name,
+        email: contact.email,
+        categories: contact.groups,
+    });
+    let cards: Vec<_> = cards.collect();
+    save_as(&window, "contacts.vcf", write_vcards(&cards).as_bytes()).await
+}
+
+/// Ask for a folder, and copy the profile into a new one inside it.
+#[tauri::command]
+pub async fn back_up(window: WebviewWindow, profile: State<'_, Profile>) -> Result<Option<String>> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title("Where to put the backup");
+    let Some(folder) = dialog.pick_folder().await else {
+        return Ok(None);
+    };
+    let profile = profile.0.clone();
+    let work = move || nuvora_store::back_up(&profile, folder.path());
+    let path = tokio::task::spawn_blocking(work).await.map_err(text)?;
+    Ok(Some(path.map_err(text)?.to_string_lossy().into_owned()))
+}
+
+/// Ask for a backup and check it, then start again with it. `false` when nothing was chosen.
+#[tauri::command]
+pub async fn restore(
+    app: AppHandle,
+    window: WebviewWindow,
+    profile: State<'_, Profile>,
+) -> Result<bool> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title("Choose the folder of a backup");
+    let Some(folder) = dialog.pick_folder().await else {
+        return Ok(false);
+    };
+    let profile = profile.0.clone();
+    let work = move || nuvora_store::stage_restore(folder.path(), &profile);
+    let staged = tokio::task::spawn_blocking(work).await.map_err(text)?;
+    staged.map_err(text)?;
+    app.request_restart();
+    Ok(true)
 }
 
 #[tauri::command]

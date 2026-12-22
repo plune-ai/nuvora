@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod backup;
 mod bodies;
 mod contacts;
 mod lists;
@@ -15,9 +16,10 @@ mod signatures;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};
+pub use backup::{ATTACHMENTS, BackupError, DATABASE, back_up, finish_restore, stage_restore};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
 pub use lists::{InboxCursor, InboxPage};
-pub use mailbox::{FolderRecord, FolderState};
+pub use mailbox::{FolderRecord, FolderState, IMPORTED};
 pub use nuvora_core::view::{
     AttachmentSearchHit, InboxRow, Lane, LocalFlags, MailAccount, MailFolder, MailLabel,
     SearchFilters,

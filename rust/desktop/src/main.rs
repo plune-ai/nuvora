@@ -17,6 +17,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use tauri::{Manager, WebviewWindowBuilder};
 
@@ -68,6 +69,10 @@ fn main() {
             commands::list_contacts,
             commands::save_contact,
             commands::delete_contact,
+            commands::import_files,
+            commands::export_contacts,
+            commands::back_up,
+            commands::restore,
             commands::list_rules,
             commands::save_rule,
             commands::order_rules,
@@ -136,17 +141,26 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     } = setup;
     std::fs::create_dir_all(&profile)?;
     let lock = File::create(profile.join("lock"))?;
-    lock.try_lock()
-        .map_err(|_| "Nuvora is already running with this profile.")?;
+    // After a restore the app starts again while the last one is still closing.
+    let free = (0..30).any(|_| {
+        lock.try_lock().is_ok() || {
+            std::thread::sleep(Duration::from_millis(100));
+            false
+        }
+    });
+    if !free {
+        return Err("Nuvora is already running with this profile.".into());
+    }
     app.manage(ProfileLock(lock));
+    nuvora_store::finish_restore(&profile)?;
 
     let http = nuvora_net::http()?;
-    let store = MailStore::open_profile(profile.join("mail.sqlite"))?;
+    let store = MailStore::open_profile(profile.join(nuvora_store::DATABASE))?;
     let engine = Engine::new(
         store,
         tls.clone(),
         Auth::new(secrets, http.clone()),
-        profile.join("attachments"),
+        profile.join(nuvora_store::ATTACHMENTS),
     );
     app.manage(Mail::new(engine.clone(), tls, http));
     events::forward(app.handle().clone(), &engine);

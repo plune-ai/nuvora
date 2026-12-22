@@ -235,6 +235,17 @@ pub enum RuleAction {
     Delete,
 }
 
+/// What came out of files from other programs.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Imported {
+    pub messages: usize,
+    pub contacts: usize,
+    /// Here already.
+    pub known: usize,
+    /// Neither mail nor a contact, or damaged.
+    pub unreadable: usize,
+}
+
 /// What the rules did.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RuleRun {

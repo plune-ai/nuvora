@@ -231,7 +231,7 @@ async fn find(client: &mut Pop3Client, uid: u32) -> Result<Option<u32>> {
     Ok(found.map(|(number, _)| number))
 }
 
-fn read(raw: &[u8], whole: bool, size: usize) -> (Envelope, Option<ParsedMessage>) {
+pub(crate) fn read(raw: &[u8], whole: bool, size: usize) -> (Envelope, Option<ParsedMessage>) {
     let message = whole.then(|| parse_message(raw)).flatten();
     let envelope = Envelope {
         headers: match &message {

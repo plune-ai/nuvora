@@ -27,6 +27,16 @@ pub struct FolderRecord {
     pub initial_synced: bool,
 }
 
+/// Where mail from files goes.
+pub const IMPORTED: &str = "Imported";
+
+impl FolderRecord {
+    /// The server has never heard of it.
+    pub fn is_local(&self) -> bool {
+        self.uid_validity.is_none()
+    }
+}
+
 impl MailStore {
     pub fn folder(&self, id: i64) -> Result<Option<FolderRecord>, StoreError> {
         self.find_folder("id = ?1", [id])
@@ -198,11 +208,59 @@ impl MailStore {
         Ok(ids)
     }
 
+    /// Store a message from a file. `None` when it is here already. It has no UID: no server
+    /// knows about it, so no change of it is sent anywhere.
+    pub fn import_message(
+        &mut self,
+        account: i64,
+        mut envelope: Envelope,
+    ) -> Result<Option<i64>, StoreError> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO folders(account_id, name) VALUES (?1, ?2)",
+            params![account, IMPORTED],
+        )?;
+        let folder = self.folder_named(account, IMPORTED)?;
+        let folder = folder.ok_or(StoreError::Missing)?;
+        let tx = self.db.transaction()?;
+        let headers = &envelope.headers;
+        let known: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE folder_id = ?1 AND CASE
+                 WHEN ?2 IS NULL THEN message_id IS NULL AND date IS ?3 AND subject IS ?4
+                   AND size IS ?5
+                 ELSE message_id = ?2 END)",
+            params![
+                folder.id,
+                headers.message_id,
+                headers.date,
+                headers.subject,
+                envelope.size
+            ],
+            |row| row.get(0),
+        )?;
+        if known {
+            return Ok(None);
+        }
+        // An archive is not a pile of new mail.
+        envelope.flags.seen = true;
+        envelope.uid = 0;
+        let id = save_envelopes(&tx, &folder, &[envelope])?[0];
+        tx.execute("UPDATE messages SET uid = NULL WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
     pub fn rename_folder(&self, folder: i64, name: &str) -> Result<(), StoreError> {
         self.db.execute(
             "UPDATE folders SET name = ?2 WHERE id = ?1",
             params![folder, name],
         )?;
+        Ok(())
+    }
+
+    /// Forget a folder with its mail.
+    pub fn delete_folder(&self, folder: i64) -> Result<(), StoreError> {
+        self.db
+            .execute("DELETE FROM folders WHERE id = ?1", [folder])?;
         Ok(())
     }
 
@@ -224,7 +282,22 @@ impl MailStore {
         let mut pruned = 0;
         for (id, name) in local {
             if !listed.iter().any(|mailbox| mailbox.name == name) {
-                pruned += tx.execute("DELETE FROM folders WHERE id = ?1", [id])?;
+                pruned += 1;
+                // Mail from files is only here, so it stays, in a folder that is only here.
+                tx.execute(
+                    "DELETE FROM messages WHERE folder_id = ?1 AND uid IS NOT NULL",
+                    [id],
+                )?;
+                tx.execute(
+                    "UPDATE folders SET uid_validity = NULL, uid_next = NULL, highest_modseq = NULL,
+                         sync_cursor = NULL, initial_synced = 0, role = NULL WHERE id = ?1",
+                    [id],
+                )?;
+                tx.execute(
+                    "DELETE FROM folders WHERE id = ?1
+                       AND NOT EXISTS (SELECT 1 FROM messages WHERE folder_id = ?1)",
+                    [id],
+                )?;
             }
         }
         tx.commit()?;

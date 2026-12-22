@@ -87,6 +87,35 @@ impl MailStore {
         Ok(true)
     }
 
+    /// Contacts from a file. Returns how many were new. One that is here already gets the
+    /// groups, and the name if it has none.
+    pub fn import_contacts(&mut self, account: i64, list: &[Contact]) -> Result<usize, StoreError> {
+        let mut known: HashMap<String, Contact> = self
+            .contacts()?
+            .into_iter()
+            .filter(|contact| contact.account_id == account)
+            .map(|contact| (contact.email.clone(), contact))
+            .collect();
+        let before = known.len();
+        for contact in list {
+            let email = contact.email.trim().to_lowercase();
+            let own = known.entry(email.clone()).or_insert_with(|| Contact {
+                account_id: account,
+                email,
+                ..Contact::default()
+            });
+            if own.name.is_none() {
+                own.name.clone_from(&contact.name);
+            }
+            own.groups.extend_from_slice(&contact.groups);
+        }
+        let added = known.len() - before;
+        for contact in known.values() {
+            self.save_contact(contact)?;
+        }
+        Ok(added)
+    }
+
     pub fn delete_contact(&mut self, id: i64) -> Result<(), StoreError> {
         let tx = self.db.transaction()?;
         tx.execute("DELETE FROM contacts WHERE id = ?1", [id])?;
@@ -104,6 +133,38 @@ mod tests {
     use super::*;
     use crate::fixture;
     use rusqlite::Connection;
+
+    #[test]
+    fn contacts_from_a_file_join_the_known_ones() {
+        let mut store = fixture(Connection::open_in_memory().unwrap()).unwrap();
+        store
+            .db
+            .execute_batch(
+                "INSERT INTO accounts(id,email,provider,auth_type) VALUES
+                   (1,'a@example.test','imap','password');
+                 INSERT INTO contacts(account_id,email,name) VALUES
+                   (1,'ann@example.test','Ann'),(1,'bo@example.test',NULL);",
+            )
+            .unwrap();
+        let card = |name: &str, email: &str| Contact {
+            name: Some(name.into()),
+            email: email.into(),
+            groups: vec!["Work".into()],
+            ..Contact::default()
+        };
+        let cards = [
+            card("Other", "ANN@example.test"),
+            card("Bo", "bo@example.test"),
+            card("New", "new@example.test"),
+            card("Again", "New@example.test"),
+        ];
+        assert_eq!(store.import_contacts(1, &cards).unwrap(), 1);
+        assert_eq!(store.import_contacts(1, &cards).unwrap(), 0);
+        let list = store.contacts().unwrap();
+        let names: Vec<_> = list.iter().map(|contact| contact.name.as_deref()).collect();
+        assert_eq!(names, [Some("Ann"), Some("Bo"), Some("New")]);
+        assert!(list.iter().all(|contact| contact.groups == ["Work"]));
+    }
 
     #[test]
     fn contacts_count_their_mail_and_groups_live_with_their_members() {
