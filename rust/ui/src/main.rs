@@ -2,6 +2,7 @@
 
 mod accounts;
 mod app;
+mod apps;
 mod calendar;
 mod compose;
 mod contacts;

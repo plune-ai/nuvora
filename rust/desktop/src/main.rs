@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod apps;
 mod commands;
 mod events;
 #[cfg(feature = "smoke")]
@@ -36,7 +37,6 @@ struct ProfileLock(#[allow(dead_code)] File);
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             commands::autoconfig,
             commands::test_connection,
@@ -85,6 +85,10 @@ fn main() {
             commands::order_rules,
             commands::delete_rule,
             commands::run_rules,
+            apps::list_apps,
+            apps::save_app,
+            apps::delete_app,
+            apps::open_app,
             commands::list_signatures,
             commands::save_signature,
             commands::delete_signature,
@@ -163,6 +167,8 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
 
     let http = nuvora_net::http()?;
     let store = MailStore::open_profile(profile.join(nuvora_store::DATABASE))?;
+    store.add_known_apps()?;
+    apps::forget_deleted(&profile, &store.web_apps()?);
     let engine = Engine::new(
         store,
         tls.clone(),

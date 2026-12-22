@@ -29,12 +29,12 @@ nuvora-providers.workspace = true
 nuvora-smtp.workspace = true
 nuvora-store.workspace = true
 nuvora-sync.workspace = true
+notify-rust = "4.19.1"
 open = "5.4.5"
 reqwest.workspace = true
 rfd = "0.18"
 serde.workspace = true
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
-tauri-plugin-notification = "2.8.1"
 tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

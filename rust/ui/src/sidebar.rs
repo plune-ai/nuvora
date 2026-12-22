@@ -3,6 +3,7 @@
 use crate::{
     accounts::Window,
     app::{Mail, soon},
+    apps::Apps,
     format,
     host::{self, Scope},
     icons::{Glyph, Icon},
@@ -137,6 +138,8 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                 <span class="sidebar__label">"More lanes"</span>
             </button>
 
+            <Apps mail />
+
             <div class="sidebar__footer">
                 {WINDOWS.map(|(window, icon, label)| view! {
                     <button
@@ -164,12 +167,13 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
     }
 }
 
-const WINDOWS: [(Window, Icon, &str); 8] = [
+const WINDOWS: [(Window, Icon, &str); 9] = [
     (Window::List, Icon::User, "Accounts"),
     (Window::Add, Icon::Plus, "Add account…"),
     (Window::Contacts, Icon::People, "Contacts"),
     (Window::Rules, Icon::Filter, "Rules"),
     (Window::Signatures, Icon::Pen, "Signatures"),
+    (Window::Apps, Icon::Monitor, "Apps…"),
     (Window::Import, Icon::Download, "Import…"),
     (Window::Backup, Icon::Box, "Backup…"),
     (Window::Keys, Icon::Keyboard, "Shortcuts"),

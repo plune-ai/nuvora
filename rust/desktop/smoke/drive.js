@@ -153,6 +153,32 @@
     )
   }
 
+  // It stays for the second launch. Its window is not opened: there is no network here.
+  async function addApp() {
+    await click('the apps', () => named('.sidebar__label', 'Apps…'))
+    await until('the known apps', () => named('.rules__item-name', 'Slack'))
+    await click('the new app', () => named('.compose__attach', '+ Add app'))
+    await until('the fields', () => all('.rules__editor input').length === 3)
+    const [name, address] = all('.rules__editor input')
+    for (const [field, text] of [
+      [name, 'Notes'],
+      [address, 'http://notes.example.test']
+    ]) {
+      field.value = text
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    one('.rules__editor .compose__send').click()
+    await until('the refusal', () => one('.compose__error')?.textContent.includes('https://'))
+    address.value = 'notes.example.test'
+    address.dispatchEvent(new Event('input', { bubbles: true }))
+    one('.rules__editor .compose__send').click()
+    await until('the app in the list', () =>
+      named('.rules__item-summary', 'https://notes.example.test/')
+    )
+    one('.compose__close').click()
+    await until('the app in the sidebar', () => named('.sidebar__label', 'Notes'))
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
@@ -176,6 +202,7 @@
     await showing('Design review')
 
     if (leptos) await sortMail()
+    if (leptos) await addApp()
     if (leptos) await completeRecipient()
     if (leptos) await addSignature()
     await compose('Smoke draft', 'Not finished yet.')
@@ -324,6 +351,7 @@
       await until('the stored rule', () => named('.rules__item-summary', ruleText))
       one('.compose__close').click()
       await until('the rules to close', () => !one('.rules'))
+      await until('the stored app', () => named('.sidebar__label', 'Notes'))
       await click('the calendar', () => named('.sidebar__label', 'Calendar'))
       ;(await everyDay()).closest('button').click()
       await until('the stored answer', () => named('.cal-rsvp__btn--active', 'Going'))

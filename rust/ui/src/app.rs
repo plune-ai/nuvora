@@ -17,8 +17,9 @@ use crate::{
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged, InboxRow,
+    AppUnread, AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged, InboxRow,
     LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature, UnsentSend,
+    WebApp,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -79,6 +80,9 @@ pub struct Mail {
     pub signatures: RwSignal<Vec<Signature>>,
     pub contacts: RwSignal<Vec<Contact>>,
     pub rules: RwSignal<Vec<Rule>>,
+    pub apps: RwSignal<Vec<WebApp>>,
+    /// By the id of the app.
+    pub app_unread: RwSignal<BTreeMap<String, i64>>,
     /// The calendar has changed.
     pub events: Trigger,
     /// The message being written.
@@ -121,6 +125,8 @@ impl Mail {
             signatures: RwSignal::default(),
             contacts: RwSignal::default(),
             rules: RwSignal::default(),
+            apps: RwSignal::default(),
+            app_unread: RwSignal::default(),
             events: Trigger::new(),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
@@ -357,6 +363,11 @@ pub fn App() -> impl IntoView {
     host::on("sync:progress", move |_: IgnoredAny| mail.refresh());
     host::on("mail:unsnoozed", move |_: IgnoredAny| mail.refresh());
     host::on("outbox:changed", move |_: IgnoredAny| mail.refresh());
+    host::on("app:unread", move |unread: AppUnread| {
+        mail.app_unread.update(|all| {
+            all.insert(unread.app_id, unread.count);
+        });
+    });
     host::on("sync:connection", move |state| connection.set(state));
     host::on("mail:flags", move |changed: FlagsChanged| {
         mail.rows.update(|rows| {
@@ -411,6 +422,7 @@ pub fn App() -> impl IntoView {
     mail.load_accounts();
     mail.load_signatures();
     mail.load_rules();
+    mail.load_apps();
     let alone = host::lone_message();
     if alone.is_some() {
         mail.open.set(alone);

@@ -2,6 +2,7 @@
 
 use crate::{
     app::{Mail, soon},
+    apps::AppsWindow,
     contacts::ContactsWindow,
     data::{BackupWindow, ImportWindow},
     format, host,
@@ -30,6 +31,7 @@ pub enum Window {
     Signatures,
     Contacts,
     Rules,
+    Apps,
     Import,
     Backup,
 }
@@ -68,6 +70,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
+        Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Import => view! { <ImportWindow mail leave=close /> }.into_any(),
         Window::Backup => view! { <BackupWindow leave=close /> }.into_any(),
         Window::Add => view! {
