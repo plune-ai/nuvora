@@ -187,7 +187,8 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     };
     let mut main = windows::window(app, "main", page, &profile)
         .title("Nuvora")
-        .inner_size(1280.0, 800.0);
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(360.0, 480.0);
     if let Some(script) = legacy_theme_script(&profile) {
         main = main.initialization_script(script);
     }
