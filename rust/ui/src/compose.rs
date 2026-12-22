@@ -3,14 +3,17 @@
 
 use crate::{
     app::{Mail, soon},
-    draft::{Draft, Reply},
+    draft::{Draft, Reply, Signed},
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
     modal::Modal,
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
-use nuvora_core::view::{PickedFile, SendState, UnsentSend};
+use nuvora_core::{
+    ComposedMessage,
+    view::{PickedFile, SendState, Signature, UnsentSend},
+};
 
 /// How long a sent message can be taken back.
 const UNDO: i64 = 10_000;
@@ -36,12 +39,21 @@ fn now() -> i64 {
 }
 
 impl Mail {
+    fn finished(self, draft: &Draft) -> ComposedMessage {
+        self.signatures.with_untracked(|known| draft.message(known))
+    }
+
+    fn unsigned(self, draft: Draft) -> Draft {
+        self.signatures
+            .with_untracked(|known| draft.unsigned(known))
+    }
+
     /// Queue the message. It leaves when the undo time is over, and the queue survives a restart.
     /// The stored draft stays: it is the only other copy until the message is delivered.
     async fn send(self, draft: &Draft) -> host::Answer<()> {
         let account = draft.account.ok_or("Choose an account to send from.")?;
         let until = now() + UNDO;
-        let id = host::schedule(account, draft.message(), until).await?;
+        let id = host::schedule(account, self.finished(draft), until).await?;
         self.leaving.set(Some(Leaving {
             id,
             until,
@@ -56,7 +68,8 @@ impl Mail {
             let send = host::take_back(id).await?;
             self.refresh();
             let send = send.ok_or("This message is already on its way.")?;
-            self.compose(Draft::from_queue(send, origin));
+            let draft = Draft::from_queue(send, origin);
+            self.compose(self.unsigned(draft));
             Ok(())
         });
     }
@@ -85,7 +98,7 @@ impl Mail {
             let files = host::draft_files(message).await?;
             let stored = host::reply_context(message).await?;
             let stored = stored.ok_or("This draft no longer exists.")?;
-            self.compose(Draft::resume(message, stored, files));
+            self.compose(self.unsigned(Draft::resume(message, stored, files)));
             Ok(())
         });
     }
@@ -163,8 +176,8 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
         busy.set(how);
         spawn_local(async move {
             let done = match (how, at) {
-                (Busy::Saving, _) => host::save_draft(account, written.message()).await,
-                (_, Some(at)) => host::schedule(account, written.message(), at)
+                (Busy::Saving, _) => host::save_draft(account, mail.finished(&written)).await,
+                (_, Some(at)) => host::schedule(account, mail.finished(&written), at)
                     .await
                     .map(|_| ()),
                 (_, None) => mail.send(&written).await,
@@ -302,6 +315,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                             draft.update(|draft| draft.body = body);
                         }
                     ></textarea>
+                    <SignaturePick mail draft still />
                     {files}
                     {first.note.map(|note| view! {
                         <p class="compose__error" role="note">{note}</p>
@@ -405,6 +419,60 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                     </Show>
                 </form>
         </Modal>
+    }
+}
+
+/// The signature under the text. It is not part of the text, so changing it moves nothing.
+#[component]
+fn SignaturePick(mail: Mail, draft: RwSignal<Draft>, still: Memo<bool>) -> impl IntoView {
+    let account = Memo::new(move |_| draft.with(|draft| draft.account));
+    let known = Memo::new(move |_| {
+        let mut known = mail.signatures.get();
+        known.retain(|known| Some(known.account_id) == account.get());
+        known
+    });
+    let chosen = Memo::new(move |_| {
+        let chosen = |draft: &Draft| known.with(|known| draft.signature(known).cloned());
+        draft.with(chosen)
+    });
+    let options = move || {
+        let option = |known: Signature| {
+            let id = known.id;
+            view! {
+                <option
+                    value=id
+                    prop:selected=move || chosen.with(|chosen| {
+                        chosen.as_ref().is_some_and(|chosen| chosen.id == id)
+                    })
+                >
+                    {known.name}
+                </option>
+            }
+        };
+        known.get().into_iter().map(option).collect_view()
+    };
+    view! {
+        <Show when=move || !known.with(Vec::is_empty)>
+            <div class="compose__signature">
+                <select
+                    class="compose__signature-pick"
+                    aria-label="Signature"
+                    disabled=still
+                    on:change:target=move |event| {
+                        let id = event.target().value().parse();
+                        draft.update(|draft| {
+                            draft.signature = id.map_or(Signed::Without, Signed::With);
+                        });
+                    }
+                >
+                    <option value="">"No signature"</option>
+                    {options}
+                </select>
+                {move || chosen.get().map(|chosen| view! {
+                    <pre class="compose__signature-preview">{chosen.text}</pre>
+                })}
+            </div>
+        </Show>
     }
 }
 

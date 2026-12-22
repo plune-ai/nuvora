@@ -82,6 +82,25 @@
     await type('.compose__body', text)
   }
 
+  // The draft that is opened again later must not have it in its text.
+  async function addSignature() {
+    await click('the signatures', () => named('.sidebar__label', 'Signatures'))
+    await click('the new signature', () => named('.compose__attach', '+ New signature'))
+    const surface = await until('the editor', () => one('.sig-editor__surface'))
+    surface.focus()
+    document.execCommand('insertText', false, 'John Doe')
+    one('.rules__toggle input').click()
+    await click('the save button', () => named('.compose__send', 'Save signature'))
+    await until('the signature', () => named('.rules__item-name', 'Untitled signature · default'))
+    one('.compose__close').click()
+    await click('the compose button', () => one('.inbox-header__compose:not(:disabled)'))
+    await until('the signature under the text', () =>
+      named('.compose__signature-preview', 'John Doe')
+    )
+    one('.compose__close').click()
+    await until('the composer to close', () => !one('.compose__form'))
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
@@ -104,6 +123,7 @@
     row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
     await showing('Design review')
 
+    if (leptos) await addSignature()
     await compose('Smoke draft', 'Not finished yet.')
     one('.compose__save-draft').click()
     await until('the draft to be saved', () => !one('.compose__form'))

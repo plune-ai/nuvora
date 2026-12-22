@@ -9,6 +9,7 @@ mod mailbox;
 mod outbox;
 mod profile;
 mod search;
+mod signatures;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};

@@ -17,7 +17,7 @@ use crate::{
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
     AttachmentSearchHit, Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane,
-    Letter, MailAccount, Removed, SearchFilters, UnsentSend,
+    Letter, MailAccount, Removed, SearchFilters, Signature, UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -75,6 +75,7 @@ pub struct Mail {
     /// The message to answer below its text, asked for with a key.
     pub replying: RwSignal<Option<i64>>,
     pub keys: RwSignal<Keys>,
+    pub signatures: RwSignal<Vec<Signature>>,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -112,6 +113,7 @@ impl Mail {
             labelled: RwSignal::new(None),
             replying: RwSignal::new(None),
             keys: RwSignal::new(keys::load()),
+            signatures: RwSignal::default(),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
@@ -398,6 +400,7 @@ pub fn App() -> impl IntoView {
         }
     });
     mail.load_accounts();
+    mail.load_signatures();
     let alone = host::lone_message();
     if alone.is_some() {
         mail.open.set(alone);

@@ -16,6 +16,7 @@ mod search;
 mod select;
 mod setup;
 mod sidebar;
+mod signatures;
 mod speed;
 mod theme;
 
