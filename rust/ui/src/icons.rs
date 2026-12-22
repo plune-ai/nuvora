@@ -48,6 +48,7 @@ pub enum Icon {
     Triangle,
     Done,
     Board,
+    Menu,
     Play,
     Pause,
 }
@@ -137,6 +138,7 @@ impl Icon {
             Self::Done => {
                 r#"<path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>"#
             }
+            Self::Menu => r#"<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>"#,
             Self::Board => {
                 r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 7v7"/><path d="M16 7v4"/>"#
             }

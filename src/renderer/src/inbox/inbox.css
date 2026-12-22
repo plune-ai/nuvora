@@ -1485,6 +1485,7 @@ p.rules__status {
 /* Reply / Reply all / Forward action bar on the open message (#158). */
 .thread-msg__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 0 0 12px;
 }
@@ -1520,6 +1521,7 @@ p.rules__status {
 
 .msg-body__banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
@@ -2811,4 +2813,63 @@ dialog.speed-reader:not([open]) {
   color: var(--nv-text);
   font-size: 12px;
   cursor: pointer;
+}
+
+/* ---- Narrow window ---------------------------------------------------- */
+/* The sidebar leaves no room for mail, so a button shows one or the other. Only an interface
+   that has the button hides the sidebar. */
+.inbox-menu {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .inbox-app:has(> .inbox-menu) {
+    flex-direction: column;
+  }
+
+  .inbox-app > .inbox-menu {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px;
+    border: 0;
+    border-bottom: 1px solid var(--nv-border);
+    background: var(--nv-bg);
+    color: var(--nv-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .inbox-menu ~ * {
+    min-height: 0;
+  }
+
+  .inbox-menu ~ .inbox-sidebar:not(.inbox-sidebar--open),
+  .inbox-menu ~ .inbox-sidebar--open ~ * {
+    display: none;
+  }
+
+  .inbox-menu ~ .inbox-sidebar--open {
+    flex: 1 1 auto;
+    border-right: 0;
+  }
+
+  .inbox-menu ~ .inbox-main .inbox-header__scope {
+    display: none;
+  }
+
+  .inbox-menu ~ .inbox-main .inbox-search {
+    width: 0;
+    min-width: 60px;
+  }
+}
+
+/* The menu of a message has these too. */
+@media (max-width: 480px) {
+  .msg-row__move,
+  .msg-row__moveto {
+    display: none;
+  }
 }

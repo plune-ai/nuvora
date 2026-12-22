@@ -89,7 +89,11 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
         false => pinned.get(),
     };
     view! {
-        <nav class="inbox-sidebar" aria-label="Accounts">
+        <nav
+            class="inbox-sidebar"
+            class=("inbox-sidebar--open", mail.places)
+            aria-label="Accounts"
+        >
             <div class="sidebar__title">"Mailboxes"</div>
             <Item mail scope=Scope::Inbox(None) label="All accounts" count=unread>
                 <Glyph icon=Icon::Inbox class="sidebar__icon" />

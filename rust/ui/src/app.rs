@@ -7,6 +7,7 @@ use crate::{
     draft::Draft,
     format,
     host::{self, Scope},
+    icons::{Glyph, Icon},
     keys::{self, Keys},
     list::MessageList,
     progress::SyncProgress,
@@ -93,6 +94,8 @@ pub struct Mail {
     /// Messages that are not delivered.
     pub unsent: RwSignal<Vec<UnsentSend>>,
     pub window: RwSignal<Window>,
+    /// The sidebar is open in a narrow window, where it takes the place of everything else.
+    pub places: RwSignal<bool>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
     /// Counts list requests: an answer to an earlier one is out of date.
@@ -133,6 +136,7 @@ impl Mail {
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
             window: RwSignal::default(),
+            places: RwSignal::new(false),
             now: RwSignal::new(js_sys::Date::now() as i64),
             request: StoredValue::new(0),
             waiting: StoredValue::new(false),
@@ -140,6 +144,7 @@ impl Mail {
     }
 
     pub fn show(self, scope: Scope) {
+        self.places.set(false);
         if self.scope.get_untracked() == scope && !self.searching_untracked() {
             return;
         }
@@ -469,6 +474,15 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     keys::listen(mail, field);
     view! {
         <div class="inbox-app">
+            <button
+                type="button"
+                class="inbox-menu"
+                aria-expanded=move || mail.places.get().to_string()
+                on:click=move |_| mail.places.update(|open| *open = !*open)
+            >
+                <Glyph icon=Icon::Menu class="sidebar__icon" />
+                "Menu"
+            </button>
             <Sidebar mail theme />
             {move || match calendar.get() {
                 true => view! { <CalendarPanel mail /> }.into_any(),

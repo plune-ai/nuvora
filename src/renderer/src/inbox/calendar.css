@@ -1139,3 +1139,27 @@ dialog.cal-overlay::backdrop {
     padding: 8px;
   }
 }
+
+/* Seven columns do not fit: the days of the week go one under another. */
+@media (max-width: 700px) {
+  .cal-week {
+    display: block;
+  }
+
+  .cal-week__col {
+    border-right: none;
+    border-bottom: 1px solid var(--nv-border);
+  }
+
+  .cal-week__head {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    padding: 10px 20px 0;
+    border-bottom: none;
+  }
+
+  .cal-week__list {
+    padding: 8px 20px 12px;
+  }
+}
