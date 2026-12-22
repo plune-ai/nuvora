@@ -228,6 +228,12 @@ fn Content(mail: Mail, id: i64) -> impl IntoView {
 #[component]
 fn Actions(mail: Mail, id: i64) -> impl IntoView {
     let replying = RwSignal::new(false);
+    Effect::new(move |_| {
+        if mail.replying.get() == Some(id) {
+            mail.replying.set(None);
+            replying.set(true);
+        }
+    });
     let action = move |name: &'static str, run: fn(Mail, i64)| {
         view! {
             <button type="button" class="thread-msg__action" on:click=move |_| run(mail, id)>

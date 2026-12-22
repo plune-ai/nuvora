@@ -7,6 +7,7 @@ mod draft;
 mod format;
 mod host;
 mod icons;
+mod keys;
 mod list;
 mod modal;
 mod reading;

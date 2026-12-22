@@ -123,6 +123,25 @@ fn Rows(mail: Mail) -> impl IntoView {
         false,
     );
 
+    // Keep the open message in view when the keyboard goes through the list.
+    Effect::new(move |_| {
+        let (Some(open), Some(list)) = (mail.open.get(), list.get_untracked()) else {
+            return;
+        };
+        let place = |rows: &Vec<InboxRow>| rows.iter().position(|row| row.id == open);
+        if let Some(at) = mail.rows.with_untracked(place) {
+            let (row, view) = (at * ROW_HEIGHT, list.client_height());
+            let row = i32::try_from(row).unwrap_or(i32::MAX);
+            let last = row + ROW_HEIGHT as i32 - view;
+            let now = list.scroll_top();
+            // Upside down when the list is lower than a row; then its start wins.
+            let wanted = now.max(last).min(row);
+            if wanted != now {
+                list.set_scroll_top(wanted);
+            }
+        }
+    });
+
     let total = Memo::new(move |_| mail.rows.with(Vec::len));
     let shown = Memo::new(move |_| window_of(top.get(), height.get(), total.get()));
     let visible = move || {

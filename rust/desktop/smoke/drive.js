@@ -217,6 +217,7 @@
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
       throw new Error('the star is lost')
     }
+    if (leptos) await pressKeys()
     // The exported theme is imported once. A later choice must win over it.
     await until('the chosen theme', () => themeButton()?.textContent.trim() === 'Theme: system')
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
@@ -229,6 +230,22 @@
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
     if (leptos) await writeOffline()
+  }
+
+  // The second key is `r` as a Ukrainian keyboard sends it.
+  async function pressKeys() {
+    const press = (key, code) =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true })
+      )
+    const open = () => one('.msg-row--selected')
+    const before = await until('an open message', open)
+    press(before.nextElementSibling ? 'ArrowDown' : 'ArrowUp')
+    await until('the next message', () => open() && open() !== before)
+    await until('the focus on its row', () => document.activeElement === open())
+    await until('its text', () => one('.thread-msg__actions'))
+    press('к', 'KeyR')
+    await until('the reply field', () => one('.inline-reply__text'))
   }
 
   // The queue needs no server: a message is on disk first, and it can be taken back.
