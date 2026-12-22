@@ -3,9 +3,9 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, Contact, FlagChanges, Imported,
-        InboxRow, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rule,
-        RuleRun, SearchFilters, Signature, UnsentSend,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, FlagChanges,
+        Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
+        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -81,6 +81,16 @@ struct Arguments {
     rule: Option<Rule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ids: Option<Vec<i64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answer: Option<Rsvp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event: Option<CalendarEvent>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -121,6 +131,8 @@ pub enum Scope {
     Label(i64),
     /// Messages that are not delivered. They are not mail yet, so they have their own list.
     Outbox,
+    /// Events, in place of a list of mail.
+    Calendar,
 }
 
 pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
@@ -147,7 +159,7 @@ pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
             let label_id = Some(id);
             call("list_label", Arguments { label_id, ..none }).await
         }
-        Scope::Outbox => Ok(Vec::new()),
+        Scope::Outbox | Scope::Calendar => Ok(Vec::new()),
     }
 }
 
@@ -341,6 +353,60 @@ pub async fn back_up() -> Answer<Option<String>> {
 /// `true` when the app is about to start again.
 pub async fn restore() -> Answer<bool> {
     call("restore", Arguments::default()).await
+}
+
+pub async fn events(from: i64, to: i64) -> Answer<Vec<CalendarEvent>> {
+    let arguments = Arguments {
+        from: Some(from),
+        to: Some(to),
+        ..Arguments::default()
+    };
+    call("list_events", arguments).await
+}
+
+pub async fn save_event(event: CalendarEvent) -> Answer<()> {
+    let arguments = Arguments {
+        event: Some(event),
+        ..Arguments::default()
+    };
+    call("save_event", arguments).await
+}
+
+pub async fn delete_event(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_event", arguments).await
+}
+
+pub async fn answer_event(id: i64, start: i64, answer: Rsvp) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        start: Some(start),
+        answer: Some(answer),
+        ..Arguments::default()
+    };
+    call("answer_event", arguments).await
+}
+
+/// The invitation in an attached file, when it has one.
+pub async fn invitation(attachment: i64) -> Answer<Option<Invitation>> {
+    let arguments = Arguments {
+        attachment_id: Some(attachment),
+        ..Arguments::default()
+    };
+    call("invitation", arguments).await
+}
+
+/// Put the event of an invitation into the calendar and send the answer, when there is one.
+pub async fn take_invitation(attachment: i64, answer: Option<Rsvp>) -> Answer<()> {
+    let arguments = Arguments {
+        attachment_id: Some(attachment),
+        answer,
+        ..Arguments::default()
+    };
+    call("take_invitation", arguments).await
 }
 
 pub async fn rules() -> Answer<Vec<Rule>> {

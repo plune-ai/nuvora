@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 getrandom.workspace = true
 nuvora-auth.workspace = true
+nuvora-calendar.workspace = true
 nuvora-core.workspace = true
 nuvora-imap.workspace = true
 nuvora-mime.workspace = true
@@ -20,6 +21,7 @@ nuvora-pop3.workspace = true
 nuvora-smtp.workspace = true
 nuvora-store.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

@@ -9,10 +9,10 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, AttachmentPreview, Autoconfig, Contact, FlagChanges, FlagsChanged,
-        Imported, InboxRow, LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody,
-        PickedFile, Removed, ReplyContext, Rule, RuleAction, RuleCondition, RuleRun, RuleValue,
-        SendState, Server, Signature, UnsentSend,
+        AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, Contact, FlagChanges,
+        FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane, MailAccount,
+        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, Rsvp, Rule, RuleAction,
+        RuleCondition, RuleRun, RuleValue, SendState, Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -37,6 +37,8 @@ use tauri::{AppHandle, State, WebviewWindow};
 
 /// Larger attachments are not shown inside the window; they can still be saved.
 const PREVIEW_LIMIT: u64 = 25 * 1024 * 1024;
+/// An invitation is a few kilobytes. A larger calendar file is only a file.
+const INVITATION_LIMIT: u64 = 1024 * 1024;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -599,8 +601,11 @@ pub async fn import_files(
 ) -> Result<Option<Imported>> {
     let dialog = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .set_title("Import mail or contacts")
-        .add_filter("Mail and contacts", &["eml", "mbox", "mbx", "vcf"])
+        .set_title("Import mail, contacts or events")
+        .add_filter(
+            "Mail, contacts and events",
+            &["eml", "mbox", "mbx", "vcf", "ics"],
+        )
         .add_filter("All files", &["*"]);
     let Some(files) = dialog.pick_files().await else {
         return Ok(None);
@@ -904,6 +909,61 @@ pub fn cancel_scheduled(mail: State<'_, Mail>, id: i64) -> Result<Option<UnsentS
 #[tauri::command(async)]
 pub fn retry_send(mail: State<'_, Mail>, id: i64) -> Result<()> {
     mail.engine.retry_send(id).map_err(text)
+}
+
+// The calendar
+
+#[tauri::command(async)]
+pub fn list_events(mail: State<'_, Mail>, from: i64, to: i64) -> Result<Vec<CalendarEvent>> {
+    mail.engine.events_between(from, to).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn save_event(mail: State<'_, Mail>, event: CalendarEvent) -> Result<()> {
+    mail.engine.change_event(&event).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn delete_event(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine.delete_event(id).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn answer_event(mail: State<'_, Mail>, id: i64, start: i64, answer: Rsvp) -> Result<()> {
+    mail.engine.answer_event(id, start, answer).map_err(text)
+}
+
+/// The message of a calendar file, and what is in the file.
+async fn calendar_file(mail: &Mail, attachment: i64) -> Result<Option<(i64, Vec<u8>)>> {
+    let Some((attachment, path)) = mail.attachment_file(attachment).await? else {
+        return Ok(None);
+    };
+    let file = tokio::fs::metadata(&path).await.map_err(text)?;
+    if file.len() > INVITATION_LIMIT {
+        return Ok(None);
+    }
+    let raw = tokio::fs::read(path).await.map_err(text)?;
+    Ok(Some((attachment.message_id, raw)))
+}
+
+#[tauri::command]
+pub async fn invitation(mail: State<'_, Mail>, attachment_id: i64) -> Result<Option<Invitation>> {
+    match calendar_file(&mail, attachment_id).await? {
+        Some((message, raw)) => mail.engine.invitation(message, &raw).map_err(text),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn take_invitation(
+    mail: State<'_, Mail>,
+    attachment_id: i64,
+    answer: Option<Rsvp>,
+) -> Result<()> {
+    let file = calendar_file(&mail, attachment_id).await?;
+    let (message, raw) = file.ok_or("The invitation could not be read.")?;
+    let taken = mail.engine.take_invitation(message, &raw, answer);
+    taken.map_err(text)
 }
 
 // Actions

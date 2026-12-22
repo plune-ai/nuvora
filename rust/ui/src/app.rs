@@ -2,6 +2,7 @@
 
 use crate::{
     accounts::{AccountWindow, Welcome, Window},
+    calendar::CalendarPanel,
     compose::{Composer, Leaving, Outbox, UndoBar},
     draft::Draft,
     format,
@@ -78,6 +79,8 @@ pub struct Mail {
     pub signatures: RwSignal<Vec<Signature>>,
     pub contacts: RwSignal<Vec<Contact>>,
     pub rules: RwSignal<Vec<Rule>>,
+    /// The calendar has changed.
+    pub events: Trigger,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -118,6 +121,7 @@ impl Mail {
             signatures: RwSignal::default(),
             contacts: RwSignal::default(),
             rules: RwSignal::default(),
+            events: Trigger::new(),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
@@ -164,7 +168,7 @@ impl Mail {
 
     /// Received mail, where several messages can be chosen and filed.
     pub fn sorting(self) -> bool {
-        self.scope.get() != Scope::Outbox
+        !matches!(self.scope.get(), Scope::Outbox | Scope::Calendar)
             && self.scope.get() != Scope::Lane(Lane::Drafts)
             && self.query.with(String::is_empty)
     }
@@ -301,6 +305,7 @@ impl Mail {
             Scope::Inbox(_) => "Inbox".into(),
             Scope::Lane(lane) => sidebar::lane_name(lane).0.into(),
             Scope::Outbox => "Outbox".into(),
+            Scope::Calendar => "Calendar".into(),
             Scope::Folder(id) => named(&|account| {
                 let folder = account.folders.iter().find(|folder| folder.id == id)?;
                 Some(folder.name.clone())
@@ -325,7 +330,7 @@ impl Mail {
                 .iter()
                 .find(|account| account.labels.iter().any(|label| label.id == id))
                 .map(|account| account.id),
-            Scope::Lane(_) | Scope::Outbox => None,
+            Scope::Lane(_) | Scope::Outbox | Scope::Calendar => None,
         };
         shown.or_else(|| accounts.first().map(|account| account.id))
     }
@@ -444,10 +449,34 @@ pub fn App() -> impl IntoView {
 fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let open = Memo::new(move |_| mail.open.get());
     let preview = Memo::new(move |_| mail.preview.get());
-    let searching = Memo::new(move |_| mail.query.with(|query| !query.is_empty()));
-    let files = Memo::new(move |_| mail.finding_files());
+    let split = Signal::derive(move || open.get().is_some() || preview.get().is_some());
+    let calendar = Memo::new(move |_| mail.scope.get() == Scope::Calendar);
     let field = NodeRef::<html::Input>::new();
     keys::listen(mail, field);
+    view! {
+        <div class="inbox-app">
+            <Sidebar mail theme />
+            {move || match calendar.get() {
+                true => view! { <CalendarPanel mail /> }.into_any(),
+                false => view! { <Mails mail field split /> }.into_any(),
+            }}
+            {move || {
+                let pane = match (preview.get(), open.get()) {
+                    (Some(file), _) => view! { <Preview mail file /> }.into_any(),
+                    (None, Some(message)) => view! { <Conversation mail message /> }.into_any(),
+                    (None, None) => return None,
+                };
+                Some(view! { <aside class="reading-pane">{pane}</aside> })
+            }}
+        </div>
+    }
+}
+
+/// The list of mail with the search over it.
+#[component]
+fn Mails(mail: Mail, field: NodeRef<html::Input>, split: Signal<bool>) -> impl IntoView {
+    let searching = Memo::new(move |_| mail.query.with(|query| !query.is_empty()));
+    let files = Memo::new(move |_| mail.finding_files());
     let scheduled =
         Memo::new(move |_| mail.scope.get() == Scope::Outbox && mail.query.with(String::is_empty));
     let choosing =
@@ -463,82 +492,68 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
         false,
     );
     view! {
-        <div class="inbox-app">
-            <Sidebar mail theme />
-            <main class="inbox-main" class=(
-                "inbox-main--split",
-                move || open.get().is_some() || preview.get().is_some(),
-            )>
-                <header class="inbox-header">
-                    <h1 class="inbox-header__title">{move || mail.title()}</h1>
-                    // The field keeps its own text: writing it back would break an input method
-                    // in the middle of a word.
-                    <input
-                        type="search"
-                        class="inbox-search"
-                        placeholder="Search mail…"
-                        aria-label="Search mail"
-                        node_ref=field
-                        on:input:target=move |event| mail.search(&event.target().value())
-                    />
-                    <span class="inbox-header__scope">{move || mail.owner()}</span>
-                    <button
-                        type="button"
-                        class="inbox-header__compose"
-                        on:click=move |_| mail.compose(Draft::new(mail.sender()))
-                    >
-                        "New message"
-                    </button>
-                </header>
-                <Show when=move || searching.get()>
-                    <Filters mail />
-                </Show>
-                {move || {
-                    let ids = mail.snoozing.get();
-                    (!ids.is_empty()).then(|| view! { <SnoozeBar mail ids /> })
-                }}
-                <Show when=move || choosing.get()>
-                    <BulkBar mail />
-                </Show>
-                {move || mail.refused.get().map(|text| view! {
-                    <Banner role="alert" text signal=mail.refused />
-                })}
-                {move || {
-                    // An empty list shows the error in its own place.
-                    let listed = mail.rows.with(|rows| !rows.is_empty())
-                        || mail.hits.with(|hits| !hits.is_empty())
-                        || scheduled.get();
-                    let error = mail.error.get().filter(|_| listed)?;
-                    Some(view! { <Banner role="alert" text=error signal=mail.error /> })
-                }}
-                {move || mail.notice.get().map(|text| view! {
-                    <Banner role="status" text signal=mail.notice />
-                })}
-                <div class="msg-list-wrap">
-                    <Show
-                        when=move || scheduled.get()
-                        fallback=move || view! {
-                            <Show
-                                when=move || files.get()
-                                fallback=move || view! { <MessageList mail /> }
-                            >
-                                <Files mail />
-                            </Show>
-                        }
-                    >
-                        <Outbox mail />
-                    </Show>
-                </div>
-            </main>
+        <main class="inbox-main" class=("inbox-main--split", split)>
+            <header class="inbox-header">
+                <h1 class="inbox-header__title">{move || mail.title()}</h1>
+                // The field keeps its own text: writing it back would break an input method
+                // in the middle of a word.
+                <input
+                    type="search"
+                    class="inbox-search"
+                    placeholder="Search mail…"
+                    aria-label="Search mail"
+                    node_ref=field
+                    on:input:target=move |event| mail.search(&event.target().value())
+                />
+                <span class="inbox-header__scope">{move || mail.owner()}</span>
+                <button
+                    type="button"
+                    class="inbox-header__compose"
+                    on:click=move |_| mail.compose(Draft::new(mail.sender()))
+                >
+                    "New message"
+                </button>
+            </header>
+            <Show when=move || searching.get()>
+                <Filters mail />
+            </Show>
             {move || {
-                let pane = match (preview.get(), open.get()) {
-                    (Some(file), _) => view! { <Preview mail file /> }.into_any(),
-                    (None, Some(message)) => view! { <Conversation mail message /> }.into_any(),
-                    (None, None) => return None,
-                };
-                Some(view! { <aside class="reading-pane">{pane}</aside> })
+                let ids = mail.snoozing.get();
+                (!ids.is_empty()).then(|| view! { <SnoozeBar mail ids /> })
             }}
-        </div>
+            <Show when=move || choosing.get()>
+                <BulkBar mail />
+            </Show>
+            {move || mail.refused.get().map(|text| view! {
+                <Banner role="alert" text signal=mail.refused />
+            })}
+            {move || {
+                // An empty list shows the error in its own place.
+                let listed = mail.rows.with(|rows| !rows.is_empty())
+                    || mail.hits.with(|hits| !hits.is_empty())
+                    || scheduled.get();
+                let error = mail.error.get().filter(|_| listed)?;
+                Some(view! { <Banner role="alert" text=error signal=mail.error /> })
+            }}
+            {move || mail.notice.get().map(|text| view! {
+                <Banner role="status" text signal=mail.notice />
+            })}
+            <div class="msg-list-wrap">
+                <Show
+                    when=move || scheduled.get()
+                    fallback=move || view! {
+                        <Show
+                            when=move || files.get()
+                            fallback=move || view! { <MessageList mail /> }
+                        >
+                            <Files mail />
+                        </Show>
+                    }
+                >
+                    <Outbox mail />
+                </Show>
+            </div>
+        </main>
     }
 }
 

@@ -61,7 +61,16 @@ async fn servers() -> Servers {
     let imap = FakeImap::start().await;
     let smtp = FakeSmtp::beside(&imap).await;
     let pop3 = FakePop3::beside(&imap).await;
-    let old = mail("Old mailbox", "", "Fetched over POP3.");
+    let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
+    // Every day, so that it is on screen in whatever week this runs.
+    let old = "--b\r\nContent-Type: text/plain\r\n\r\nFetched over POP3.\r\n\
+               --b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\n\
+               BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:stand-up\r\n\
+               SUMMARY:Stand-up\r\nORGANIZER:mailto:ann@example.test\r\n\
+               DTSTART;TZID=Europe/Kyiv:20260101T120000\r\n\
+               DTEND;TZID=Europe/Kyiv:20260101T121500\r\nRRULE:FREQ=DAILY\r\n\
+               END:VEVENT\r\nEND:VCALENDAR\r\n--b--\r\n";
+    let old = mail("Old mailbox", mixed, old);
     pop3.state().deliver("old-1", old);
     {
         let mut state = imap.state();
@@ -72,7 +81,6 @@ async fn servers() -> Servers {
                     <img src='https://t.example.test/open.gif' width=1 height=1>";
         let html_type = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n";
         state.deliver("INBOX", mail("Design review", html_type, html));
-        let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
         let notes = "--b\r\nContent-Type: text/plain\r\n\r\nThe notes are here.\r\n\
                      --b\r\nContent-Type: text/plain; name=plan.txt\r\n\
                      Content-Disposition: attachment; filename=plan.txt\r\n\r\n\
@@ -136,9 +144,19 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
 
 /// What the servers must hold after the first launch.
 fn delivered(servers: &Servers) -> Result<(), String> {
-    let accepted = servers.smtp.state().accepted.len();
-    if accepted != 1 {
-        return Err(format!("{accepted} messages were sent instead of 1"));
+    // The new interface has answered an invitation as well.
+    let expected = 1 + usize::from(std::env::args().any(|argument| argument == "--new-ui"));
+    let accepted = || servers.smtp.state().accepted.len();
+    for _ in 0..100 {
+        if accepted() < expected {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    let accepted = accepted();
+    if accepted != expected {
+        return Err(format!(
+            "{accepted} messages were sent instead of {expected}"
+        ));
     }
     if servers.pop3.state().messages.len() != 1 {
         return Err("the POP3 server lost its copy".into());

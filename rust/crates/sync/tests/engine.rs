@@ -4,10 +4,14 @@ use nuvora_auth::{Auth, Error as AuthError, Secret, SecretStore};
 use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{
     ComposedMessage, FolderRole,
-    view::{Rule, RuleAction, RuleCondition, RuleField, RuleOperator, RuleValue},
+    view::{
+        CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
+        RuleOperator, RuleValue,
+    },
 };
 use nuvora_store::{AuthType, MailStore, NewAccount, SearchFilters};
 use nuvora_sync::{Engine, Event, SendResult};
+use std::cell::RefCell;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -51,6 +55,7 @@ impl World {
         let directory =
             std::env::temp_dir().join(format!("nuvora-sync-{}-{number}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
+        FOLDERS.with_borrow_mut(|folders| folders.push(Folder(directory.clone())));
         let imap = FakeImap::start().await;
         let smtp = FakeSmtp::beside(&imap).await;
         Self {
@@ -86,10 +91,18 @@ impl World {
     }
 }
 
-impl Drop for World {
+/// Removes a test's folder when its thread ends. The background work of the engine keeps
+/// the database open until the runtime stops, and Windows does not remove open files.
+struct Folder(PathBuf);
+
+impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.directory);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+thread_local! {
+    static FOLDERS: RefCell<Vec<Folder>> = const { RefCell::new(Vec::new()) };
 }
 
 fn password() -> Secret {
@@ -906,4 +919,188 @@ async fn a_busy_pop3_mailbox_is_tried_again_and_a_sent_message_leaves_the_queue(
         engine.store(|store| store.delivered_sends(account).unwrap().is_empty())
     })
     .await;
+}
+
+fn at(day: i64, hour: i64) -> i64 {
+    // From 1 June 2030, which has the same clock as the server in this test: UTC.
+    1_906_502_400_000 + (day * 24 + hour) * 3_600_000
+}
+
+fn invite(method: &str, body: &str) -> Vec<u8> {
+    format!(
+        "BEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nUID:m1\r\n\
+         ORGANIZER;CN=Ann:mailto:ann@example.test\r\nATTENDEE:mailto:Me@example.test\r\n\
+         {body}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    .into_bytes()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_is_answered_and_its_updates_keep_the_answer() {
+    let world = World::new().await;
+    world.imap.state().deliver("INBOX", mail("invitation"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    engine.run().unwrap();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let folder = engine.store(|store| store.folder_named(account, "INBOX").unwrap());
+    let rows = engine.store(|store| store.list_folder(folder.unwrap().id).unwrap());
+    let message = rows[0].id;
+    let look = |raw: &[u8]| engine.invitation(message, raw).unwrap().unwrap();
+    let month = || engine.events_between(at(0, 0), at(30, 0)).unwrap();
+    let starts = || month().iter().map(|event| event.start).collect::<Vec<_>>();
+
+    let weekly = invite(
+        "REQUEST",
+        "SEQUENCE:1\r\nSUMMARY:Plan\r\nDTSTART:20300603T090000Z\r\nDTEND:20300603T100000Z\r\n\
+         RRULE:FREQ=WEEKLY;COUNT=3",
+    );
+    let first = look(&weekly);
+    assert_eq!((first.kind, first.event.id), (InvitationKind::Answer, None));
+    assert!(month().is_empty(), "looking at an invitation adds nothing");
+    engine
+        .take_invitation(message, &weekly, Some(Rsvp::Accepted))
+        .unwrap();
+    until("the answer is sent", || {
+        world.smtp.state().accepted.len() == 1
+    })
+    .await;
+    let sent = String::from_utf8(world.smtp.state().accepted[0].data.clone()).unwrap();
+    assert!(sent.contains("Accepted: Plan"), "{sent}");
+    let kind = sent.to_lowercase().replace('"', "");
+    assert!(kind.contains("text/calendar; method=reply"), "{sent}");
+    assert_eq!(world.smtp.state().accepted[0].to, ["ann@example.test"]);
+    assert_eq!(starts(), [at(2, 9), at(9, 9), at(16, 9)]);
+    let known = look(&weekly);
+    assert_eq!(known.event.answer, Some(Rsvp::Accepted));
+    assert!(known.event.id.is_some() && !known.news && !known.outdated);
+
+    // A reminder, then one date moves.
+    let mut event = month().remove(0);
+    event.remind_at = Some(event.start - 900_000);
+    engine.change_event(&event).unwrap();
+    let moved = invite(
+        "REQUEST",
+        "SEQUENCE:2\r\nSUMMARY:Plan B\r\nRECURRENCE-ID:20300610T090000Z\r\n\
+         DTSTART:20300611T120000Z\r\nDTEND:20300611T130000Z",
+    );
+    let update = look(&moved);
+    assert!(update.one_date && update.news && update.event.answer.is_none());
+    engine
+        .take_invitation(message, &moved, Some(Rsvp::Declined))
+        .unwrap();
+    let update = look(&moved);
+    assert!(!update.news && update.event.answer == Some(Rsvp::Declined));
+    assert_eq!(starts(), [at(2, 9), at(10, 12), at(16, 9)]);
+    let answers: Vec<_> = month().iter().map(|event| event.answer).collect();
+    let (yes, no) = (Some(Rsvp::Accepted), Some(Rsvp::Declined));
+    assert_eq!(answers, [yes, no, yes]);
+    until("the second answer is sent", || {
+        world.smtp.state().accepted.len() == 2
+    })
+    .await;
+
+    // Each reminder comes once, and not for a date that is declined.
+    let due = |now| engine.due_reminders(now).unwrap();
+    assert_eq!(due(at(2, 8)), None);
+    let (_, text) = due(at(2, 9) - 600_000).unwrap();
+    assert!(text.starts_with("Plan — "), "{text}");
+    assert_eq!(due(at(2, 9) - 600_000), None);
+    assert_eq!(due(at(10, 12)), None);
+    assert!(due(at(16, 9)).is_some());
+    assert_eq!(due(at(29, 0)), None);
+
+    // Somebody else cannot take the event over, and the organizer can cancel it.
+    let theirs = |raw: &[u8]| {
+        let text = String::from_utf8(raw.to_vec()).unwrap();
+        text.replace("ann@", "eve@").into_bytes()
+    };
+    let cancel = invite(
+        "CANCEL",
+        "SEQUENCE:3\r\nSUMMARY:Plan\r\nDTSTART:20300603T090000Z",
+    );
+    assert!(
+        engine
+            .take_invitation(message, &theirs(&cancel), None)
+            .is_err()
+    );
+    assert!(!month()[0].cancelled);
+    let last = look(&cancel);
+    assert_eq!((last.kind, last.news), (InvitationKind::Cancelled, true));
+    engine.take_invitation(message, &cancel, None).unwrap();
+    assert!(month().iter().all(|event| event.cancelled));
+    assert!(look(&weekly).outdated);
+    engine.delete_event(month()[0].id.unwrap()).unwrap();
+    assert!(month().is_empty());
+    assert!(engine.take_invitation(message, &cancel, None).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_is_made_changed_and_reminded_of() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let event = CalendarEvent {
+        account_id: account,
+        title: " Lunch\n".into(),
+        start: at(1, 12),
+        end: at(1, 13),
+        remind_at: Some(at(1, 12)),
+        ..CalendarEvent::default()
+    };
+    engine.change_event(&event).unwrap();
+    for wrong in [
+        CalendarEvent {
+            title: " \n".into(),
+            ..event.clone()
+        },
+        CalendarEvent {
+            end: at(1, 11),
+            ..event.clone()
+        },
+        CalendarEvent {
+            id: Some(99),
+            ..event.clone()
+        },
+        CalendarEvent {
+            account_id: 99,
+            ..event.clone()
+        },
+    ] {
+        assert!(engine.change_event(&wrong).is_err());
+    }
+    let day = || engine.events_between(at(1, 0), at(2, 0)).unwrap();
+    let mut lunch = day().remove(0);
+    assert_eq!((lunch.title.as_str(), lunch.can_answer), ("Lunch", false));
+    assert!(
+        engine
+            .answer_event(lunch.id.unwrap(), lunch.start, Rsvp::Accepted)
+            .is_err()
+    );
+    // It is over: the reminder is used up without a word.
+    assert_eq!(engine.due_reminders(at(1, 14)).unwrap(), None);
+    (lunch.start, lunch.end) = (at(1, 15), at(1, 16));
+    lunch.remind_at = Some(at(1, 15));
+    engine.change_event(&lunch).unwrap();
+    assert!(engine.due_reminders(at(1, 15)).unwrap().is_some());
+    lunch.title = "Dinner".into();
+    engine.change_event(&lunch).unwrap();
+    assert_eq!(engine.due_reminders(at(1, 15)).unwrap(), None);
+
+    let path = world.directory.join("plan.ics");
+    let mine = "BEGIN:VEVENT\nSUMMARY:No identifier\nDTSTART:20300602T100000Z\nEND:VEVENT\n";
+    let other = "BEGIN:VEVENT\nUID:x\nDTSTART:20300602T110000Z\nEND:VEVENT\n";
+    std::fs::write(
+        &path,
+        format!("BEGIN:VCALENDAR\n{mine}{other}END:VCALENDAR"),
+    )
+    .unwrap();
+    for expected in [(2, 0, 0), (0, 2, 0)] {
+        let done = engine.import(account, vec![path.clone()]).await.unwrap();
+        assert_eq!((done.events, done.known, done.unreadable), expected);
+    }
+    assert_eq!(day().len(), 3);
 }

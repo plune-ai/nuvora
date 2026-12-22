@@ -2,13 +2,16 @@
 
 mod accounts;
 mod app;
+mod calendar;
 mod compose;
 mod contacts;
 mod data;
 mod draft;
+mod event;
 mod format;
 mod host;
 mod icons;
+mod invite;
 mod keys;
 mod list;
 mod modal;

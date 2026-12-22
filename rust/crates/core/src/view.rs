@@ -102,7 +102,7 @@ pub struct FlagChanges {
     pub flagged: Option<bool>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentMeta {
     pub id: i64,
@@ -235,11 +235,80 @@ pub enum RuleAction {
     Delete,
 }
 
+/// A person's answer to an invitation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rsvp {
+    Accepted,
+    Tentative,
+    Declined,
+}
+
+/// One event in the calendar, or one date of an event that repeats. Times are epoch
+/// milliseconds. An event for whole days starts at a local midnight and ends at the midnight
+/// after its last day.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEvent {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    pub title: String,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    pub cancelled: bool,
+    /// The name or the address of who invited.
+    pub organizer: Option<String>,
+    /// Somebody else organizes it and can be sent an answer.
+    pub can_answer: bool,
+    pub answer: Option<Rsvp>,
+    pub remind_at: Option<i64>,
+    /// How often it repeats, in words.
+    pub repeats: Option<String>,
+}
+
+/// What an invitation in a message asks for.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InvitationKind {
+    /// An answer.
+    Answer,
+    /// Nothing: it is an event to keep.
+    Event,
+    /// The account of the message organizes it.
+    Own,
+    /// The organizer has cancelled it.
+    Cancelled,
+}
+
+/// An invitation, read from a file in a message.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub kind: InvitationKind,
+    /// As the file says it; `id` is set when the calendar has it.
+    pub event: CalendarEvent,
+    /// Where an answer goes.
+    pub organizer_address: Option<String>,
+    /// The calendar has the event, but not what this message says about it.
+    pub news: bool,
+    /// The calendar has a newer version of it.
+    pub outdated: bool,
+    /// It changes one date of an event that repeats.
+    pub one_date: bool,
+    /// It repeats in a way that is not known here, so only its first date is taken.
+    pub first_only: bool,
+}
+
 /// What came out of files from other programs.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Imported {
     pub messages: usize,
     pub contacts: usize,
+    pub events: usize,
     /// Here already.
     pub known: usize,
     /// Neither mail nor a contact, or damaged.

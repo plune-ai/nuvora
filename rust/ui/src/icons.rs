@@ -40,6 +40,9 @@ pub enum Icon {
     Filter,
     Download,
     Box,
+    Bell,
+    Pin,
+    Repeat,
     Play,
     Pause,
 }
@@ -112,6 +115,15 @@ impl Icon {
             }
             Self::Settings => {
                 r#"<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>"#
+            }
+            Self::Bell => {
+                r#"<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>"#
+            }
+            Self::Pin => {
+                r#"<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>"#
+            }
+            Self::Repeat => {
+                r#"<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#
             }
             Self::Play => r#"<path d="m6 3 14 9-14 9z"/>"#,
             Self::Pause => {

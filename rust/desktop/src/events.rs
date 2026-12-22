@@ -1,13 +1,15 @@
-//! Engine events for the interface, and the return of snoozed mail.
+//! Engine events for the interface, the return of snoozed mail, and reminders.
 
 use nuvora_core::view::{Connection, ConnectionState, Outbox};
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::broadcast::error::RecvError;
 
-const SNOOZE_CHECK: Duration = Duration::from_secs(20);
+/// How often to look for snoozed mail that is due and for events that start soon.
+const CLOCK_CHECK: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +64,13 @@ pub fn forward(app: AppHandle, engine: &Engine) {
             {
                 emit(&window, "mail:unsnoozed", Unsnoozed { message_ids });
             }
-            tokio::time::sleep(SNOOZE_CHECK).await;
+            if let Ok(Some((title, text))) = snoozed.due_reminders(now) {
+                let notification = window.notification().builder().title(title).body(text);
+                if let Err(error) = notification.show() {
+                    eprintln!("reminder: {error}");
+                }
+            }
+            tokio::time::sleep(CLOCK_CHECK).await;
         }
     });
 }

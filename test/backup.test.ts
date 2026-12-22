@@ -1,8 +1,8 @@
 import { cp, mkdir, copyFile, rm } from 'node:fs/promises'
-import { mkdtempSync, existsSync, statSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, existsSync, statSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 
 import { backupFolderName, runBackup } from '../src/main/backup'
 
@@ -101,10 +101,12 @@ describe('runBackup', () => {
   })
 })
 
+const placeholders = mkdtempSync(join(tmpdir(), 'nuvora-backup-ph-'))
+afterAll(() => rmSync(placeholders, { recursive: true, force: true }))
+
 /** A non-empty placeholder file standing in for the database / an attachment. */
 function dbPlaceholder(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nuvora-backup-ph-'))
-  const file = join(dir, 'ph')
+  const file = join(placeholders, 'ph')
   writeFileSync(file, 'sqlite placeholder')
   expect(statSync(file).size).toBeGreaterThan(0)
   return file

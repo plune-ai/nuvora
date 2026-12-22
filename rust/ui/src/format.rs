@@ -1,11 +1,34 @@
 //! How values read on screen. No DOM here, so plain tests cover it.
 
-use nuvora_core::view::{InboxRow, MailAccount};
+use nuvora_core::view::{CalendarEvent, InboxRow, MailAccount, Rsvp};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+pub const MONTHS_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+pub const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS_FULL: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 /// The ground colours in `tokens.css`; each one carries white text with enough contrast.
 const COLOURS: i32 = 8;
 
@@ -120,6 +143,92 @@ pub fn local_input(at: Local) -> String {
 pub fn from_local_input(value: &str) -> Option<i64> {
     let at = js_sys::Date::new(&value.into()).get_time();
     at.is_finite().then_some(at as i64)
+}
+
+/// The local midnight of a day. The browser carries a month or a day that is too large, or not
+/// positive, into the next or the last one.
+pub fn midnight(year: u32, month: i32, day: i32) -> i64 {
+    js_sys::Date::new_with_year_month_day(year, month, day).get_time() as i64
+}
+
+/// The midnight `days` after the one before `at`. A day may have 23 or 25 hours.
+pub fn day(at: i64, days: i32) -> i64 {
+    let at = Local::at(at);
+    midnight(at.year, at.month as i32, at.day as i32 + days)
+}
+
+/// A time of the day that begins at `midnight`.
+pub fn at_time(midnight: i64, hour: u32, minute: u32) -> i64 {
+    let date = js_sys::Date::new(&(midnight as f64).into());
+    date.set_hours(hour);
+    date.set_minutes(minute);
+    date.get_time() as i64
+}
+
+pub fn clock(at: i64) -> String {
+    Local::at(at).time()
+}
+
+/// `Today`, `Tomorrow`, `Thursday, 24 Dec`, and the year when it is another one.
+pub fn day_heading(at: i64, now: i64) -> String {
+    heading(Local::at(at), Local::at(now))
+}
+
+fn heading(at: Local, now: Local) -> String {
+    let weekday = WEEKDAYS_FULL.get(at.weekday as usize).unwrap_or(&"");
+    match at.day_number - now.day_number {
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        _ if at.year == now.year => format!("{weekday}, {}", at.day_month()),
+        _ => format!("{weekday}, {} {}", at.day_month(), at.year),
+    }
+}
+
+/// `All day`, `09:00 – 10:00`, or one time for an event without a length.
+pub fn event_time(event: &CalendarEvent) -> String {
+    match (event.all_day, event.end > event.start) {
+        (true, _) => "All day".into(),
+        (false, true) => format!("{} – {}", clock(event.start), clock(event.end)),
+        (false, false) => clock(event.start),
+    }
+}
+
+/// The days and the times of an event.
+pub fn event_when(event: &CalendarEvent, now: i64) -> String {
+    // The end of whole days is the midnight after them, and an event may end at midnight.
+    let last = (event.end - 1).max(event.start);
+    let (first, last) = (day_heading(event.start, now), day_heading(last, now));
+    match (first == last, event.all_day) {
+        (true, _) => format!("{first} · {}", event_time(event)),
+        (false, true) => format!("{first} – {last}"),
+        (false, false) => {
+            let end = day_heading(event.end, now);
+            format!(
+                "{first} {} – {end} {}",
+                clock(event.start),
+                clock(event.end)
+            )
+        }
+    }
+}
+
+pub fn is_past(event: &CalendarEvent, now: i64) -> bool {
+    event.end.max(event.start) < now
+}
+
+/// `At start`, `15 min before`, `1 hour before`. Nothing reminds of an event that is
+/// cancelled or declined.
+pub fn reminder(event: &CalendarEvent) -> Option<String> {
+    if event.cancelled || event.answer == Some(Rsvp::Declined) {
+        return None;
+    }
+    let minutes = (event.start - event.remind_at?) / 60_000;
+    Some(match (minutes / 60, minutes % 60) {
+        _ if minutes <= 0 => "At start".into(),
+        (1, 0) => "1 hour before".into(),
+        (hours, 0) => format!("{hours} hours before"),
+        _ => format!("{minutes} min before"),
+    })
 }
 
 /// `820 B`, `4.2 KB`, `13 MB`.
@@ -284,6 +393,41 @@ mod tests {
         assert_eq!(future(1), "Tomorrow 09:05");
         assert_eq!(future(6), "Tue 09:05");
         assert_eq!(future(7), "22 Dec 09:05");
+    }
+
+    #[test]
+    fn a_day_is_named_and_a_reminder_is_exact() {
+        let now = local(2026, 11, 22, 100);
+        let name = |at| heading(at, now);
+        assert_eq!(name(now), "Today");
+        assert_eq!(name(local(2026, 11, 23, 101)), "Tomorrow");
+        assert_eq!(name(local(2026, 11, 29, 107)), "Tuesday, 29 Dec");
+        assert_eq!(name(local(2027, 0, 5, 114)), "Tuesday, 5 Jan 2027");
+        let text = |minutes: i64| {
+            reminder(&CalendarEvent {
+                start: 0,
+                remind_at: Some(-minutes * 60_000),
+                ..CalendarEvent::default()
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            [0, 15, 60, 90, 120].map(text),
+            [
+                "At start",
+                "15 min before",
+                "1 hour before",
+                "90 min before",
+                "2 hours before"
+            ]
+        );
+        assert_eq!(reminder(&CalendarEvent::default()), None);
+        let cancelled = CalendarEvent {
+            remind_at: Some(0),
+            cancelled: true,
+            ..CalendarEvent::default()
+        };
+        assert_eq!(reminder(&cancelled), None);
     }
 
     #[test]

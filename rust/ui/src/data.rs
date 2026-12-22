@@ -106,11 +106,12 @@ fn summary(done: Imported) -> String {
     let new = [
         count(done.messages, "message"),
         count(done.contacts, "contact"),
+        count(done.events, "event"),
     ];
     let new: Vec<_> = new.into_iter().flatten().collect();
     let mut text = match new.is_empty() {
         true => "Nothing new.".to_owned(),
-        false => format!("Imported {}.", new.join(" and ")),
+        false => format!("Imported {}.", new.join(", ")),
     };
     if done.known > 0 {
         text += &format!(" {} already here.", done.known);
@@ -144,6 +145,7 @@ pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
             let done = host::import_files(account).await?;
             mail.refresh();
             mail.load_contacts();
+            mail.events.notify();
             Ok(done.map(summary))
         });
     };
@@ -151,9 +153,9 @@ pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
         <Modal title="Import" class="backup-modal" busy=job.busy leave>
             <div class="compose__form backup-modal__body">
                 <p class="backup-modal__text">
-                    "Choose .eml or .mbox files with mail, or .vcf files with contacts. The mail \
-                     goes to the folder Imported. It stays on this computer and is not sent to \
-                     the server."
+                    "Choose .eml or .mbox files with mail, .vcf files with contacts, or .ics files \
+                     with events. The mail goes to the folder Imported. All of it stays on this \
+                     computer and is not sent to the server."
                 </p>
                 <label class="compose__field">
                     <span class="compose__label">"Account"</span>
@@ -191,18 +193,22 @@ mod tests {
 
     #[test]
     fn the_result_of_an_import_is_one_sentence() {
-        let done = |messages, contacts, known, unreadable| {
+        let done = |messages, contacts, events, known, unreadable| {
             summary(Imported {
                 messages,
                 contacts,
+                events,
                 known,
                 unreadable,
             })
         };
-        assert_eq!(done(0, 0, 0, 0), "Nothing new.");
-        assert_eq!(done(1, 2, 0, 0), "Imported 1 message and 2 contacts.");
+        assert_eq!(done(0, 0, 0, 0, 0), "Nothing new.");
         assert_eq!(
-            done(3, 0, 4, 1),
+            done(1, 2, 1, 0, 0),
+            "Imported 1 message, 2 contacts, 1 event."
+        );
+        assert_eq!(
+            done(3, 0, 0, 4, 1),
             "Imported 3 messages. 4 already here. 1 could not be read."
         );
     }

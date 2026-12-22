@@ -7,6 +7,7 @@ use crate::{
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
+    invite::{InviteCard, calendar_file},
     list::Chips,
     privacy,
     speed::{self, SpeedReader, Word},
@@ -211,6 +212,7 @@ fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
             let trusted = from.as_deref().is_some_and(privacy::is_trusted);
             let images = RwSignal::new(trusted || privacy::is_shown(id));
             let words = speed::words(body.body_text.as_deref().unwrap_or_default());
+            let invitation = calendar_file(&body.attachments);
             let files = body.attachments.clone();
             let files = (!files.is_empty()).then(|| {
                 let files = files
@@ -223,6 +225,7 @@ fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
                 <div class="thread-msg__content">
                     <Actions mail id words images />
                     <Frame body from=from.clone() images />
+                    {invitation.map(|file| view! { <InviteCard mail file /> })}
                     {files}
                     {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
                 </div>

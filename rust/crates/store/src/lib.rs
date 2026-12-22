@@ -5,6 +5,7 @@ mod accounts;
 mod actions;
 mod backup;
 mod bodies;
+mod calendar;
 mod contacts;
 mod lists;
 mod mailbox;
@@ -18,6 +19,7 @@ pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};
 pub use backup::{ATTACHMENTS, BackupError, DATABASE, back_up, finish_restore, stage_restore};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
+pub use calendar::EventRecord;
 pub use lists::{InboxCursor, InboxPage};
 pub use mailbox::{FolderRecord, FolderState, IMPORTED};
 pub use nuvora_core::view::{
@@ -31,7 +33,7 @@ pub use outbox::{
 use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};
 
-const LEGACY: &[(&str, &str)] = &[
+const MIGRATIONS: &[(&str, &str)] = &[
     (
         "init",
         include_str!("../../../../src/main/db/migrations/001_init.sql"),
@@ -100,7 +102,13 @@ const LEGACY: &[(&str, &str)] = &[
         "message_list_id",
         include_str!("../../../../src/main/db/migrations/017_message_list_id.sql"),
     ),
+    (
+        "calendar_series",
+        include_str!("../migrations/018_calendar_series.sql"),
+    ),
 ];
+/// The first ones, which a database of the earlier app has too.
+const LEGACY: usize = 17;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -160,13 +168,12 @@ fn applied_migrations(db: &Connection) -> Result<usize, StoreError> {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let known =
-        rows.len() <= LEGACY.len()
-            && rows.iter().zip(LEGACY).enumerate().all(
-                |(index, ((version, name), (expected, _)))| {
-                    *version == index as i64 + 1 && name == expected
-                },
-            );
+    let known = rows.len() <= MIGRATIONS.len()
+        && rows.iter().zip(MIGRATIONS).enumerate().all(
+            |(index, ((version, name), (expected, _)))| {
+                *version == index as i64 + 1 && name == expected
+            },
+        );
     if known {
         Ok(rows.len())
     } else {
@@ -175,7 +182,7 @@ fn applied_migrations(db: &Connection) -> Result<usize, StoreError> {
 }
 
 fn check_history(db: &Connection) -> Result<(), StoreError> {
-    if applied_migrations(db)? == LEGACY.len() {
+    if applied_migrations(db)? >= LEGACY {
         Ok(())
     } else {
         Err(StoreError::IncompatibleHistory)
@@ -188,7 +195,7 @@ pub fn verify_shipped_schema() -> Result<usize, StoreError> {
     let db = Connection::open_in_memory()?;
     let store = fixture(db)?;
     store.list_inbox(None)?;
-    Ok(LEGACY.len())
+    Ok(MIGRATIONS.len())
 }
 
 fn fixture(mut db: Connection) -> Result<MailStore, StoreError> {
@@ -204,7 +211,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 17);
+        assert_eq!(verify_shipped_schema().unwrap(), 18);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],
@@ -280,10 +287,15 @@ mod tests {
             Err(StoreError::IncompatibleHistory)
         ));
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
+        // A database of the earlier app stops at version 17 and is complete.
+        let last = "DELETE FROM schema_migrations WHERE version = 18";
+        store.db.execute(last, []).unwrap();
+        check_history(&store.db).unwrap();
+        let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
         store
             .db
             .execute(
-                "INSERT INTO schema_migrations(version,name) VALUES (18,'future')",
+                "INSERT INTO schema_migrations(version,name) VALUES (19,'future')",
                 [],
             )
             .unwrap();

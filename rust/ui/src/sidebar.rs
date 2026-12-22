@@ -100,6 +100,9 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
             <Item mail scope=Scope::Outbox label="Outbox" count=stuck counts="not sent">
                 <Glyph icon=Icon::Send class="sidebar__icon" />
             </Item>
+            <Item mail scope=Scope::Calendar label="Calendar" count=Signal::stored(0)>
+                <Glyph icon=Icon::Calendar class="sidebar__icon" />
+            </Item>
             <div class="sidebar__title sidebar__title--section">"Smart lanes"</div>
             <For each=lanes key=|lane| *lane let:lane>
                 <div class="sidebar__lane">
@@ -257,7 +260,7 @@ fn Account(mail: Mail, id: i64) -> impl IntoView {
         Scope::Inbox(shown) => shown == Some(id),
         Scope::Folder(folder) => account.folders.iter().any(|own| own.id == folder),
         Scope::Label(label) => account.labels.iter().any(|own| own.id == label),
-        Scope::Lane(_) | Scope::Outbox => false,
+        Scope::Lane(_) | Scope::Outbox | Scope::Calendar => false,
     };
     let expanded = Memo::new(move |_| account.with(|account| account.as_ref().is_some_and(owns)));
     let folders = Signal::derive(move || {
