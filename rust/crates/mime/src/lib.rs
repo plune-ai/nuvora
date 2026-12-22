@@ -2,8 +2,10 @@
 //! no function here opens a file or a connection.
 
 mod html;
+mod vcard;
 
 pub use html::{sanitize_html, trackers};
+pub use vcard::{Card, parse_vcards, write_vcards};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mail_parser::{AddressList, Message, MessageParser, MessagePart};

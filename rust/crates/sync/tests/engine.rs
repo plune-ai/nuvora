@@ -293,6 +293,76 @@ async fn rules_sort_the_mail_that_arrives() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mail_from_files_stays_here_and_never_reaches_the_server() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Trash", "\\Trash");
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let file = |name: &str, content: String| {
+        let path = world.directory.join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    };
+    let with_file = "Subject: plan\r\nMessage-ID: <plan@x>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+        --b\r\n\r\nSee the plan.\r\n--b\r\nContent-Disposition: attachment; filename=plan.txt\r\n\r\nplan\r\n--b--\r\n";
+    let files = vec![
+        file(
+            "a.mbox",
+            format!(
+                "From x\r\n{}\r\n\r\nFrom y\r\n{}",
+                mail("old one"),
+                mail("old two")
+            ),
+        ),
+        file("b.eml", with_file.into()),
+        file("c.eml", "only words".into()),
+        file(
+            "d.vcf",
+            "BEGIN:VCARD\nFN:Zoe\nEMAIL:zoe@example.test\nEND:VCARD".into(),
+        ),
+        world.directory.join("missing.eml"),
+    ];
+    let done = engine.import(account, files.clone()).await.unwrap();
+    let counts = (done.messages, done.contacts, done.known, done.unreadable);
+    assert_eq!(counts, (3, 1, 0, 2));
+    let again = engine.import(account, files).await.unwrap();
+    assert_eq!((again.messages, again.contacts, again.known), (0, 0, 4));
+
+    let folder = |name: &str| engine.store(|store| store.folder_named(account, name).unwrap());
+    let imported = folder("Imported").unwrap();
+    let rows = engine.store(|store| store.list_folder(imported.id).unwrap());
+    let plan = rows
+        .iter()
+        .find(|row| row.subject.as_deref() == Some("plan"))
+        .unwrap()
+        .id;
+    let stored = engine.store(|store| store.message(plan).unwrap()).unwrap();
+    assert!(stored.text.unwrap().contains("See the plan.") && stored.seen);
+    let path = stored.attachments[0].storage_path.clone().unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "plan");
+
+    // Changes stay here as well, and the next passes leave the folder alone.
+    engine.store(|store| {
+        store
+            .set_flags(plan, Some(false), Some(true))
+            .unwrap()
+            .unwrap();
+        assert!(store.move_to_role(plan, FolderRole::Trash).unwrap());
+        assert!(store.pending_operations(account).unwrap().is_empty());
+    });
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    assert_eq!(subjects(&engine, account, "Trash"), ["plan"]);
+    assert_eq!(subjects(&engine, account, "Imported").len(), 2);
+    assert!(engine.store(|store| store.move_to_role(plan, FolderRole::Trash).unwrap()));
+    assert!(subjects(&engine, account, "Trash").is_empty());
+    engine.delete_folder(imported.id).await.unwrap();
+    assert!(folder("Imported").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn actions_reach_the_server_and_never_bounce_back() {
     let world = World::new().await;
     world.imap.state().add_folder("Archive", "\\Archive");

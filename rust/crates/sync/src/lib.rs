@@ -2,6 +2,7 @@
 //! queued actions and synchronizes folders, and one that waits for the server to announce new
 //! mail. A task can be stopped at any point: every store write is a complete step.
 
+mod import;
 mod outbox;
 mod pop3;
 mod reader;

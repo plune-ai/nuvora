@@ -360,6 +360,15 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                             <button type="button" class="compose__attach" on:click=add>
                                 "+ New contact"
                             </button>
+                            <button
+                                type="button"
+                                class="compose__attach"
+                                on:click=move |_| run(Box::pin(async {
+                                    host::export_contacts().await.map(drop)
+                                }))
+                            >
+                                "Export…"
+                            </button>
                         </footer>
                     </div>
                 }

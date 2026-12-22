@@ -3,9 +3,9 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, Contact, FlagChanges, InboxRow, Lane,
-        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rule, RuleRun,
-        SearchFilters, Signature, UnsentSend,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, Contact, FlagChanges, Imported,
+        InboxRow, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rule,
+        RuleRun, SearchFilters, Signature, UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -318,6 +318,29 @@ pub async fn delete_contact(id: i64) -> Answer<()> {
         ..Arguments::default()
     };
     call("delete_contact", arguments).await
+}
+
+/// `None` when the person closed the dialog. The other files answer the same way.
+pub async fn import_files(account: i64) -> Answer<Option<Imported>> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        ..Arguments::default()
+    };
+    call("import_files", arguments).await
+}
+
+pub async fn export_contacts() -> Answer<serde::de::IgnoredAny> {
+    call("export_contacts", Arguments::default()).await
+}
+
+/// The new folder.
+pub async fn back_up() -> Answer<Option<String>> {
+    call("back_up", Arguments::default()).await
+}
+
+/// `true` when the app is about to start again.
+pub async fn restore() -> Answer<bool> {
+    call("restore", Arguments::default()).await
 }
 
 pub async fn rules() -> Answer<Vec<Rule>> {
