@@ -9,9 +9,9 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, AttachmentPreview, Autoconfig, FlagChanges, FlagsChanged, InboxRow,
-        LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, Removed,
-        ReplyContext, SendState, Server, Signature, UnsentSend,
+        AttachmentMeta, AttachmentPreview, Autoconfig, Contact, FlagChanges, FlagsChanged,
+        InboxRow, LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
+        Removed, ReplyContext, SendState, Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -683,6 +683,30 @@ pub fn schedule_send(
         Ok(id) => Stored::Scheduled { ok: true, id },
         Err(error) => not_stored(error),
     })
+}
+
+#[tauri::command(async)]
+pub fn list_contacts(mail: State<'_, Mail>) -> Result<Vec<Contact>> {
+    mail.engine.store(|store| store.contacts()).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn save_contact(mail: State<'_, Mail>, contact: Contact) -> Result<()> {
+    if !contact.email.contains('@') || contact.email.contains([',', ';', '<', '>']) {
+        return Err("This does not look like a mail address.".into());
+    }
+    let saved = mail.engine.store(|store| store.save_contact(&contact));
+    match saved.map_err(text)? {
+        true => Ok(()),
+        false => Err("Another contact has this address.".into()),
+    }
+}
+
+#[tauri::command(async)]
+pub fn delete_contact(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine
+        .store(|store| store.delete_contact(id))
+        .map_err(text)
 }
 
 #[tauri::command(async)]

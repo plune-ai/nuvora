@@ -357,6 +357,7 @@
   text-align: left;
 }
 
+.recipients__option--on,
 .recipients__option:hover,
 .recipients__option:focus {
   background: var(--nv-hover);
@@ -370,6 +371,11 @@
 /* Contact manager (#40): initials avatars and group chips. */
 .contacts__filter {
   padding: 8px 20px;
+}
+
+.contacts__filter > input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .contacts__avatar {
@@ -541,7 +547,7 @@
 }
 
 .rules__editor {
-  padding: 0 20px 12px;
+  padding: 12px 20px;
   overflow-y: auto;
   max-height: 60vh;
 }

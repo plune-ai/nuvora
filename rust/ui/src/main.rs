@@ -3,6 +3,7 @@
 mod accounts;
 mod app;
 mod compose;
+mod contacts;
 mod draft;
 mod format;
 mod host;

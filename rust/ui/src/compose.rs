@@ -3,6 +3,7 @@
 
 use crate::{
     app::{Mail, soon},
+    contacts::Recipients,
     draft::{Draft, Reply, Signed},
     format::{self, Local},
     host,
@@ -225,25 +226,9 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
             }
         })
         .collect_view();
-    let line = move |name, id, value, focus, set: fn(&mut Draft, String)| {
-        view! {
-            <label class="compose__field">
-                <span class="compose__label">{name}</span>
-                <input
-                    id=id
-                    class="compose__input"
-                    // The field keeps its own text, so an input method can finish a word.
-                    value=value
-                    autocomplete="off"
-                    autofocus=focus
-                    disabled=still
-                    on:input:target=move |event| {
-                        let value = event.target().value();
-                        draft.update(|draft| set(draft, value));
-                    }
-                />
-            </label>
-        }
+    mail.load_contacts();
+    let line = move |label, id, value, focus, set: fn(&mut Draft, String)| {
+        view! { <Recipients mail label id value focus still draft set /> }
     };
     let files = move || {
         let files = draft.with(|draft| draft.files.clone());

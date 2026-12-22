@@ -241,7 +241,7 @@ fn recipients(list: &str) -> Vec<String> {
 }
 
 /// `Ann <ann@example.test>`. A name that would split the list is left out.
-fn addresses(list: &[Address]) -> String {
+pub fn addresses(list: &[Address]) -> String {
     let one = |person: &Address| match person.name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() && !name.contains([',', ';', '\n']) => {
             format!("{name} <{}>", person.address)

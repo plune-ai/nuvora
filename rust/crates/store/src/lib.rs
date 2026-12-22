@@ -4,6 +4,7 @@
 mod accounts;
 mod actions;
 mod bodies;
+mod contacts;
 mod lists;
 mod mailbox;
 mod outbox;
