@@ -3,7 +3,7 @@
 
 use nuvora_core::{
     Address, ComposedAttachment, ComposedMessage,
-    view::{PickedFile, ReplyContext, UnsentSend},
+    view::{PickedFile, ReplyContext, Signature, UnsentSend},
 };
 
 const PARTIAL: &str = "The mail server did not answer, so other recipients may be missing. Check \
@@ -20,10 +20,21 @@ pub struct Draft {
     pub files: Vec<PickedFile>,
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
+    pub signature: Signed,
     /// The stored draft that a newly saved one replaces.
     pub origin: Option<i64>,
     /// What a person should know before they go on.
     pub note: Option<&'static str>,
+}
+
+/// Which signature goes under a message.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Signed {
+    /// The default one of the account, whichever account that becomes.
+    #[default]
+    Default,
+    With(i64),
+    Without,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,6 +110,7 @@ impl Draft {
             // Saving must not replace a draft that could not be read whole.
             origin: (!stored.partial).then_some(id),
             note: stored.partial.then_some(PARTIAL),
+            signature: Signed::Without,
         }
     }
 
@@ -123,6 +135,7 @@ impl Draft {
             references: message.references,
             origin,
             note: None,
+            signature: Signed::Without,
         }
     }
 
@@ -135,13 +148,51 @@ impl Draft {
         self
     }
 
-    pub fn message(&self) -> ComposedMessage {
+    pub fn signature<'a>(&self, known: &'a [Signature]) -> Option<&'a Signature> {
+        known.iter().find(|known| match self.signature {
+            Signed::Default => known.is_default && Some(known.account_id) == self.account,
+            Signed::With(id) => known.id == Some(id),
+            Signed::Without => false,
+        })
+    }
+
+    /// The text of a stored message ends with its signature. Take it out again, so that it can be
+    /// changed and is not added twice.
+    pub fn unsigned(mut self, known: &[Signature]) -> Self {
+        let body = self.body.replace("\r\n", "\n");
+        let found = known.iter().find_map(|known| {
+            let same = Some(known.account_id) == self.account;
+            let end = format!("{SEPARATOR}{}", known.text.replace("\r\n", "\n"));
+            let body = body.trim_end().strip_suffix(end.trim_end());
+            body.filter(|_| same)
+                .map(|body| (body.to_owned(), known.id))
+        });
+        if let Some((body, Some(id))) = found {
+            self.body = body;
+            self.signature = Signed::With(id);
+        }
+        self
+    }
+
+    /// The finished message. With a signature it has a formatted form too.
+    pub fn message(&self, known: &[Signature]) -> ComposedMessage {
+        let signature = self.signature(known);
+        let html = signature.map(|signature| {
+            let body = self.body.replace('&', "&amp;").replace('<', "&lt;");
+            let body = body.replace('\n', "<br>");
+            format!("<div>{body}</div><br>{}", signature.html)
+        });
+        let text = match signature {
+            Some(signature) => format!("{}{SEPARATOR}{}", self.body, signature.text),
+            None => self.body.clone(),
+        };
         ComposedMessage {
+            html,
             to: recipients(&self.to),
             cc: recipients(&self.cc),
             bcc: recipients(&self.bcc),
             subject: self.subject.clone(),
-            text: Some(self.body.clone()),
+            text: Some(text),
             attachments: self
                 .files
                 .iter()
@@ -177,6 +228,9 @@ impl Draft {
         }
     }
 }
+
+/// How mail programs know a signature (RFC 3676).
+const SEPARATOR: &str = "\n\n-- \n";
 
 fn recipients(list: &str) -> Vec<String> {
     list.split([',', ';', '\n'])
@@ -346,7 +400,8 @@ mod tests {
         assert_eq!(draft.files.len(), 1);
         assert_eq!(draft.problem(), None);
         assert!(draft.body.starts_with("Yes.\n\nAnn"));
-        let message = draft.message();
+        draft.signature = Signed::Without;
+        let message = draft.message(&[]);
         assert_eq!(message.to, ["ann@example.test", "Bo <bo@example.test>"]);
         let back = Draft::from_queue(
             UnsentSend {
@@ -375,5 +430,44 @@ mod tests {
         };
         let partial = Draft::resume(5, partial, Vec::new());
         assert!(partial.origin.is_none() && partial.note.is_some());
+    }
+
+    #[test]
+    fn a_signature_goes_out_in_both_forms_and_comes_back_once() {
+        let known =
+            [(7, 1, true), (8, 1, false), (9, 2, true)].map(|(id, account_id, on)| Signature {
+                id: Some(id),
+                account_id,
+                name: String::new(),
+                html: format!("<b>John {id}</b>"),
+                text: format!("John {id}"),
+                is_default: on,
+            });
+        let mut draft = Draft::new(Some(1));
+        draft.body = "1 < 2\nBye".into();
+        let message = draft.message(&known);
+        assert_eq!(message.text.unwrap(), "1 < 2\nBye\n\n-- \nJohn 7");
+        let html = "<div>1 &lt; 2<br>Bye</div><br><b>John 7</b>";
+        assert_eq!(message.html.unwrap(), html);
+
+        // Another account brings its own signature; none means plain text only.
+        draft.account = Some(2);
+        assert_eq!(draft.signature(&known).unwrap().id, Some(9));
+        draft.signature = Signed::Without;
+        assert_eq!(draft.message(&known).html, None);
+
+        // A stored draft, with the line ends of mail.
+        let mut stored = Draft::new(Some(1));
+        stored.signature = Signed::Without;
+        stored.body = "1 < 2\r\nBye\r\n\r\n-- \r\nJohn 8\r\n".into();
+        let stored = stored.unsigned(&known);
+        assert_eq!(stored.body, "1 < 2\nBye");
+        assert_eq!(stored.signature, Signed::With(8));
+        let foreign = Draft {
+            body: "Hi\n\n-- \nJohn 9".into(),
+            signature: Signed::Without,
+            ..Draft::new(Some(1))
+        };
+        assert_eq!(foreign.clone().unsigned(&known), foreign);
     }
 }

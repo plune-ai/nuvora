@@ -155,6 +155,20 @@ pub struct Letter {
     pub subject: Option<String>,
 }
 
+/// What a person puts under a message. A signed message has both forms.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Signature {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    pub name: String,
+    pub html: String,
+    pub text: String,
+    /// New messages of the account start with it.
+    pub is_default: bool,
+}
+
 /// Pictures that only tell the sender that the message was opened.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Trackers {

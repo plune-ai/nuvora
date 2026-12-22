@@ -11,7 +11,7 @@ use nuvora_core::{
     view::{
         AttachmentMeta, AttachmentPreview, Autoconfig, FlagChanges, FlagsChanged, InboxRow,
         LabelsChanged, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, Removed,
-        ReplyContext, SendState, Server, UnsentSend,
+        ReplyContext, SendState, Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -683,6 +683,39 @@ pub fn schedule_send(
         Ok(id) => Stored::Scheduled { ok: true, id },
         Err(error) => not_stored(error),
     })
+}
+
+#[tauri::command(async)]
+pub fn list_signatures(mail: State<'_, Mail>) -> Result<Vec<Signature>> {
+    let list = mail.engine.store(|store| store.signatures());
+    let mut list = list.map_err(text)?;
+    for signature in &mut list {
+        signature.html = nuvora_mime::sanitize_html(&signature.html);
+    }
+    Ok(list)
+}
+
+/// Other people will open it, so it is cleaned like the mail that comes in.
+#[tauri::command(async)]
+pub fn save_signature(mail: State<'_, Mail>, mut signature: Signature) -> Result<()> {
+    signature.text = signature.text.trim().to_owned();
+    if signature.text.is_empty() {
+        return Err("Write something in the signature first.".into());
+    }
+    signature.html = nuvora_mime::sanitize_html(&signature.html);
+    if signature.name.trim().is_empty() {
+        signature.name = "Untitled signature".into();
+    }
+    mail.engine
+        .store(|store| store.save_signature(&signature))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn delete_signature(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine
+        .store(|store| store.delete_signature(id))
+        .map_err(text)
 }
 
 /// Every message that is not delivered.

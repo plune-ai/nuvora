@@ -22,8 +22,11 @@ web-sys = { version = "0.3", features = [
     "DataTransfer",
     "DragEvent",
     "HtmlDialogElement",
+    "HtmlDocument",
     "HtmlSelectElement",
     "HtmlTextAreaElement",
     "MediaQueryList",
+    "Range",
+    "Selection",
     "Storage",
 ] }

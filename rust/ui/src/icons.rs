@@ -35,6 +35,7 @@ pub enum Icon {
     Settings,
     User,
     Keyboard,
+    Pen,
     Play,
     Pause,
 }
@@ -111,6 +112,9 @@ impl Icon {
             Self::Play => r#"<path d="m6 3 14 9-14 9z"/>"#,
             Self::Pause => {
                 r#"<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>"#
+            }
+            Self::Pen => {
+                r#"<path d="M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6L7 20.7a2 2 0 0 0 .8-.5z"/><path d="m15 5 4 4"/>"#
             }
             Self::Keyboard => {
                 r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/>"#

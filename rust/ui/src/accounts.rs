@@ -7,6 +7,7 @@ use crate::{
     keys::KeysWindow,
     modal::Modal,
     setup::{self, Field, Form, Origin},
+    signatures::SignaturesWindow,
     theme::Theme,
 };
 use leptos::{html, prelude::*, task::spawn_local};
@@ -23,6 +24,7 @@ pub enum Window {
     Add,
     /// Keyboard shortcuts.
     Keys,
+    Signatures,
 }
 
 /// The first screen, while there is no account.
@@ -49,6 +51,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
     move || match mail.window.get() {
         Window::Closed => ().into_any(),
         Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
+        Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">

@@ -2,7 +2,15 @@
 //! mail behind out of reach, and gives the focus back when it goes away.
 
 use crate::icons::{Glyph, Icon};
-use leptos::{html, prelude::*};
+use leptos::{html, prelude::*, wasm_bindgen::JsCast};
+
+/// `use:focused`: the element takes the focus when it comes into a dialog that is already open.
+/// The browser looks at `autofocus` only when the dialog opens.
+pub fn focused(element: web_sys::Element) {
+    crate::app::soon(move || {
+        let _ = element.unchecked_into::<web_sys::HtmlElement>().focus();
+    });
+}
 
 #[component]
 pub fn Modal(

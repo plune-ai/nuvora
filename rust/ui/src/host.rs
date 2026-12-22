@@ -5,7 +5,7 @@ use nuvora_core::{
     view::{
         AttachmentPreview, AttachmentSearchHit, Autoconfig, FlagChanges, InboxRow, Lane,
         MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, SearchFilters,
-        UnsentSend,
+        Signature, UnsentSend,
     },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -73,6 +73,8 @@ struct Arguments {
     online: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     images: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signature: Option<Signature>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -290,6 +292,26 @@ pub async fn preview(attachment: i64) -> Answer<Option<AttachmentPreview>> {
 
 pub async fn export(message: i64) -> Answer<serde::de::IgnoredAny> {
     call("export_message", about(message)).await
+}
+
+pub async fn signatures() -> Answer<Vec<Signature>> {
+    call("list_signatures", Arguments::default()).await
+}
+
+pub async fn save_signature(signature: Signature) -> Answer<()> {
+    let arguments = Arguments {
+        signature: Some(signature),
+        ..Arguments::default()
+    };
+    call("save_signature", arguments).await
+}
+
+pub async fn delete_signature(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_signature", arguments).await
 }
 
 /// Show a message in a window of its own.
