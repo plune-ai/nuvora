@@ -1,7 +1,7 @@
 //! The message list. Only the rows on screen exist, so its cost does not grow with the mail.
 
 use crate::{
-    app::{Load, Mail},
+    app::{Load, Mail, soon},
     format::{self, Local},
     host::{self, Scope},
     icons::{Glyph, Icon},
@@ -108,7 +108,7 @@ fn Rows(mail: Mail) -> impl IntoView {
         }
     };
     // The size is known only once the element is on the page.
-    list.on_load(move |_| request_animation_frame(measure));
+    list.on_load(move |_| soon(measure));
     let resized = window_event_listener(ev::resize, move |_| measure());
     on_cleanup(move || resized.remove());
     // Another list starts at its top.

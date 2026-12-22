@@ -22,6 +22,12 @@ const REFRESH: Duration = Duration::from_millis(500);
 /// A search starts when the typing pauses.
 const TYPING: Duration = Duration::from_millis(200);
 
+/// Run `then` once the new elements are on the page. Not an animation frame: a window that is
+/// hidden or minimized draws none.
+pub fn soon(then: impl FnOnce() + 'static) {
+    set_timeout(then, Duration::ZERO);
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Load {
     Loading,

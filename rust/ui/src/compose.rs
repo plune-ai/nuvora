@@ -2,7 +2,7 @@
 //! list of messages that wait for their hour.
 
 use crate::{
-    app::Mail,
+    app::{Mail, soon},
     draft::{Draft, Reply},
     format::{self, Local},
     host,
@@ -128,7 +128,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
     let still = Memo::new(move |_| busy.get() != Busy::No);
 
     dialog.on_load(move |dialog| {
-        request_animation_frame(move || {
+        soon(move || {
             let _ = dialog.show_modal();
             // The answer goes above the quote.
             if let Some(text) = text.get_untracked() {
@@ -481,7 +481,7 @@ pub fn QuickReply(
     let error = RwSignal::new(None::<String>);
     let empty = move || text.with(|text| text.trim().is_empty());
     field.on_load(|field| {
-        request_animation_frame(move || {
+        soon(move || {
             let _ = field.focus();
         });
     });
