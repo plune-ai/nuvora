@@ -2,6 +2,7 @@
 
 use crate::{
     app::{Mail, soon},
+    contacts::ContactsWindow,
     format, host,
     icons::{Glyph, Icon},
     keys::KeysWindow,
@@ -25,6 +26,7 @@ pub enum Window {
     /// Keyboard shortcuts.
     Keys,
     Signatures,
+    Contacts,
 }
 
 /// The first screen, while there is no account.
@@ -52,6 +54,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Closed => ().into_any(),
         Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
+        Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">

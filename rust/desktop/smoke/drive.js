@@ -105,6 +105,30 @@
     await until('the composer to close', () => !one('.compose__form'))
   }
 
+  // The sender of a received message is a contact, and a group is enough to write to its people.
+  async function completeRecipient() {
+    await click('the contacts', () => named('.sidebar__label', 'Contacts'))
+    const person = await until('the contact', () =>
+      all('.rules__item').find((e) => e.textContent.includes('ann@example.test'))
+    )
+    person.querySelector('button').click()
+    await type('.rules__editor input[placeholder="Family, Work"]', 'Friends')
+    one('.rules__editor .compose__send').click()
+    await until('the group', () => named('.contacts__group', 'Friends'))
+    one('.compose__close').click()
+    await click('the compose button', () => one('.inbox-header__compose:not(:disabled)'))
+    await type('#compose-to', 'fri')
+    await until('the group to be offered', () => named('.recipients__name', 'Friends'))
+    one('#compose-to').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    )
+    await until('the chosen address', () => one('#compose-to').value.includes('ann@example.test'))
+    await until('the list of contacts to close', () => !one('.recipients__list'))
+    one('.compose__close').click()
+    await click('the discard button', () => named('.compose__footer button', 'Discard'))
+    await until('the composer to close', () => !one('.compose__form'))
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
@@ -127,6 +151,7 @@
     row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
     await showing('Design review')
 
+    if (leptos) await completeRecipient()
     if (leptos) await addSignature()
     await compose('Smoke draft', 'Not finished yet.')
     one('.compose__save-draft').click()

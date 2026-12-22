@@ -3,7 +3,7 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, FlagChanges, InboxRow, Lane,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, Contact, FlagChanges, InboxRow, Lane,
         MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, SearchFilters,
         Signature, UnsentSend,
     },
@@ -75,6 +75,8 @@ struct Arguments {
     images: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<Signature>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contact: Option<Contact>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -292,6 +294,26 @@ pub async fn preview(attachment: i64) -> Answer<Option<AttachmentPreview>> {
 
 pub async fn export(message: i64) -> Answer<serde::de::IgnoredAny> {
     call("export_message", about(message)).await
+}
+
+pub async fn contacts() -> Answer<Vec<Contact>> {
+    call("list_contacts", Arguments::default()).await
+}
+
+pub async fn save_contact(contact: Contact) -> Answer<()> {
+    let arguments = Arguments {
+        contact: Some(contact),
+        ..Arguments::default()
+    };
+    call("save_contact", arguments).await
+}
+
+pub async fn delete_contact(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_contact", arguments).await
 }
 
 pub async fn signatures() -> Answer<Vec<Signature>> {

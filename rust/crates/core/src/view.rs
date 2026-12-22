@@ -155,6 +155,22 @@ pub struct Letter {
     pub subject: Option<String>,
 }
 
+/// Somebody the mail knows, or somebody a person has added.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contact {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    /// In lower case.
+    pub email: String,
+    pub name: Option<String>,
+    pub groups: Vec<String>,
+    /// How much they have written, and when they did last.
+    pub messages: i64,
+    pub last_seen: Option<i64>,
+}
+
 /// What a person puts under a message. A signed message has both forms.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

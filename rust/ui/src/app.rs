@@ -16,8 +16,8 @@ use crate::{
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    AttachmentSearchHit, Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane,
-    Letter, MailAccount, Removed, SearchFilters, Signature, UnsentSend,
+    AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged, InboxRow,
+    LabelsChanged, Lane, Letter, MailAccount, Removed, SearchFilters, Signature, UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -76,6 +76,7 @@ pub struct Mail {
     pub replying: RwSignal<Option<i64>>,
     pub keys: RwSignal<Keys>,
     pub signatures: RwSignal<Vec<Signature>>,
+    pub contacts: RwSignal<Vec<Contact>>,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -114,6 +115,7 @@ impl Mail {
             replying: RwSignal::new(None),
             keys: RwSignal::new(keys::load()),
             signatures: RwSignal::default(),
+            contacts: RwSignal::default(),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
