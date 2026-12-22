@@ -22,7 +22,8 @@
         const { tagName, className } = document.activeElement
         throw new Error(
           `never happened: ${what}. Window ${innerWidth} × ${innerHeight}, ` +
-            `focus on ${tagName} ${className}. On screen: ${document.body.innerText.slice(0, 900)}`
+            `focus on ${tagName} ${className}. Errors: ${all('[role="alert"]').map((e) => e.textContent)}. ` +
+            `On screen: ${document.body.innerText.slice(0, 900)}`
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -89,9 +90,10 @@
     await until('the editor to take the focus', () =>
       document.activeElement?.closest('.rules__editor')
     )
+    // Without a visible window the editing commands of one engine do nothing.
     const surface = one('.sig-editor__surface')
-    surface.focus()
-    document.execCommand('insertText', false, 'John Doe')
+    surface.textContent = 'John Doe'
+    surface.dispatchEvent(new Event('input', { bubbles: true }))
     one('.rules__toggle input').click()
     await click('the save button', () => named('.compose__send', 'Save signature'))
     await until('the signature', () => named('.rules__item-name', 'Untitled signature · default'))
