@@ -8,6 +8,7 @@ use crate::{
     host::{self, Scope},
     list::MessageList,
     reading::Conversation,
+    select::{BulkBar, ContextMenu, Menu, Selection},
     sidebar::{self, Sidebar},
     theme,
 };
@@ -16,7 +17,10 @@ use nuvora_core::view::{
     Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, UnsentSend,
 };
 use serde::de::IgnoredAny;
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 /// Synchronization reports often. Lists reload at most this often.
 const REFRESH: Duration = Duration::from_millis(500);
@@ -46,11 +50,15 @@ pub struct Mail {
     pub query: RwSignal<String>,
     pub rows: RwSignal<Vec<InboxRow>>,
     pub load: RwSignal<Load>,
-    /// Why the last request failed.
+    /// Why the list could not be loaded.
     pub error: RwSignal<Option<String>>,
+    /// Why the last action failed. It stays until a person has seen it.
+    pub refused: RwSignal<Option<String>>,
     /// Something worth knowing that is not a failure.
     pub notice: RwSignal<Option<String>>,
     pub open: RwSignal<Option<i64>>,
+    pub selection: RwSignal<Selection>,
+    pub menu: RwSignal<Option<Menu>>,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -75,8 +83,11 @@ impl Mail {
             rows: RwSignal::default(),
             load: RwSignal::new(Load::Loading),
             error: RwSignal::new(None),
+            refused: RwSignal::new(None),
             notice: RwSignal::new(None),
             open: RwSignal::new(None),
+            selection: RwSignal::default(),
+            menu: RwSignal::new(None),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
@@ -94,6 +105,7 @@ impl Mail {
         self.scope.set(scope);
         self.query.set(String::new());
         self.open.set(None);
+        self.selection.set(Selection::default());
         self.rows.set(Vec::new());
         self.load.set(Load::Loading);
         self.load_rows();
@@ -114,6 +126,13 @@ impl Mail {
         self.scope.get() == Scope::Lane(Lane::Drafts) && !searching
     }
 
+    /// Received mail, where several messages can be chosen and filed.
+    pub fn sorting(self) -> bool {
+        self.scope.get() != Scope::Outbox
+            && self.scope.get() != Scope::Lane(Lane::Drafts)
+            && self.query.with(String::is_empty)
+    }
+
     fn searching_untracked(self) -> bool {
         self.query.with_untracked(|query| !query.is_empty())
     }
@@ -124,6 +143,7 @@ impl Mail {
             return;
         }
         self.query.set(text.to_owned());
+        self.selection.set(Selection::default());
         set_timeout(
             {
                 let text = text.to_owned();
@@ -156,10 +176,21 @@ impl Mail {
                 Ok(rows) => {
                     self.rows.set(rows);
                     self.error.set(None);
+                    self.forget_gone();
                 }
                 Err(error) => self.error.set(Some(error)),
             }
             self.load.set(Load::Ready);
+        });
+    }
+
+    /// A message that left the list is not chosen any more.
+    fn forget_gone(self) {
+        self.selection.maybe_update(|selection| {
+            self.rows.with_untracked(|rows| {
+                let shown: BTreeSet<_> = rows.iter().map(|row| row.id).collect();
+                selection.retain(|id| shown.contains(&id))
+            })
         });
     }
 
@@ -202,7 +233,7 @@ impl Mail {
     pub fn run(self, action: impl Future<Output = host::Answer<()>> + 'static) {
         spawn_local(async move {
             if let Err(error) = action.await {
-                self.error.set(Some(error));
+                self.refused.set(Some(error));
             }
         });
     }
@@ -284,6 +315,7 @@ pub fn App() -> impl IntoView {
     host::on("mail:removed", move |removed: Removed| {
         mail.rows
             .update(|rows| rows.retain(|row| row.id != removed.message_id));
+        mail.forget_gone();
         if mail.open.get_untracked() == Some(removed.message_id) {
             mail.open.set(None);
         }
@@ -315,6 +347,7 @@ pub fn App() -> impl IntoView {
         <AccountWindow mail connection />
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
+        {move || mail.menu.get().map(|menu| view! { <ContextMenu menu open=mail.menu /> })}
         <SyncStatus connection />
     }
 }
@@ -325,6 +358,8 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
     let field = NodeRef::<html::Input>::new();
     let scheduled =
         Memo::new(move |_| mail.scope.get() == Scope::Outbox && mail.query.with(String::is_empty));
+    let choosing =
+        Memo::new(move |_| mail.sorting() && mail.selection.with(|chosen| !chosen.is_empty()));
     // Going to another list ends the search.
     Effect::watch(
         move || mail.scope.get(),
@@ -360,6 +395,12 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                         "New message"
                     </button>
                 </header>
+                <Show when=move || choosing.get()>
+                    <BulkBar mail />
+                </Show>
+                {move || mail.refused.get().map(|text| view! {
+                    <Banner role="alert" text signal=mail.refused />
+                })}
                 {move || {
                     // An empty list shows the error in its own place.
                     let listed = mail.rows.with(|rows| !rows.is_empty()) || scheduled.get();

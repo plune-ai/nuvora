@@ -638,6 +638,15 @@
   font-size: 13px;
 }
 
+/* A folder is a button in the Leptos interface: without the browser's own look. */
+:where(button).sidebar__folder {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+}
+
 /* Active drop target while a message row is dragged over it (#35.1). box-shadow (not border) so
    the ring adds no layout shift; the tint + accent ring read as "drop here". */
 .sidebar__folder--drag-over {
@@ -674,7 +683,9 @@
 
 /* "+ New folder" affordance (#35.2) — a muted, full-width action under the folder list. */
 .sidebar__folder-new {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   text-align: left;
   padding: 4px 10px;

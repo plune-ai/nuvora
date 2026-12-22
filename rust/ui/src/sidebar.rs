@@ -2,14 +2,15 @@
 
 use crate::{
     accounts::Window,
-    app::Mail,
+    app::{Mail, soon},
     format,
-    host::Scope,
+    host::{self, Scope},
     icons::{Glyph, Icon},
+    select::{Action, Choice, DRAGGED, Menu},
     theme::{self, Theme},
 };
-use leptos::prelude::*;
-use nuvora_core::view::{Lane, MailAccount, SendState, UnsentSend};
+use leptos::{html, prelude::*};
+use nuvora_core::view::{Lane, MailAccount, MailFolder, SendState, UnsentSend};
 
 const LANES_KEY: &str = "nv-lanes";
 const DEFAULT_LANES: [Lane; 7] = [
@@ -254,12 +255,12 @@ fn Account(mail: Mail, id: i64) -> impl IntoView {
         Scope::Lane(_) | Scope::Outbox => false,
     };
     let expanded = Memo::new(move |_| account.with(|account| account.as_ref().is_some_and(owns)));
-    let folders = move || {
+    let folders = Signal::derive(move || {
         account
             .get()
             .map(|account| account.folders)
             .unwrap_or_default()
-    };
+    });
     let labels = move || {
         account
             .get()
@@ -275,30 +276,10 @@ fn Account(mail: Mail, id: i64) -> impl IntoView {
             </Item>
             <Show when=move || expanded.get()>
                 <div class="sidebar__folders">
-                    <For
-                        each=folders
-                        key=|folder| (folder.id, folder.name.clone(), folder.unread)
-                        let:folder
-                    >
-                        <button
-                            type="button"
-                            class="sidebar__folder"
-                            class=(
-                                "sidebar__folder--active",
-                                move || mail.scope.get() == Scope::Folder(folder.id),
-                            )
-                            aria-current=move || {
-                                (mail.scope.get() == Scope::Folder(folder.id)).then_some("true")
-                            }
-                            on:click=move |_| mail.show(Scope::Folder(folder.id))
-                        >
-                            <Glyph icon=Icon::Folder size=14 class="sidebar__icon" />
-                            <span class="sidebar__folder-name">{folder.name.clone()}</span>
-                            {(folder.unread > 0).then(|| view! {
-                                <span class="sidebar__folder-count">{folder.unread}</span>
-                            })}
-                        </button>
+                    <For each=move || folders.get() key=|folder| folder.id let:folder>
+                        <Folder mail account=id id=folder.id folders />
                     </For>
+                    <NewFolder mail account=id />
                     <Show when=move || !labels().is_empty()>
                         <div class="sidebar__labels">
                             <div class="sidebar__labels-title">"Labels"</div>
@@ -332,6 +313,184 @@ fn Account(mail: Mail, id: i64) -> impl IntoView {
                     </Show>
                 </div>
             </Show>
+        </div>
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Edit {
+    None,
+    Rename,
+    Delete,
+}
+
+/// A folder: a place to go to and a place to drop mail on. Its menu renames and deletes it.
+#[component]
+fn Folder(mail: Mail, account: i64, id: i64, folders: Signal<Vec<MailFolder>>) -> impl IntoView {
+    let folder = Memo::new(move |_| {
+        folders.with(|folders| folders.iter().find(|folder| folder.id == id).cloned())
+    });
+    let name = Memo::new(move |_| folder.get().map(|folder| folder.name).unwrap_or_default());
+    let unread = Memo::new(move |_| folder.get().map_or(0, |folder| folder.unread));
+    let active = Memo::new(move |_| mail.scope.get() == Scope::Folder(id));
+    let (edit, over) = (RwSignal::new(Edit::None), RwSignal::new(false));
+    let ours = |event: &web_sys::DragEvent| {
+        let data = event.data_transfer()?;
+        data.types().includes(&DRAGGED.into(), 0).then_some(data)
+    };
+    let delete = move |_| {
+        edit.set(Edit::None);
+        mail.run(async move {
+            host::delete_folder(id).await?;
+            if mail.scope.get_untracked() == Scope::Folder(id) {
+                mail.show(Scope::Inbox(Some(account)));
+            }
+            mail.refresh();
+            Ok(())
+        });
+    };
+    let row = move || {
+        view! {
+            <button
+                type="button"
+                class="sidebar__folder"
+                class=("sidebar__folder--active", active)
+                class=("sidebar__folder--drag-over", over)
+                aria-current=move || active.get().then_some("true")
+                on:click=move |_| mail.show(Scope::Folder(id))
+                on:contextmenu=move |event| {
+                    let choices = vec![
+                        Choice::new("Rename…", move || edit.set(Edit::Rename)),
+                        Choice::new("Delete…", move || edit.set(Edit::Delete)).danger(),
+                    ];
+                    mail.menu.set(Some(Menu::at(&event, choices)));
+                }
+                on:dragover=move |event| {
+                    if let Some(data) = ours(&event) {
+                        event.prevent_default();
+                        data.set_drop_effect("move");
+                        over.set(true);
+                    }
+                }
+                on:dragleave=move |_| over.set(false)
+                on:drop=move |event| {
+                    over.set(false);
+                    if let Some(data) = ours(&event) {
+                        event.prevent_default();
+                        let message = data.get_data(DRAGGED).ok().and_then(|id| id.parse().ok());
+                        if let Some(message) = message {
+                            mail.apply(Action::Folder(id), mail.targets(message));
+                        }
+                    }
+                }
+            >
+                <Glyph icon=Icon::Folder size=14 class="sidebar__icon" />
+                <span class="sidebar__folder-name">{name}</span>
+                {move || (unread.get() > 0).then(|| view! {
+                    <span class="sidebar__folder-count">{unread}</span>
+                })}
+            </button>
+        }
+    };
+    move || match edit.get() {
+        Edit::None => row().into_any(),
+        Edit::Rename => {
+            let done = move |name: Option<String>| {
+                edit.set(Edit::None);
+                if let Some(name) = name {
+                    mail.run(async move {
+                        host::rename_folder(id, name).await?;
+                        mail.refresh();
+                        Ok(())
+                    });
+                }
+            };
+            view! { <FolderName name=name.get_untracked() done /> }.into_any()
+        }
+        Edit::Delete => view! {
+            <div class="sidebar__folder-confirm" role="alert">
+                <span class="sidebar__folder-confirm-text">
+                    {format!("Delete “{}” and its mail?", name.get_untracked())}
+                </span>
+                <button
+                    type="button"
+                    class="sidebar__folder-confirm-btn sidebar__folder-confirm-btn--danger"
+                    on:click=delete
+                >
+                    "Delete"
+                </button>
+                <button
+                    type="button"
+                    class="sidebar__folder-confirm-btn"
+                    on:click=move |_| edit.set(Edit::None)
+                >
+                    "Cancel"
+                </button>
+            </div>
+        }
+        .into_any(),
+    }
+}
+
+#[component]
+fn NewFolder(mail: Mail, account: i64) -> impl IntoView {
+    let naming = RwSignal::new(false);
+    let done = move |name: Option<String>| {
+        naming.set(false);
+        if let Some(name) = name {
+            mail.run(async move {
+                host::create_folder(account, name).await?;
+                mail.refresh();
+                Ok(())
+            });
+        }
+    };
+    move || match naming.get() {
+        true => view! { <FolderName name=String::new() done /> }.into_any(),
+        false => view! {
+            <button type="button" class="sidebar__folder-new" on:click=move |_| naming.set(true)>
+                <Glyph icon=Icon::Plus size=14 class="sidebar__icon" />
+                "New folder"
+            </button>
+        }
+        .into_any(),
+    }
+}
+
+/// The name of a folder being written. `Enter` keeps it; `Escape` or leaving the field does not.
+#[component]
+fn FolderName(name: String, #[prop(into)] done: Callback<Option<String>>) -> impl IntoView {
+    let field = NodeRef::<html::Input>::new();
+    field.on_load(|field| {
+        soon(move || {
+            let _ = field.focus();
+            field.select();
+        });
+    });
+    let before = name.clone();
+    view! {
+        <div class="sidebar__folder">
+            <input
+                class="sidebar__folder-input"
+                aria-label="Folder name"
+                value=name
+                node_ref=field
+                on:keydown:target=move |event| match event.key().as_str() {
+                    // `Enter` may also end a word of an input method.
+                    "Enter" if !event.is_composing() => {
+                        let name = event.target().value().trim().to_owned();
+                        if !name.is_empty() {
+                            done.run((name != before).then_some(name));
+                        }
+                    }
+                    "Escape" => done.run(None),
+                    _ => {}
+                }
+                on:blur=move |_| {
+                    // The field also loses the focus by going away.
+                    let _ = done.try_run(None);
+                }
+            />
         </div>
     }
 }

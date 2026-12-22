@@ -294,6 +294,21 @@ impl MailStore {
         Ok(operations)
     }
 
+    /// Whether a command that names this folder still waits for the server.
+    pub fn folder_has_pending(&self, folder: i64) -> Result<bool, StoreError> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM outbox_queue q JOIN folders f ON f.account_id = q.account_id
+                 WHERE f.id = ?1 AND q.type IN ('flag', 'label', 'move') AND q.status = 'pending'
+                     AND f.name IN (
+                         json_extract(q.payload, '$.folder'),
+                         json_extract(q.payload, '$.sourceFolder'),
+                         json_extract(q.payload, '$.targetFolder')))",
+            [folder],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn finish_operation(&self, id: i64) -> Result<(), StoreError> {
         self.db.execute(
             "DELETE FROM outbox_queue WHERE id = ?1 AND type IN ('flag', 'label', 'move')",

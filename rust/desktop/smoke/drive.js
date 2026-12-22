@@ -110,6 +110,7 @@
     await openFolder('Drafts')
     await showing('Smoke draft')
     if (leptos) await changeDraft()
+    if (leptos) await fileMail()
     // Sending waits for the undo time; then the copy goes to the Sent folder.
     await openFolder('Sent')
     await showing('Smoke answer')
@@ -137,6 +138,40 @@
     one('.compose__save-draft').click()
     await showing('Changed draft')
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
+  }
+
+  // The menu of an element, opened as the mouse and the menu key do.
+  async function menu(element, choice) {
+    element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await click(`the choice ${choice}`, () => named('[role="menuitem"]', choice))
+  }
+
+  // Everything ends where it was: the message in the archive, and no folder left over.
+  async function fileMail() {
+    await click('the new folder button', () => named('.sidebar__folder-new', 'New folder'))
+    await type('.sidebar__folder-input', 'Projects')
+    one('.sidebar__folder-input').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await until('the new folder', () => named('.sidebar__folder-name', 'Projects'))
+    await openFolder('Archive')
+    await showing('Roadmap notes')
+    row('Roadmap notes').querySelector('.msg-row__select').click()
+    const target = await until('the folder to move to', () =>
+      all('.inbox-bulkbar__move option').find((e) => e.textContent === 'Projects')
+    )
+    target.parentElement.value = target.value
+    target.parentElement.dispatchEvent(new Event('change', { bubbles: true }))
+    await until('the archive to be empty', () => !row('Roadmap notes'))
+    if (one('.inbox-bulkbar')) throw new Error('a message that is gone is still selected')
+    await openFolder('Projects')
+    await showing('Roadmap notes')
+    await menu(row('Roadmap notes'), 'Archive')
+    await openFolder('Archive')
+    await showing('Roadmap notes')
+    await menu(named('.sidebar__folder-name', 'Projects').closest('button'), 'Delete…')
+    await click('the question', () => named('.sidebar__folder-confirm-btn', 'Delete'))
+    await until('the folder to go', () => !named('.sidebar__folder-name', 'Projects'))
   }
 
   async function secondLaunch() {

@@ -218,12 +218,24 @@ impl Engine {
         if folder.name == name {
             return Ok(());
         }
+        self.check_settled(folder.id)?;
         let account = self.account(folder.account_id)?;
         with_reader!(self, account, |client| client
             .rename_folder(&folder.name, name)
             .await)?;
         self.store(|store| store.rename_folder(folder.id, name))?;
         self.sync(account.id);
+        Ok(())
+    }
+
+    /// A message that was moved out here may still be in the folder on the server. Deleting the
+    /// folder now would delete the message, and after a rename its command names nothing.
+    fn check_settled(&self, folder: i64) -> Result<()> {
+        if self.store(|store| store.folder_has_pending(folder))? {
+            let reason = "Changes in this folder are still on their way to the server. \
+                          Try again in a moment.";
+            return Err(Failure::Refused(reason.into()));
+        }
         Ok(())
     }
 
@@ -234,6 +246,7 @@ impl Engine {
         if folder.role.is_some() || folder.name.eq_ignore_ascii_case("INBOX") {
             return Err(Failure::Refused("This folder cannot be deleted.".into()));
         }
+        self.check_settled(folder.id)?;
         let account = self.account(folder.account_id)?;
         with_reader!(self, account, |client| client
             .delete_folder(&folder.name)

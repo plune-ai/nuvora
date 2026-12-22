@@ -5,6 +5,7 @@ use crate::{
     format::{self, Local},
     host::{self, Scope},
     icons::{Glyph, Icon},
+    select::{Action, Choice, DRAGGED, Menu, MoveTo, READ, UNREAD},
 };
 use leptos::{ev, html, prelude::*};
 use nuvora_core::view::{FlagChanges, InboxRow, Lane};
@@ -136,6 +137,7 @@ fn Rows(mail: Mail) -> impl IntoView {
             class="msg-list"
             role="list"
             aria-label="Messages"
+            tabindex="-1"
             style="height: 100%; overflow-y: auto"
             node_ref=list
             on:scroll=move |_| measure()
@@ -218,6 +220,34 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
         };
         Some(view! { <span class="msg-row__snippet">{text}</span> })
     };
+    let sorting = Memo::new(move |_| mail.sorting());
+    let chosen = Memo::new(move |_| mail.selection.with(|chosen| chosen.contains(id)));
+    let account = Memo::new(move |_| row.with(|row| row.as_ref().map_or(0, |row| row.account_id)));
+    let menu = move |event: web_sys::MouseEvent| {
+        let choice =
+            |label, action| Choice::new(label, move || mail.apply(action, mail.targets(id)));
+        let star = Action::Flags(FlagChanges {
+            flagged: Some(!flagged.get_untracked()),
+            ..FlagChanges::default()
+        });
+        let choices = vec![
+            match seen.get_untracked() {
+                true => choice("Mark as unread", UNREAD),
+                false => choice("Mark as read", READ),
+            },
+            choice(
+                if flagged.get_untracked() {
+                    "Remove star"
+                } else {
+                    "Star"
+                },
+                star,
+            ),
+            choice("Archive", Action::Move("archive")),
+            choice("Delete", Action::Move("trash")).danger(),
+        ];
+        mail.menu.set(Some(Menu::at(&event, choices)));
+    };
     let flag = move |changes| mail.run(host::set_flags(id, changes));
     let star = move || if flagged.get() { "Remove star" } else { "Star" };
     let read = move || {
@@ -232,6 +262,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
             class="msg-row"
             class=("msg-row--unread", move || !seen.get())
             class=("msg-row--selected", selected)
+            class=("msg-row--checked", chosen)
             style=format!(
                 "position: absolute; left: 0; width: 100%; top: {}px; height: {ROW_HEIGHT}px",
                 index * ROW_HEIGHT,
@@ -242,6 +273,18 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
             aria-setsize=total
             aria-current=move || selected.get().then_some("true")
             tabindex="0"
+            draggable=move || sorting.get().to_string()
+            on:dragstart=move |event| {
+                if let Some(data) = event.data_transfer() {
+                    let _ = data.set_data(DRAGGED, &id.to_string());
+                    data.set_effect_allowed("move");
+                }
+            }
+            on:contextmenu=move |event| {
+                if sorting.get_untracked() {
+                    menu(event);
+                }
+            }
             on:click=move |_| mail.open_row(id)
             on:keydown=move |event| {
                 // A key pressed on a button inside the row belongs to that button.
@@ -252,6 +295,22 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 }
             }
         >
+            <Show when=move || sorting.get()>
+                <input
+                    type="checkbox"
+                    class="msg-row__select"
+                    aria-label=move || {
+                        format!("Select {}", get(|row| format::subject(&row.subject))())
+                    }
+                    prop:checked=chosen
+                    on:click:target=move |event| {
+                        event.stop_propagation();
+                        mail.choose(id, event.shift_key());
+                        // The browser has turned it over; a range may have left it chosen.
+                        event.target().set_checked(chosen.get_untracked());
+                    }
+                />
+            </Show>
             <span class="msg-row__stripe" style=colour aria-hidden="true"></span>
             <span class="msg-row__avatar" style=colour aria-hidden="true">
                 {get(|row| format::initial(&format::sender(row)))}
@@ -330,6 +389,9 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 >
                     <Glyph icon=Icon::Trash size=15 />
                 </button>
+                <Show when=move || sorting.get()>
+                    {move || view! { <MoveTo mail id account=account.get() /> }}
+                </Show>
             </span>
         </div>
     }
