@@ -71,6 +71,8 @@ struct Arguments {
     input: Option<ManualAccount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     online: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<bool>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -288,6 +290,34 @@ pub async fn preview(attachment: i64) -> Answer<Option<AttachmentPreview>> {
 
 pub async fn export(message: i64) -> Answer<serde::de::IgnoredAny> {
     call("export_message", about(message)).await
+}
+
+/// Show a message in a window of its own.
+pub async fn open_message(message: i64) -> Answer<()> {
+    call("open_message", about(message)).await
+}
+
+pub async fn close_window() -> Answer<()> {
+    call("close_window", Arguments::default()).await
+}
+
+/// Print a message, with its remote images or without them.
+pub async fn print(message: i64, images: bool) -> Answer<()> {
+    let images = Some(images);
+    call(
+        "print_message",
+        Arguments {
+            images,
+            ..about(message)
+        },
+    )
+    .await
+}
+
+/// The message this window is for. The main window has none.
+pub fn lone_message() -> Option<i64> {
+    let message = js_sys::Reflect::get(&leptos::prelude::window(), &"__NUVORA_MESSAGE__".into());
+    message.ok()?.as_f64().map(|id| id as i64)
 }
 
 /// `None` when the message is gone.

@@ -207,6 +207,9 @@ fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
                 }
                 _ => None,
             };
+            // Printing shows the images that are on screen, and no others.
+            let trusted = from.as_deref().is_some_and(privacy::is_trusted);
+            let images = RwSignal::new(trusted || privacy::is_shown(id));
             let words = speed::words(body.body_text.as_deref().unwrap_or_default());
             let files = body.attachments.clone();
             let files = (!files.is_empty()).then(|| {
@@ -218,8 +221,8 @@ fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
             });
             view! {
                 <div class="thread-msg__content">
-                    <Actions mail id words />
-                    <Frame body from=from.clone() />
+                    <Actions mail id words images />
+                    <Frame body from=from.clone() images />
                     {files}
                     {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
                 </div>
@@ -230,7 +233,7 @@ fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
 }
 
 #[component]
-fn Actions(mail: Mail, id: i64, words: Vec<Word>) -> impl IntoView {
+fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> impl IntoView {
     let (words, speeding) = (StoredValue::new(words), RwSignal::new(false));
     let replying = RwSignal::new(false);
     Effect::new(move |_| {
@@ -261,6 +264,22 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>) -> impl IntoView {
             {action("Export", |mail, id| mail.run(async move {
                 host::export(id).await.map(|_| ())
             }))}
+            <button
+                type="button"
+                class="thread-msg__action"
+                on:click=move |_| mail.run(host::print(id, images.get_untracked()))
+            >
+                "Print"
+            </button>
+            <Show when=|| host::lone_message().is_none()>
+                <button
+                    type="button"
+                    class="thread-msg__action"
+                    on:click=move |_| mail.run(host::open_message(id))
+                >
+                    "Open in window"
+                </button>
+            </Show>
             <Show when=move || !words.with_value(Vec::is_empty)>
                 <button
                     type="button"
@@ -280,14 +299,14 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>) -> impl IntoView {
     }
 }
 
-/// The message itself, in a frame that can run nothing and reach nothing.
+/// The message itself, in a frame that can run nothing and reach nothing. A link asks for a new
+/// window, and the host opens it in the browser instead.
 #[component]
-fn Frame(body: MessageBody, from: Option<String>) -> impl IntoView {
+fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> impl IntoView {
     let id = body.id;
     // A comma would add a second address to the stored list.
     let from = from.filter(|from| !from.trim().is_empty() && !from.contains(','));
     let trusted = RwSignal::new(from.as_deref().is_some_and(privacy::is_trusted));
-    let images = RwSignal::new(trusted.get_untracked() || privacy::is_shown(id));
     let blocked = privacy::blocked(&body.trackers);
     let remote = body
         .body_html
@@ -352,7 +371,7 @@ fn Frame(body: MessageBody, from: Option<String>) -> impl IntoView {
             <iframe
                 class="msg-body__frame"
                 title="Message content"
-                sandbox=""
+                sandbox="allow-popups"
                 srcdoc=document
             ></iframe>
         </div>

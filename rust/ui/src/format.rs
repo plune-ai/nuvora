@@ -205,6 +205,15 @@ pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: b
         Roboto,sans-serif;color:#2b2f36;background:#fff;word-break:break-word;overflow-wrap:anywhere}\
         img{max-width:100%;height:auto}table{max-width:100%}a{color:#4c8dff}\
         .nv-plain{white-space:pre-wrap;font:inherit;margin:0}";
+    // Where a link leads, as a browser shows it. Important rules of the first layer win over
+    // every rule of the message, so a sender cannot hide or change the address.
+    const LINKS: &str = "@layer nuvora{a[href]:is(:hover,:focus)::after{\
+        content:attr(href)!important;display:block!important;visibility:visible!important;\
+        opacity:1!important;position:fixed!important;inset:auto auto 0 0!important;\
+        z-index:2147483647!important;max-width:90%!important;padding:4px 10px!important;\
+        font:12px/1.4 sans-serif!important;color:#fff!important;background:#2b2f36!important;\
+        text-decoration:none!important;white-space:nowrap!important;overflow:hidden!important;\
+        text-overflow:ellipsis!important}}";
     let images = if remote_images {
         "data: https:"
     } else {
@@ -222,7 +231,7 @@ pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: b
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
          img-src {images}; style-src 'unsafe-inline'; font-src data:; form-action 'none'\">\
-         <style>{STYLE}</style></head><body>{body}</body></html>"
+         <base target=\"_blank\"><style>{LINKS}{STYLE}</style></head><body>{body}</body></html>"
     )
 }
 

@@ -4,6 +4,7 @@ mod commands;
 mod events;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod windows;
 
 use commands::Mail;
 use nuvora_auth::{Auth, SecretStore};
@@ -17,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
+use tauri::{Manager, WebviewWindowBuilder};
 
 type Window<'a> = WebviewWindowBuilder<'a, tauri::Wry, tauri::App>;
 
@@ -74,7 +75,11 @@ fn main() {
             commands::delete_folder,
             commands::cancel_sync,
             commands::network_changed,
+            windows::open_message,
+            windows::close_window,
+            windows::print_message,
         ])
+        .register_uri_scheme_protocol(windows::PRINT, windows::print_page)
         .setup(|app| {
             let started = setup(app).and_then(|setup| start(app, setup));
             if let Err(error) = &started {
@@ -142,43 +147,15 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     } else {
         "index.html"
     };
-    let mut main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()))
+    let mut main = windows::window(app, "main", page, &profile)
         .title("Nuvora")
-        .inner_size(1280.0, 800.0)
-        .data_directory(profile.join("renderer"))
-        // The host has its own handler for dropped files, and with it a row cannot be dragged.
-        .disable_drag_drop_handler()
-        .on_navigation(is_app_page)
-        .on_new_window(|_, _| NewWindowResponse::Deny);
-    // WebKit on macOS has no data directory: without a name all profiles share one storage.
-    #[cfg(target_os = "macos")]
-    {
-        main = main.profile_identifier(web_data_id(&profile));
-    }
+        .inner_size(1280.0, 800.0);
     if let Some(script) = legacy_theme_script(&profile) {
         main = main.initialization_script(script);
     }
     window(main).build()?;
+    app.manage(windows::Profile(profile));
     Ok(())
-}
-
-/// The same profile directory always gives the same name.
-#[cfg(target_os = "macos")]
-fn web_data_id(profile: &std::path::Path) -> [u8; 16] {
-    use sha2::{Digest, Sha256};
-    let hash: [u8; 32] = Sha256::digest(profile.as_os_str().as_encoded_bytes()).into();
-    std::array::from_fn(|index| hash[index])
-}
-
-/// Nothing but the app's own page may load in its window, whatever a message links to.
-fn is_app_page(url: &Url) -> bool {
-    let origin = (url.scheme(), url.host_str(), url.port());
-    matches!(
-        origin,
-        ("http", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None)
-    ) && matches!(url.path(), "/" | "/index.html" | "/ui/index.html")
-        && url.query().is_none()
-        && url.fragment().is_none()
 }
 
 /// The theme of the earlier app, from a small file it exports. Only two exact texts are

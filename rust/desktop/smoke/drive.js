@@ -45,7 +45,8 @@
   const bodyShows = (text) =>
     until(`the body "${text}"`, () => {
       const frame = one('.msg-body__frame')
-      return frame?.getAttribute('sandbox') === '' && frame.srcdoc.includes(text) && frame
+      const sandbox = leptos ? 'allow-popups' : ''
+      return frame?.getAttribute('sandbox') === sandbox && frame.srcdoc.includes(text) && frame
     })
   const themeButton = () => all('.sidebar__item').find((e) => e.textContent.startsWith('Theme:'))
 

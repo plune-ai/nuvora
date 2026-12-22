@@ -148,6 +148,13 @@ pub struct AttachmentPreview {
     pub data_url: String,
 }
 
+/// `mail:write`: a link in a message asks to write to somebody.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Letter {
+    pub to: String,
+    pub subject: Option<String>,
+}
+
 /// Pictures that only tell the sender that the message was opened.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Trackers {
