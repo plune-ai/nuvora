@@ -294,6 +294,35 @@ async fn actions_reach_the_server_and_never_bounce_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_folder_is_not_deleted_before_the_mail_moved_out_of_it_has_left() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Projects", "");
+    world.imap.state().deliver("Projects", mail("one"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let folder = |name| engine.store(|store| store.folder_named(account, name).unwrap().unwrap());
+    let (projects, inbox) = (folder("Projects").id, folder("INBOX").id);
+    let id = engine.store(|store| store.list_folder(projects).unwrap()[0].id);
+
+    // The list has moved it already, the server has not heard of it yet.
+    assert!(engine.store(|store| store.move_to_folder(id, inbox).unwrap()));
+    assert!(engine.delete_folder(projects).await.is_err());
+    assert!(engine.rename_folder(projects, "Plans").await.is_err());
+    assert_eq!(world.imap.state().uids("Projects").len(), 1);
+
+    engine.flush(account);
+    until("the message has left the folder", || {
+        world.imap.state().uids("INBOX").len() == 1
+            && !engine.store(|store| store.folder_has_pending(projects).unwrap())
+    })
+    .await;
+    engine.delete_folder(projects).await.unwrap();
+    assert_eq!(world.imap.state().uids("INBOX").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_body_opens_once_from_the_server_and_then_from_disk() {
     let world = World::new().await;
     let raw = "From: ann@example.test\r\nTo: me@example.test\r\nCc: bob@example.test\r\n\

@@ -19,7 +19,10 @@ serde-wasm-bindgen = "0.6.5"
 wasm-bindgen.workspace = true
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
+    "DataTransfer",
+    "DragEvent",
     "HtmlDialogElement",
+    "HtmlSelectElement",
     "HtmlTextAreaElement",
     "MediaQueryList",
     "Storage",

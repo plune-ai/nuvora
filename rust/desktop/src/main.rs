@@ -146,6 +146,8 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
         .title("Nuvora")
         .inner_size(1280.0, 800.0)
         .data_directory(profile.join("renderer"))
+        // The host has its own handler for dropped files, and with it a row cannot be dragged.
+        .disable_drag_drop_handler()
         .on_navigation(is_app_page)
         .on_new_window(|_, _| NewWindowResponse::Deny);
     if let Some(script) = legacy_theme_script(&profile) {

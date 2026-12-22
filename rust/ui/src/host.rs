@@ -53,6 +53,8 @@ struct Arguments {
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     password: Option<String>,
@@ -189,6 +191,45 @@ pub async fn move_to(message: i64, target: &'static str) -> Answer<()> {
         },
     )
     .await
+}
+
+pub async fn move_to_folder(message: i64, folder: i64) -> Answer<()> {
+    let folder_id = Some(folder);
+    call(
+        "move_to_folder",
+        Arguments {
+            folder_id,
+            ..about(message)
+        },
+    )
+    .await
+}
+
+pub async fn create_folder(account: i64, name: String) -> Answer<()> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        name: Some(name),
+        ..Arguments::default()
+    };
+    call("create_folder", arguments).await
+}
+
+pub async fn rename_folder(folder: i64, name: String) -> Answer<()> {
+    let arguments = Arguments {
+        folder_id: Some(folder),
+        name: Some(name),
+        ..Arguments::default()
+    };
+    call("rename_folder", arguments).await
+}
+
+/// Delete a folder with its mail.
+pub async fn delete_folder(folder: i64) -> Answer<()> {
+    let arguments = Arguments {
+        folder_id: Some(folder),
+        ..Arguments::default()
+    };
+    call("delete_folder", arguments).await
 }
 
 pub async fn download(attachment: i64) -> Answer<serde::de::IgnoredAny> {
