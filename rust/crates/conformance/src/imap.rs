@@ -244,7 +244,7 @@ impl Connection {
         loop {
             tokio::select! {
                 () = changed.notified() => {
-                    let exists = self.folder_len();
+                    let exists = self.folder_len()?;
                     self.wire.send(format!("* {exists} EXISTS\r\n")).await?;
                 }
                 line = self.wire.line() => {
@@ -255,10 +255,13 @@ impl Connection {
         }
     }
 
-    fn folder_len(&self) -> usize {
-        let name = self.selected.clone().unwrap_or_default();
-        let mut state = self.state.lock().expect("state");
-        state.folder(&name).messages.len()
+    /// `None` when the folder is gone, which closes the connection.
+    fn folder_len(&self) -> Option<usize> {
+        let name = self.selected.as_deref()?;
+        let state = self.state.lock().expect("state");
+        let mut folders = state.folders.iter();
+        let folder = folders.find(|folder| folder.name == name)?;
+        Some(folder.messages.len())
     }
 
     async fn run(&mut self, command: &str) -> Option<(Vec<u8>, String)> {
@@ -356,6 +359,8 @@ impl Connection {
         words: &[String],
     ) -> Option<(Vec<u8>, String)> {
         let name = self.selected.as_deref()?;
+        // Another connection may have deleted the folder. Then this one is closed.
+        state.folders.iter().find(|folder| folder.name == name)?;
         let done = |data: Vec<u8>| Some((data, "OK done".to_owned()));
         if words.get(1)? == "SEARCH" {
             let uids: String = state.uids(name).iter().map(|u| format!(" {u}")).collect();

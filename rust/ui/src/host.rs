@@ -8,7 +8,10 @@ use nuvora_core::{
         ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend, WebApp,
     },
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use std::{collections::BTreeMap, pin::Pin};
 use wasm_bindgen::prelude::*;
 
@@ -443,6 +446,15 @@ pub async fn delete_rule(id: i64) -> Answer<()> {
 
 pub async fn run_rules() -> Answer<RuleRun> {
     call("run_rules", Arguments::default()).await
+}
+
+pub async fn cancel_sync(account: i64) -> Answer<()> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        ..Arguments::default()
+    };
+    // A pass that has ended meanwhile is fine too.
+    call::<IgnoredAny>("cancel_sync", arguments).await.map(drop)
 }
 
 pub async fn apps() -> Answer<Vec<WebApp>> {

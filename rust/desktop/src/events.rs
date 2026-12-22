@@ -1,7 +1,7 @@
 //! Engine events for the interface, the return of snoozed mail, and reminders.
 
 use notify_rust::Notification;
-use nuvora_core::view::{Connection, ConnectionState, Outbox};
+use nuvora_core::view::{Connection, ConnectionState, Outbox, Progress};
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,17 +10,6 @@ use tokio::sync::broadcast::error::RecvError;
 
 /// How often to look for snoozed mail that is due and for events that start soon.
 const CLOCK_CHECK: Duration = Duration::from_secs(20);
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Progress {
-    account_id: i64,
-    folder: Option<String>,
-    folder_index: usize,
-    folder_count: usize,
-    stored: usize,
-    done: bool,
-}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

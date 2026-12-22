@@ -12,7 +12,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const TARGET: &str = "wasm32-unknown-unknown";
 /// Shared with the React interface until that one is gone.
-const STYLES: [&str; 9] = [
+const STYLES: [&str; 10] = [
     "assets/fonts.css",
     "assets/tokens.css",
     "assets/main.css",
@@ -22,6 +22,7 @@ const STYLES: [&str; 9] = [
     "inbox/reconnect.css",
     "onboarding/onboarding.css",
     "components/sync-status.css",
+    "components/sync-progress.css",
 ];
 
 fn main() -> Result<()> {

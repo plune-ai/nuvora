@@ -9,6 +9,7 @@ use crate::{
     host::{self, Scope},
     keys::{self, Keys},
     list::MessageList,
+    progress::SyncProgress,
     reading::Conversation,
     search::{Files, Filters, Preview},
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar},
@@ -454,6 +455,7 @@ pub fn App() -> impl IntoView {
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         {move || mail.menu.get().map(|menu| view! { <ContextMenu menu open=mail.menu /> })}
         <SyncStatus connection />
+        <SyncProgress mail />
     }
 }
 
