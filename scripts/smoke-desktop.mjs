@@ -1,7 +1,8 @@
 // Desktop smoke: launch the real app twice on a disposable profile, driven by
 // rust/desktop/smoke/drive.js. The first launch works against mail servers inside the process:
 // it adds an account, reads, archives, saves a draft and sends. The second launch has no
-// servers and proves that everything is on disk. No real profile or account is touched.
+// servers and proves that everything is on disk. The third one repeats the second in the Leptos
+// interface. No real profile or account is touched.
 //
 //   node scripts/smoke-desktop.mjs [path/to/binary built with --features smoke]
 import { spawnSync } from 'node:child_process'
@@ -38,6 +39,7 @@ if (!binary) {
     'vite.rust.config.mjs'
   ])
   const manifest = join('rust', 'Cargo.toml')
+  run('cargo', ['run', '--locked', '--manifest-path', manifest, '-p', 'xtask', '--', 'ui'])
   run('cargo', [
     'build',
     '--locked',
@@ -57,9 +59,14 @@ const profile = mkdtempSync(join(tmpdir(), 'nuvora-smoke-'))
 try {
   const report = join(profile, 'report.txt')
   writeFileSync(join(profile, 'legacy-theme.txt'), 'nuvora-theme-v1=dark')
-  for (const launch of ['first launch', 'second launch, no servers']) {
+  const launches = [
+    ['first launch', []],
+    ['second launch, no servers', []],
+    ['the Leptos interface, no servers', ['--new-ui']]
+  ]
+  for (const [launch, args] of launches) {
     writeFileSync(report, '')
-    const { status, signal, error } = spawnSync(binary, [], {
+    const { status, signal, error } = spawnSync(binary, args, {
       env: { ...process.env, NUVORA_SMOKE_REPORT: report, NUVORA_SMOKE_PROFILE: profile },
       stdio: 'inherit',
       timeout: LAUNCH_TIMEOUT_MS
@@ -70,7 +77,7 @@ try {
       throw new Error(`Smoke failed (${launch}): ${reason}`)
     }
   }
-  console.log('PASS: desktop smoke, two launches on one profile')
+  console.log('PASS: desktop smoke, three launches on one profile')
 } finally {
   // WebView2 helper processes may hold the profile for a moment after the window is gone.
   try {

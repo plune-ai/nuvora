@@ -8,6 +8,7 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: keyring's Linux backend, until it takes zbus 6" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: the same" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: the same" },
+  { id = "RUSTSEC-2024-0436", reason = "paste: Leptos, only while compiling" },
 ]
 
 [licenses]

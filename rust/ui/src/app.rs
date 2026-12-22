@@ -1,0 +1,343 @@
+//! The window: what is shown, and how it stays current.
+
+use crate::{
+    format,
+    host::{self, Scope},
+    list::MessageList,
+    reading::Conversation,
+    sidebar::{self, Sidebar},
+    theme,
+};
+use leptos::{html, prelude::*, task::spawn_local};
+use nuvora_core::view::{
+    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed,
+};
+use serde::de::IgnoredAny;
+use std::{collections::BTreeMap, time::Duration};
+
+/// Synchronization reports often. Lists reload at most this often.
+const REFRESH: Duration = Duration::from_millis(500);
+/// A search starts when the typing pauses.
+const TYPING: Duration = Duration::from_millis(200);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Load {
+    Loading,
+    Ready,
+}
+
+/// What the parts of the window share.
+#[derive(Clone, Copy)]
+pub struct Mail {
+    /// `None` until the host has answered for the first time.
+    pub accounts: RwSignal<Option<Vec<MailAccount>>>,
+    pub counts: RwSignal<BTreeMap<Lane, i64>>,
+    pub scope: RwSignal<Scope>,
+    /// While it is not empty, the list shows what was found instead of the scope.
+    pub query: RwSignal<String>,
+    pub rows: RwSignal<Vec<InboxRow>>,
+    pub load: RwSignal<Load>,
+    /// Why the last request failed.
+    pub error: RwSignal<Option<String>>,
+    pub open: RwSignal<Option<i64>>,
+    /// The clock of the last reload, so all rows agree on what "today" is.
+    pub now: RwSignal<i64>,
+    /// Counts list requests: an answer to an earlier one is out of date.
+    request: StoredValue<u64>,
+    waiting: StoredValue<bool>,
+}
+
+impl Mail {
+    fn new() -> Self {
+        Self {
+            accounts: RwSignal::new(None),
+            counts: RwSignal::default(),
+            scope: RwSignal::new(Scope::Inbox(None)),
+            query: RwSignal::default(),
+            rows: RwSignal::default(),
+            load: RwSignal::new(Load::Loading),
+            error: RwSignal::new(None),
+            open: RwSignal::new(None),
+            now: RwSignal::new(js_sys::Date::now() as i64),
+            request: StoredValue::new(0),
+            waiting: StoredValue::new(false),
+        }
+    }
+
+    pub fn show(self, scope: Scope) {
+        if self.scope.get_untracked() == scope && !self.searching_untracked() {
+            return;
+        }
+        self.scope.set(scope);
+        self.query.set(String::new());
+        self.open.set(None);
+        self.rows.set(Vec::new());
+        self.load.set(Load::Loading);
+        self.load_rows();
+    }
+
+    fn searching_untracked(self) -> bool {
+        self.query.with_untracked(|query| !query.is_empty())
+    }
+
+    fn search(self, text: &str) {
+        let text = text.trim();
+        if self.query.with_untracked(|query| query == text) {
+            return;
+        }
+        self.query.set(text.to_owned());
+        set_timeout(
+            {
+                let text = text.to_owned();
+                move || {
+                    if self.query.with_untracked(|query| *query == text) {
+                        self.load_rows();
+                    }
+                }
+            },
+            TYPING,
+        );
+    }
+
+    /// Ask for the list again. What is on screen stays until the answer is here.
+    pub fn load_rows(self) {
+        let (scope, query) = (self.scope.get_untracked(), self.query.get_untracked());
+        let request = self.request.get_value() + 1;
+        self.request.set_value(request);
+        spawn_local(async move {
+            let answer = if query.is_empty() {
+                host::messages(scope).await
+            } else {
+                host::search(query).await
+            };
+            if self.request.get_value() != request {
+                return;
+            }
+            self.now.set(js_sys::Date::now() as i64);
+            match answer {
+                Ok(rows) => {
+                    self.rows.set(rows);
+                    self.error.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+            self.load.set(Load::Ready);
+        });
+    }
+
+    fn load_accounts(self) {
+        spawn_local(async move {
+            match host::accounts().await {
+                Ok(accounts) => self.accounts.set(Some(accounts)),
+                Err(error) => {
+                    self.accounts.update(|known| {
+                        known.get_or_insert_default();
+                    });
+                    self.error.set(Some(error));
+                }
+            }
+            if let Ok(counts) = host::lane_counts().await {
+                self.counts.set(counts);
+            }
+        });
+    }
+
+    fn refresh(self) {
+        if self.waiting.get_value() {
+            return;
+        }
+        self.waiting.set_value(true);
+        set_timeout(
+            move || {
+                self.waiting.set_value(false);
+                self.load_accounts();
+                self.load_rows();
+            },
+            REFRESH,
+        );
+    }
+
+    /// Run an action. The host announces what changed, so success needs nothing here.
+    pub fn run(self, action: impl Future<Output = host::Answer<()>> + 'static) {
+        spawn_local(async move {
+            if let Err(error) = action.await {
+                self.error.set(Some(error));
+            }
+        });
+    }
+
+    fn title(self) -> String {
+        let named = |find: &dyn Fn(&MailAccount) -> Option<String>| {
+            self.accounts
+                .with(|accounts| accounts.iter().flatten().find_map(find))
+                .unwrap_or_default()
+        };
+        if self.query.with(|query| !query.is_empty()) {
+            return "Search".into();
+        }
+        match self.scope.get() {
+            Scope::Inbox(_) => "Inbox".into(),
+            Scope::Lane(lane) => sidebar::lane_name(lane).0.into(),
+            Scope::Folder(id) => named(&|account| {
+                let folder = account.folders.iter().find(|folder| folder.id == id)?;
+                Some(folder.name.clone())
+            }),
+            Scope::Label(id) => named(&|account| {
+                let label = account.labels.iter().find(|label| label.id == id)?;
+                Some(label.name.clone())
+            }),
+        }
+    }
+
+    /// Whose mail is shown.
+    fn owner(self) -> String {
+        let id = match self.scope.get() {
+            Scope::Inbox(Some(id)) => id,
+            _ => return "All accounts".into(),
+        };
+        self.accounts.with(|accounts| {
+            let account = accounts.iter().flatten().find(|account| account.id == id);
+            account.map(format::account_name).unwrap_or_default()
+        })
+    }
+}
+
+#[component]
+pub fn App() -> impl IntoView {
+    let theme = theme::follow();
+    let mail = Mail::new();
+    let connection = RwSignal::new(Connection::default());
+
+    host::on("sync:progress", move |_: IgnoredAny| mail.refresh());
+    host::on("mail:unsnoozed", move |_: IgnoredAny| mail.refresh());
+    host::on("sync:connection", move |state| connection.set(state));
+    host::on("mail:flags", move |changed: FlagsChanged| {
+        mail.rows.update(|rows| {
+            if let Some(row) = rows.iter_mut().find(|row| row.id == changed.message_id) {
+                row.seen = changed.flags.seen;
+                row.flagged = changed.flags.flagged;
+            }
+        });
+        mail.refresh();
+    });
+    host::on("mail:removed", move |removed: Removed| {
+        mail.rows
+            .update(|rows| rows.retain(|row| row.id != removed.message_id));
+        if mail.open.get_untracked() == Some(removed.message_id) {
+            mail.open.set(None);
+        }
+        mail.refresh();
+    });
+    mail.load_accounts();
+    mail.load_rows();
+
+    // A memo: a refresh of the accounts must not build the window again.
+    let none = Memo::new(move |_| {
+        mail.accounts
+            .with(|accounts| accounts.as_ref().map(Vec::is_empty))
+    });
+    let content = move || match none.get() {
+        None => ().into_any(),
+        Some(true) => view! {
+            <main class="inbox-state">
+                <span>"There is no account yet."</span>
+                <span class="inbox-state__detail">
+                    "Start Nuvora without --new-ui and add one there."
+                </span>
+            </main>
+        }
+        .into_any(),
+        Some(false) => view! { <Inbox mail theme /> }.into_any(),
+    };
+    view! {
+        {content}
+        <SyncStatus connection />
+    }
+}
+
+#[component]
+fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
+    let open = Memo::new(move |_| mail.open.get());
+    let field = NodeRef::<html::Input>::new();
+    // Going to another list ends the search.
+    Effect::watch(
+        move || mail.scope.get(),
+        move |_, _, _| {
+            if let Some(field) = field.get_untracked() {
+                field.set_value("");
+            }
+        },
+        false,
+    );
+    view! {
+        <div class="inbox-app">
+            <Sidebar mail theme />
+            <main class="inbox-main" class=("inbox-main--split", move || open.get().is_some())>
+                <header class="inbox-header">
+                    <h1 class="inbox-header__title">{move || mail.title()}</h1>
+                    // The field keeps its own text: writing it back would break an input method
+                    // in the middle of a word.
+                    <input
+                        type="search"
+                        class="inbox-search"
+                        placeholder="Search mail…"
+                        aria-label="Search mail"
+                        node_ref=field
+                        on:input:target=move |event| mail.search(&event.target().value())
+                    />
+                    <span class="inbox-header__scope">{move || mail.owner()}</span>
+                </header>
+                {move || {
+                    let shown = mail.rows.with(|rows| !rows.is_empty());
+                    let error = mail.error.get().filter(|_| shown)?;
+                    Some(view! {
+                        <div class="msg-body__banner" role="alert">
+                            <span>{error}</span>
+                            <button
+                                type="button"
+                                class="msg-body__show"
+                                on:click=move |_| mail.error.set(None)
+                            >
+                                "Close"
+                            </button>
+                        </div>
+                    })
+                }}
+                <div class="msg-list-wrap">
+                    <MessageList mail />
+                </div>
+            </main>
+            {move || {
+                open.get().map(|message| {
+                    view! {
+                        <aside class="reading-pane">
+                            <Conversation mail message />
+                        </aside>
+                    }
+                })
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn SyncStatus(connection: RwSignal<Connection>) -> impl IntoView {
+    let state = move || match connection.with(|connection| connection.state) {
+        ConnectionState::Idle => ("sync-status sync-status--idle", "Idle"),
+        ConnectionState::Syncing => ("sync-status sync-status--syncing", "Syncing…"),
+        ConnectionState::Error => ("sync-status sync-status--error", "Sync error"),
+    };
+    view! {
+        <div
+            class=move || state().0
+            role="status"
+            title=move || {
+                connection.with(|connection| connection.detail.clone())
+                    .unwrap_or_else(|| state().1.into())
+            }
+        >
+            <span class="sync-status__dot" aria-hidden="true"></span>
+            <span class="sync-status__label">{move || state().1}</span>
+        </div>
+    }
+}

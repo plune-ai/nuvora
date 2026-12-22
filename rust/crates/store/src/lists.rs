@@ -1,54 +1,9 @@
 //! What the interface lists: the inbox, folders, labels and smart lanes, and the sidebar.
 
 use crate::{MailStore, StoreError};
+use nuvora_core::view::{InboxRow, Lane, MailAccount, MailFolder, MailLabel};
 use rusqlite::{Row, params};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxRow {
-    pub id: i64,
-    pub account_id: i64,
-    pub thread_id: Option<i64>,
-    pub subject: Option<String>,
-    pub from_name: Option<String>,
-    pub from_address: Option<String>,
-    pub date: Option<i64>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub has_attachments: bool,
-    pub snippet: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub snooze_until: Option<i64>,
-    pub labels: Vec<String>,
-}
-
-/// An account as the sidebar shows it; no server settings or credentials.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MailAccount {
-    pub id: i64,
-    pub email: String,
-    pub provider: String,
-    pub display_name: Option<String>,
-    pub unread: i64,
-    pub folders: Vec<MailFolder>,
-    pub labels: Vec<MailLabel>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct MailFolder {
-    pub id: i64,
-    pub name: String,
-    pub unread: i64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct MailLabel {
-    pub id: i64,
-    pub name: String,
-}
 
 /// Position in descending (date, id) order. An undated message sorts last.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,41 +18,14 @@ pub struct InboxPage {
     pub next: Option<InboxCursor>,
 }
 
-/// The smart lanes of the sidebar. Each one is a condition over columns already stored; no
-/// lane sends anything about a message anywhere.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Lane {
-    Inbox,
-    Today,
-    /// Sent by you, with no answer in the conversation yet.
-    Waiting,
-    Sent,
-    Drafts,
-    Snoozed,
-    /// Addressed to you directly, not through a list.
-    Mentions,
-    Attachments,
-    Newsletters,
-    Purchases,
-    Travel,
+/// Each lane is a condition over columns already stored; no lane sends anything about a message
+/// anywhere.
+trait Query {
+    fn condition(self, today_start: i64) -> String;
+    fn counts_everything(self) -> bool;
 }
 
-impl Lane {
-    pub const ALL: [Self; 11] = [
-        Self::Inbox,
-        Self::Today,
-        Self::Waiting,
-        Self::Sent,
-        Self::Drafts,
-        Self::Snoozed,
-        Self::Mentions,
-        Self::Attachments,
-        Self::Newsletters,
-        Self::Purchases,
-        Self::Travel,
-    ];
-
+impl Query for Lane {
     /// The condition over `m` and `f`. `?1` is the account in scope, or NULL for all.
     fn condition(self, today_start: i64) -> String {
         match self {
@@ -378,5 +306,6 @@ pub(crate) fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
         snippet: row.get(10)?,
         snooze_until: row.get(11)?,
         labels: serde_json::from_str(&labels).unwrap_or_default(),
+        highlight: None,
     })
 }

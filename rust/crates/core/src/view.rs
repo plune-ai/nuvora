@@ -1,0 +1,157 @@
+//! What the host answers and the interface shows. Both sides compile these types, so a change
+//! on one side cannot silently break the other.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub thread_id: Option<i64>,
+    pub subject: Option<String>,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub date: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
+    pub snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snooze_until: Option<i64>,
+    pub labels: Vec<String>,
+    /// Only in search results: the text around the match, with `<mark>` and `</mark>` around the
+    /// found words. Everything else in it is the sender's text, so it is never HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<String>,
+}
+
+/// An account as the sidebar shows it; no server settings or credentials.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailAccount {
+    pub id: i64,
+    pub email: String,
+    pub provider: String,
+    pub display_name: Option<String>,
+    pub unread: i64,
+    pub folders: Vec<MailFolder>,
+    pub labels: Vec<MailLabel>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MailFolder {
+    pub id: i64,
+    pub name: String,
+    pub unread: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MailLabel {
+    pub id: i64,
+    pub name: String,
+}
+
+/// The smart lanes of the sidebar, in its order.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    Inbox,
+    Today,
+    /// Sent by you, with no answer in the conversation yet.
+    Waiting,
+    Sent,
+    Drafts,
+    Snoozed,
+    /// Addressed to you directly, not through a list.
+    Mentions,
+    Attachments,
+    Newsletters,
+    Purchases,
+    Travel,
+}
+
+impl Lane {
+    pub const ALL: [Self; 11] = [
+        Self::Inbox,
+        Self::Today,
+        Self::Waiting,
+        Self::Sent,
+        Self::Drafts,
+        Self::Snoozed,
+        Self::Mentions,
+        Self::Attachments,
+        Self::Newsletters,
+        Self::Purchases,
+        Self::Travel,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LocalFlags {
+    pub seen: bool,
+    pub flagged: bool,
+}
+
+/// A request to change flags; `None` leaves the flag alone.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FlagChanges {
+    pub seen: Option<bool>,
+    pub flagged: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentMeta {
+    pub id: i64,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<i64>,
+}
+
+/// A message as the reading pane shows it. The HTML is sanitized by the host.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageBody {
+    pub id: i64,
+    pub body_html: Option<String>,
+    pub body_text: Option<String>,
+    pub fetched: bool,
+    pub body_unavailable: bool,
+    pub attachments: Vec<AttachmentMeta>,
+}
+
+// Events
+
+/// `mail:flags`
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlagsChanged {
+    pub message_id: i64,
+    #[serde(flatten)]
+    pub flags: LocalFlags,
+}
+
+/// `mail:removed`: the message left the list it was in.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    pub message_id: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionState {
+    #[default]
+    Idle,
+    Syncing,
+    Error,
+}
+
+/// `sync:connection`: all accounts together.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Connection {
+    pub state: ConnectionState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}

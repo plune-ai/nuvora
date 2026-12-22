@@ -95,7 +95,11 @@ use smoke::setup;
 #[cfg(not(feature = "smoke"))]
 fn setup(app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
     Ok(Setup {
-        profile: app.path().app_local_data_dir()?,
+        // Another directory is another profile, for trying things without touching real mail.
+        profile: match std::env::var_os("NUVORA_PROFILE") {
+            Some(directory) => directory.into(),
+            None => app.path().app_local_data_dir()?,
+        },
         tls: Tls::system()?,
         secrets: Arc::new(nuvora_auth::Keyring::new("Nuvora")),
         window: Box::new(|window| window),
@@ -127,7 +131,13 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     events::forward(app.handle().clone(), &engine);
     tauri::async_runtime::block_on(async { engine.run() })?;
 
-    let mut main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    // The Leptos interface, until it replaces the other one.
+    let page = if std::env::args().any(|argument| argument == "--new-ui") {
+        "ui/index.html"
+    } else {
+        "index.html"
+    };
+    let mut main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into()))
         .title("Nuvora")
         .inner_size(1280.0, 800.0)
         .data_directory(profile.join("renderer"))
@@ -146,7 +156,7 @@ fn is_app_page(url: &Url) -> bool {
     matches!(
         origin,
         ("http", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None)
-    ) && matches!(url.path(), "/" | "/index.html")
+    ) && matches!(url.path(), "/" | "/index.html" | "/ui/index.html")
         && url.query().is_none()
         && url.fragment().is_none()
 }

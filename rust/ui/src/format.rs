@@ -1,0 +1,272 @@
+//! How values read on screen. No DOM here, so plain tests cover it.
+
+use nuvora_core::view::{InboxRow, MailAccount};
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/// The ground colours in `tokens.css`; each one carries white text with enough contrast.
+const COLOURS: i32 = 8;
+
+/// A moment on the local clock.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Local {
+    pub year: u32,
+    /// From 0.
+    pub month: u32,
+    pub day: u32,
+    pub weekday: u32,
+    pub hour: u32,
+    pub minute: u32,
+    /// Days since the epoch of the local calendar day.
+    pub day_number: i64,
+}
+
+impl Local {
+    /// `at` in epoch milliseconds.
+    pub fn at(at: i64) -> Self {
+        let date = js_sys::Date::new(&(at as f64).into());
+        let minutes = at.div_euclid(60_000) - date.get_timezone_offset() as i64;
+        Self {
+            year: date.get_full_year(),
+            month: date.get_month(),
+            day: date.get_date(),
+            weekday: date.get_day(),
+            hour: date.get_hours(),
+            minute: date.get_minutes(),
+            day_number: minutes.div_euclid(24 * 60),
+        }
+    }
+
+    fn time(self) -> String {
+        format!("{:02}:{:02}", self.hour, self.minute)
+    }
+
+    fn day_month(self) -> String {
+        let month = MONTHS.get(self.month as usize).unwrap_or(&"");
+        format!("{} {month}", self.day)
+    }
+}
+
+/// `09:05` today, `3 Dec` this year, `3 Dec 2025` before.
+pub fn message_time(date: Local, now: Local) -> String {
+    if date.day_number == now.day_number {
+        date.time()
+    } else if date.year == now.year {
+        date.day_month()
+    } else {
+        format!("{} {}", date.day_month(), date.year)
+    }
+}
+
+/// When a snoozed message returns.
+pub fn future_time(date: Local, now: Local) -> String {
+    let time = date.time();
+    match date.day_number - now.day_number {
+        ..=0 => format!("Today {time}"),
+        1 => format!("Tomorrow {time}"),
+        2..7 => {
+            let weekday = WEEKDAYS.get(date.weekday as usize).unwrap_or(&"");
+            format!("{weekday} {time}")
+        }
+        _ => format!("{} {time}", date.day_month()),
+    }
+}
+
+/// `820 B`, `4.2 KB`, `13 MB`.
+pub fn bytes(size: i64) -> String {
+    if size < 1024 {
+        return format!("{} B", size.max(0));
+    }
+    let mut value = size as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < 3 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let digits = usize::from(value < 10.0);
+    format!("{value:.digits$} {}", ["KB", "MB", "GB", "TB"][unit])
+}
+
+pub fn account_colour(account: i64) -> String {
+    let slot = account.rem_euclid(i64::from(COLOURS)) + 1;
+    format!("background: var(--nv-account-{slot})")
+}
+
+/// The same label has the same colour everywhere, without storing it.
+pub fn label_colour(name: &str) -> String {
+    let hash = name.encode_utf16().fold(0_i32, |hash, unit| {
+        hash.wrapping_mul(31).wrapping_add(i32::from(unit))
+    });
+    account_colour(i64::from(hash.rem_euclid(COLOURS)))
+}
+
+fn filled(text: &Option<String>) -> Option<&str> {
+    text.as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+}
+
+pub fn sender(row: &InboxRow) -> String {
+    let name = filled(&row.from_name).or_else(|| filled(&row.from_address));
+    name.unwrap_or("(unknown sender)").to_owned()
+}
+
+pub fn subject(subject: &Option<String>) -> String {
+    filled(subject).unwrap_or("(no subject)").to_owned()
+}
+
+pub fn account_name(account: &MailAccount) -> String {
+    filled(&account.display_name)
+        .unwrap_or(&account.email)
+        .to_owned()
+}
+
+pub fn initial(label: &str) -> String {
+    let first = label.trim().chars().next();
+    first.map_or("?".into(), |first| first.to_uppercase().collect())
+}
+
+/// Split a search excerpt into text and whether it was found.
+pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
+    let mut parts = Vec::new();
+    for (index, part) in excerpt.split("<mark>").enumerate() {
+        let (hit, rest) = match part.split_once("</mark>") {
+            Some((hit, rest)) if index > 0 => (hit, rest),
+            _ => ("", part),
+        };
+        for (text, found) in [(hit, true), (rest, false)] {
+            if !text.is_empty() {
+                parts.push((text.to_owned(), found));
+            }
+        }
+    }
+    parts
+}
+
+/// The document inside the message frame. The frame itself allows no script, form or
+/// navigation; this policy also keeps every remote address out until a person asks for it.
+pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: bool) -> String {
+    const STYLE: &str = "html{color-scheme:light}\
+        body{margin:0;padding:12px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",\
+        Roboto,sans-serif;color:#2b2f36;background:#fff;word-break:break-word;overflow-wrap:anywhere}\
+        img{max-width:100%;height:auto}table{max-width:100%}a{color:#4c8dff}\
+        .nv-plain{white-space:pre-wrap;font:inherit;margin:0}";
+    let images = if remote_images {
+        "data: https:"
+    } else {
+        "data:"
+    };
+    let body = match html.filter(|html| !html.trim().is_empty()) {
+        Some(html) => html.to_owned(),
+        None => {
+            let text = text.unwrap_or_default();
+            let text = text.replace('&', "&amp;").replace('<', "&lt;");
+            format!("<pre class=\"nv-plain\">{text}</pre>")
+        }
+    };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
+         img-src {images}; style-src 'unsafe-inline'; font-src data:; form-action 'none'\">\
+         <style>{STYLE}</style></head><body>{body}</body></html>"
+    )
+}
+
+/// Whether to offer loading remote images. Only the wording depends on it: the policy above
+/// blocks them either way.
+pub fn has_remote_images(html: &str) -> bool {
+    let html = html.to_ascii_lowercase();
+    let starts = |rest: &str| {
+        let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+        rest.starts_with("http://") || rest.starts_with("https://")
+    };
+    let after = |mark: &str, skip: &str| {
+        html.match_indices(mark).any(|(at, _)| {
+            let rest = html[at + mark.len()..].trim_start();
+            rest.strip_prefix(skip).is_some_and(starts)
+        })
+    };
+    after("src", "=") || after("srcset", "=") || after("background", "=") || after("url", "(")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(year: u32, month: u32, day: u32, day_number: i64) -> Local {
+        Local {
+            year,
+            month,
+            day,
+            weekday: 2,
+            hour: 9,
+            minute: 5,
+            day_number,
+        }
+    }
+
+    #[test]
+    fn times_are_as_short_as_they_can_be() {
+        let now = local(2026, 11, 22, 100);
+        assert_eq!(message_time(now, now), "09:05");
+        assert_eq!(message_time(local(2026, 11, 3, 81), now), "3 Dec");
+        assert_eq!(message_time(local(2025, 11, 3, -284), now), "3 Dec 2025");
+        let future = |days: i64| future_time(local(2026, 11, 22, 100 + days), now);
+        assert_eq!(future(0), "Today 09:05");
+        assert_eq!(future(1), "Tomorrow 09:05");
+        assert_eq!(future(6), "Tue 09:05");
+        assert_eq!(future(7), "22 Dec 09:05");
+    }
+
+    #[test]
+    fn sizes_and_colours_match_the_react_interface() {
+        let sizes = [820, 4301, 13 * 1024 * 1024].map(bytes);
+        assert_eq!(sizes, ["820 B", "4.2 KB", "13 MB"]);
+        assert_eq!(account_colour(8), "background: var(--nv-account-1)");
+        assert_eq!(account_colour(1), "background: var(--nv-account-2)");
+        // The JavaScript hash of this name leaves 1.
+        assert_eq!(label_colour("Work"), "background: var(--nv-account-2)");
+    }
+
+    #[test]
+    fn an_excerpt_splits_into_found_words_and_plain_text() {
+        let parts = marked("<b>x</b> <mark>week</mark>ly <mark>plan</mark>");
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|(text, hit)| (text.as_str(), *hit))
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                ("<b>x</b> ", false),
+                ("week", true),
+                ("ly ", false),
+                ("plan", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plain_message_cannot_add_markup_and_remote_images_wait() {
+        let document = message_document(None, Some("a < b & <img src=x>"), false);
+        assert!(
+            document.contains("a &lt; b &amp; &lt;img src=x>"),
+            "{document}"
+        );
+        assert!(document.contains("img-src data:;"));
+        let html = "<p>x</p>";
+        assert!(message_document(Some(html), None, true).contains("img-src data: https:;"));
+        for remote in [
+            "<img src=\"https://a.test/x\">",
+            "<td background = 'HTTP://a.test'>",
+            "<p style=\"background:url( https://a.test )\">",
+        ] {
+            assert!(has_remote_images(remote), "{remote}");
+        }
+        assert!(!has_remote_images(
+            "<img src=\"data:x\"><a href=\"https://a.test\">"
+        ));
+    }
+}

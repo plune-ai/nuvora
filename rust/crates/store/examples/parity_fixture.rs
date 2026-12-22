@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "scopedInbox": store.list_inbox(Some(1))?,
             "inboxPages": pages(&store, None)?,
             "scopedInboxPages": pages(&store, Some(1))?,
-            "search": store.search_hits("Quart repo", &search)?,
+            "search": store.search_messages("Quart repo", &search)?,
             "plain": {
                 "accountId": message.account_id, "subject": message.subject,
                 "bodyText": message.text, "bodyFetched": message.fetched

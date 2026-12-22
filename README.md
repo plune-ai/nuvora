@@ -35,6 +35,20 @@ npm run dev
 npm run dev:rust
 ```
 
+The interface of the Rust app is moving from React to [Leptos](https://leptos.dev), which is
+Rust compiled to WebAssembly. The new one shows accounts, lists, search and conversations so
+far. To open it:
+
+```sh
+rustup target add wasm32-unknown-unknown
+npx vite build --config vite.rust.config.mjs
+cd rust
+cargo xtask ui
+cargo run -p nuvora-desktop -- --new-ui
+```
+
+Set `NUVORA_PROFILE` to a directory to use a separate profile.
+
 ## Check it
 
 ```sh
@@ -46,8 +60,8 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-`npm run smoke:rust` builds the Rust app with mail servers inside it, opens it twice on a
-disposable profile and drives it. It needs no account and no network.
+`npm run smoke:rust` builds the Rust app with mail servers inside it, opens it three times on
+a disposable profile and drives it. The last time is the Leptos interface. It needs no account and no network.
 
 ## Rust workspace
 
@@ -62,8 +76,11 @@ disposable profile and drives it. It needs no account and no network.
 | `crates/auth`        | System credential store, OAuth for Google and Microsoft        |
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
-| `crates/conformance` | IMAP and SMTP servers for the tests                            |
+| `crates/pop3`        | POP3 client                                                    |
+| `crates/conformance` | IMAP, POP3 and SMTP servers for the tests                      |
 | `desktop`            | Tauri window and the commands the interface calls              |
+| `ui`                 | The Leptos interface                                           |
+| `xtask`              | Build steps: `cargo xtask ui`                                  |
 
 ## License
 
