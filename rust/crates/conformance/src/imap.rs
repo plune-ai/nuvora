@@ -337,6 +337,9 @@ impl Connection {
                 ok(String::new())
             }
             "DELETE" => {
+                if !state.folders.iter().any(|folder| folder.name == word(1)) {
+                    return Some((Vec::new(), "NO no such folder".into()));
+                }
                 state.folders.retain(|folder| folder.name != word(1));
                 ok(String::new())
             }

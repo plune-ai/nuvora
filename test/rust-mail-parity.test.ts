@@ -105,6 +105,12 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
             (16,1,3,700,'Unanswered','<11@x>',2,1,NULL,NULL,'Me');
           INSERT INTO labels(id,account_id,name) VALUES (1,1,'Work'),(2,1,'Bills "2026"');
           INSERT INTO message_labels(message_id,label_id) VALUES (1,1),(1,2),(6,1),(4,1);
+          INSERT INTO attachments(id,message_id,filename,mime_type,size,storage_path) VALUES
+            (1,1,'Quarterly report.pdf','application/pdf',2048,'/files/1/report.pdf'),
+            (2,9,'report-final.PDF','application/pdf',NULL,NULL),
+            (3,4,'report deleted.pdf','application/pdf',10,NULL),
+            (4,6,'звіт report.xlsx',NULL,99,NULL),
+            (5,6,NULL,'application/pdf',5,NULL);
           COMMIT;
         `)
         expect(readFileSync(source).equals(baseFile)).toBe(true)
@@ -150,6 +156,14 @@ test.skipIf(process.env.NUVORA_RUST_PARITY !== '1')(
             query: 'Quart repo',
             filters: { accountId: 1, folderId: 1, dateFrom: 100, dateTo: 400, hasAttachments: true }
           }),
+          files: {
+            all: ask('mail:searchAttachments', { query: 'report' }),
+            type: ask('mail:searchAttachments', { query: 'pdf' }),
+            filtered: ask('mail:searchAttachments', {
+              query: 'report',
+              filters: { accountId: 1, folderId: 1, dateFrom: 100, dateTo: 400 }
+            })
+          },
           plain: {
             accountId: message.account_id,
             subject: message.subject,
