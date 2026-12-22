@@ -55,6 +55,10 @@ struct Arguments {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    op: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    until: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     password: Option<String>,
@@ -203,6 +207,27 @@ pub async fn move_to_folder(message: i64, folder: i64) -> Answer<()> {
         },
     )
     .await
+}
+
+/// Hide a message until a moment, or show it again now.
+pub async fn snooze(message: i64, until: Option<i64>) -> Answer<()> {
+    call(
+        "snooze",
+        Arguments {
+            until,
+            ..about(message)
+        },
+    )
+    .await
+}
+
+pub async fn set_label(message: i64, name: String, on: bool) -> Answer<()> {
+    let arguments = Arguments {
+        name: Some(name),
+        op: Some(if on { "add" } else { "remove" }),
+        ..about(message)
+    };
+    call("set_label", arguments).await
 }
 
 pub async fn create_folder(account: i64, name: String) -> Answer<()> {

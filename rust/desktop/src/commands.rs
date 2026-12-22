@@ -9,9 +9,9 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, Autoconfig, FlagChanges, FlagsChanged, InboxRow, Lane, MailAccount,
-        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, SendState, Server,
-        UnsentSend,
+        AttachmentMeta, Autoconfig, FlagChanges, FlagsChanged, InboxRow, LabelsChanged, Lane,
+        MailAccount, ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, SendState,
+        Server, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -719,13 +719,6 @@ pub fn retry_send(mail: State<'_, Mail>, id: i64) -> Result<()> {
 }
 
 // Actions
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LabelsChanged {
-    message_id: i64,
-    labels: Vec<String>,
-}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

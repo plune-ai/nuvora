@@ -8,13 +8,14 @@ use crate::{
     host::{self, Scope},
     list::MessageList,
     reading::Conversation,
-    select::{BulkBar, ContextMenu, Menu, Selection},
+    select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar},
     sidebar::{self, Sidebar},
     theme,
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    Connection, ConnectionState, FlagsChanged, InboxRow, Lane, MailAccount, Removed, UnsentSend,
+    Connection, ConnectionState, FlagsChanged, InboxRow, LabelsChanged, Lane, MailAccount, Removed,
+    UnsentSend,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -59,6 +60,10 @@ pub struct Mail {
     pub open: RwSignal<Option<i64>>,
     pub selection: RwSignal<Selection>,
     pub menu: RwSignal<Option<Menu>>,
+    /// Messages that wait for a person to pick the time they come back.
+    pub snoozing: RwSignal<Vec<i64>>,
+    /// The last change of labels.
+    pub labelled: RwSignal<Option<LabelsChanged>>,
     /// The message being written.
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
@@ -88,6 +93,8 @@ impl Mail {
             open: RwSignal::new(None),
             selection: RwSignal::default(),
             menu: RwSignal::new(None),
+            snoozing: RwSignal::default(),
+            labelled: RwSignal::new(None),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
@@ -106,6 +113,7 @@ impl Mail {
         self.query.set(String::new());
         self.open.set(None);
         self.selection.set(Selection::default());
+        self.snoozing.set(Vec::new());
         self.rows.set(Vec::new());
         self.load.set(Load::Loading);
         self.load_rows();
@@ -312,6 +320,15 @@ pub fn App() -> impl IntoView {
         });
         mail.refresh();
     });
+    host::on("mail:labels", move |changed: LabelsChanged| {
+        mail.rows.update(|rows| {
+            if let Some(row) = rows.iter_mut().find(|row| row.id == changed.message_id) {
+                row.labels.clone_from(&changed.labels);
+            }
+        });
+        mail.labelled.set(Some(changed));
+        mail.refresh();
+    });
     host::on("mail:removed", move |removed: Removed| {
         mail.rows
             .update(|rows| rows.retain(|row| row.id != removed.message_id));
@@ -395,6 +412,10 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                         "New message"
                     </button>
                 </header>
+                {move || {
+                    let ids = mail.snoozing.get();
+                    (!ids.is_empty()).then(|| view! { <SnoozeBar mail ids /> })
+                }}
                 <Show when=move || choosing.get()>
                     <BulkBar mail />
                 </Show>

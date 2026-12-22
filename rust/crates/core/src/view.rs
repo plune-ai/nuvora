@@ -133,6 +133,14 @@ pub struct FlagsChanged {
     pub flags: LocalFlags,
 }
 
+/// `mail:labels`: the labels a message has now.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelsChanged {
+    pub message_id: i64,
+    pub labels: Vec<String>,
+}
+
 /// `mail:removed`: the message left the list it was in.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
