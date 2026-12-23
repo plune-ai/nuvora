@@ -14,17 +14,18 @@ use tauri::{
 pub const PRINT: &str = "print";
 const PRINT_LABEL: &str = "print-";
 
+const PAGE: &str = "index.html";
+
 pub struct Profile(pub PathBuf);
 
 /// A window with the app's own page. All windows of a profile share its storage.
 pub fn window<'a, M: Manager<Wry>>(
     manager: &'a M,
     label: &str,
-    page: &str,
     profile: &Path,
 ) -> WebviewWindowBuilder<'a, Wry, M> {
     let app = manager.app_handle().clone();
-    let window = WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
+    let window = WebviewWindowBuilder::new(manager, label, WebviewUrl::App(PAGE.into()))
         // The host has its own handler for dropped files, and with it a row cannot be dragged.
         .disable_drag_drop_handler()
         .on_navigation(is_app_page)
@@ -60,7 +61,7 @@ fn is_app_page(url: &Url) -> bool {
     matches!(
         origin,
         ("http", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None)
-    ) && matches!(url.path(), "/" | "/index.html" | "/ui/index.html")
+    ) && matches!(url.path(), "/" | "/index.html")
         && url.query().is_none()
         && url.fragment().is_none()
 }
@@ -96,7 +97,7 @@ pub async fn open_message(app: AppHandle, message_id: i64) -> Result<(), String>
         return window.set_focus().map_err(text);
     }
     let profile = app.state::<Profile>();
-    window(&app, &label, "ui/index.html", &profile.0)
+    window(&app, &label, &profile.0)
         .title(title(&app, message_id)?)
         .inner_size(760.0, 800.0)
         .initialization_script(format!("window.__NUVORA_MESSAGE__ = {message_id};"))
@@ -212,10 +213,10 @@ mod tests {
     #[test]
     fn a_window_keeps_its_page() {
         let allowed = |url: &str| is_app_page(&url.parse().unwrap());
-        assert!(allowed("http://tauri.localhost/ui/index.html"));
+        assert!(allowed("http://tauri.localhost/index.html"));
         assert!(allowed("tauri://localhost/"));
-        assert!(!allowed("https://example.test/ui/index.html"));
-        assert!(!allowed("http://tauri.localhost/ui/index.html?x"));
+        assert!(!allowed("https://example.test/index.html"));
+        assert!(!allowed("http://tauri.localhost/index.html?x"));
         assert!(!allowed("http://print.localhost/1"));
     }
 

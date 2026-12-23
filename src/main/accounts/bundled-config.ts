@@ -1,7 +1,7 @@
 /**
  * Build-time OAuth defaults for a packaged build (#131).
  *
- * A packaged app can't read `.env` — it's excluded from the bundle (`electron-builder.yml`) so no
+ * A packaged app can't read `.env` — it's excluded from the bundle so no
  * secret is ever shipped in the repo or the installer. Instead the release build injects the client
  * id at compile time: `electron.vite.config.ts` `define`s these tokens from the build machine's
  * environment (a CI secret), and Rollup replaces them with string literals in the main bundle.

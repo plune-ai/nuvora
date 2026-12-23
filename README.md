@@ -6,62 +6,52 @@ Free and open-source desktop email client (GPL-3.0-or-later).
 
 ## Status
 
-Nuvora is moving from Electron to Rust. Both applications live in this repository:
+Nuvora is written in Rust: the engine, the [Tauri](https://tauri.app) window and the interface,
+which is [Leptos](https://leptos.dev) compiled to WebAssembly.
 
-- **Electron app** (`src/`) works with real accounts today: IMAP, SMTP, POP3, Google and
-  Microsoft sign-in, calendar, rules, search.
-- **Rust app** (`rust/`) runs the same interface in a [Tauri](https://tauri.app) window. It
-  works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending
-  now or later, drafts, labels, snooze and folders. It keeps its own profile and does not read
-  the Electron one yet. Still missing: rules, contacts, signatures, calendar, Google
-  services, printing and backup.
+It works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending now
+or later, drafts, labels, snooze, folders, rules, contacts, signatures, printing, import and backup.
+The calendar keeps events and answers invitations, but does not sync with an online calendar yet.
+Still missing: files from Google Drive, the tray, and taking over the profile of the earlier
+Electron app.
+
+The Electron app no longer starts from this repository. Its mail code stays in `src/` with its tests
+until the last of it is replaced.
 
 There are no installers yet. The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
 
 ## Run it
 
-You need Node.js 22 or newer. The Rust app also needs stable
-[Rust](https://rustup.rs) and the
+You need stable [Rust](https://rustup.rs) and the
 [Tauri system libraries](https://tauri.app/start/prerequisites/).
 
 ```sh
-npm install
-
-# Electron app
-npm run dev
-
-# Rust app
-npm run dev:rust
-```
-
-The interface of the Rust app is moving from React to [Leptos](https://leptos.dev), which is
-Rust compiled to WebAssembly. The new one shows accounts, lists, search and conversations so
-far. To open it:
-
-```sh
 rustup target add wasm32-unknown-unknown
-npx vite build --config vite.rust.config.mjs
 cd rust
 cargo xtask ui
-cargo run -p nuvora-desktop -- --new-ui
+cargo run -p nuvora-desktop
 ```
+
+`cargo xtask ui` builds the interface into the app. Run it again after a change in `rust/ui`.
 
 Set `NUVORA_PROFILE` to a directory to use a separate profile.
 
 ## Check it
 
 ```sh
-npm run lint && npm run typecheck && npm test
-
 cd rust
+cargo xtask ui
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-`npm run smoke:rust` builds the Rust app with mail servers inside it, opens it three times on
-a disposable profile and drives it. The last time is the Leptos interface. It needs no account and no network.
+`node scripts/smoke-desktop.mjs` builds the app with mail servers inside it, opens it twice on a
+disposable profile and drives it. It needs Node.js 22 or newer, but no account and no network.
+
+The code in `src/` has its own check: `npm ci --ignore-scripts`, then `npm run lint`,
+`npm run typecheck` and `npm test`.
 
 ## Rust workspace
 

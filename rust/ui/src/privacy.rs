@@ -1,4 +1,4 @@
-//! Whose remote pictures may load. Both lists are shared with the React interface.
+//! Whose remote pictures may load.
 
 use crate::theme;
 use nuvora_core::view::Trackers;

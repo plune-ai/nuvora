@@ -19,7 +19,3 @@ CLAUDE.md
 app-screenshots/
 screenshot_*.py
 *.db.backup
-
-# Playwright artifacts
-test-results/
-playwright-report/

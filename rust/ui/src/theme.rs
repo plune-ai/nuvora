@@ -1,5 +1,4 @@
-//! Light, dark, or whatever the system uses. The choice is stored where the React interface
-//! keeps it, so both show the same.
+//! Light, dark, or whatever the system uses. The choice is stored for the next start.
 
 use crate::icons::Icon;
 use leptos::prelude::*;

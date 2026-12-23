@@ -1,8 +1,7 @@
 // Desktop smoke: launch the real app on disposable profiles, driven by
-// rust/desktop/smoke/drive.js. For each interface, React and Leptos, the first launch works
-// against mail servers inside the process: it adds accounts, reads, archives, saves a draft and
-// sends. The second launch has no servers and proves that everything is on disk. No real profile
-// or account is touched.
+// rust/desktop/smoke/drive.js. The first launch works against mail servers inside the process:
+// it adds accounts, reads, archives, saves a draft and sends. The second launch has no servers
+// and proves that everything is on disk. No real profile or account is touched.
 //
 //   node scripts/smoke-desktop.mjs [path/to/binary built with --features smoke]
 import { spawnSync } from 'node:child_process'
@@ -33,12 +32,6 @@ function assertWindowsGui(binary) {
 
 let binary = process.argv[2]
 if (!binary) {
-  run(process.execPath, [
-    'node_modules/vite/bin/vite.js',
-    'build',
-    '--config',
-    'vite.rust.config.mjs'
-  ])
   const manifest = join('rust', 'Cargo.toml')
   run('cargo', ['run', '--locked', '--manifest-path', manifest, '-p', 'xtask', '--', 'ui'])
   run('cargo', [
@@ -56,34 +49,29 @@ if (!binary) {
 }
 if (windows) assertWindowsGui(binary)
 
-for (const [ui, args] of [
-  ['React', []],
-  ['Leptos', ['--new-ui']]
-]) {
-  const profile = mkdtempSync(join(tmpdir(), 'nuvora-smoke-'))
-  try {
-    const report = join(profile, 'report.txt')
-    writeFileSync(join(profile, 'legacy-theme.txt'), 'nuvora-theme-v1=dark')
-    for (const launch of ['first launch', 'second launch, no servers']) {
-      writeFileSync(report, '')
-      const { status, signal, error } = spawnSync(binary, args, {
-        env: { ...process.env, NUVORA_SMOKE_REPORT: report, NUVORA_SMOKE_PROFILE: profile },
-        stdio: 'inherit',
-        timeout: LAUNCH_TIMEOUT_MS
-      })
-      const result = readFileSync(report, 'utf8')
-      if (status !== 0 || result !== 'PASS') {
-        const reason = result || error?.message || `exit ${status ?? signal}`
-        throw new Error(`Smoke failed (${ui}, ${launch}): ${reason}`)
-      }
-    }
-  } finally {
-    // WebView2 helper processes may hold the profile for a moment after the window is gone.
-    try {
-      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
-    } catch (error) {
-      console.warn(`Left the disposable profile behind: ${error.message}`)
+const profile = mkdtempSync(join(tmpdir(), 'nuvora-smoke-'))
+try {
+  const report = join(profile, 'report.txt')
+  writeFileSync(join(profile, 'legacy-theme.txt'), 'nuvora-theme-v1=dark')
+  for (const launch of ['first launch', 'second launch, no servers']) {
+    writeFileSync(report, '')
+    const { status, signal, error } = spawnSync(binary, [], {
+      env: { ...process.env, NUVORA_SMOKE_REPORT: report, NUVORA_SMOKE_PROFILE: profile },
+      stdio: 'inherit',
+      timeout: LAUNCH_TIMEOUT_MS
+    })
+    const result = readFileSync(report, 'utf8')
+    if (status !== 0 || result !== 'PASS') {
+      const reason = result || error?.message || `exit ${status ?? signal}`
+      throw new Error(`Smoke failed (${launch}): ${reason}`)
     }
   }
+} finally {
+  // WebView2 helper processes may hold the profile for a moment after the window is gone.
+  try {
+    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+  } catch (error) {
+    console.warn(`Left the disposable profile behind: ${error.message}`)
+  }
 }
-console.log('PASS: desktop smoke, two launches of each interface')
+console.log('PASS: desktop smoke, two launches')

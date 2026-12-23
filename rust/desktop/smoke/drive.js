@@ -4,7 +4,6 @@
 ;(() => {
   if (window.top !== window) return
   const ports = window.__SMOKE_PORTS__
-  const leptos = location.pathname.startsWith('/ui/')
   let step = 'start'
 
   const all = (selector) => [...document.querySelectorAll(selector)]
@@ -32,8 +31,7 @@
   const click = async (what, find) => (await until(what, find)).click()
   async function type(selector, text) {
     const input = await until(`the field ${selector}`, () => one(selector))
-    // The native setter: React ignores a value that is assigned directly.
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, text)
+    input.value = text
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const openFolder = (name) =>
@@ -46,8 +44,9 @@
   const bodyShows = (text) =>
     until(`the body "${text}"`, () => {
       const frame = one('.msg-body__frame')
-      const sandbox = leptos ? 'allow-popups' : ''
-      return frame?.getAttribute('sandbox') === sandbox && frame.srcdoc.includes(text) && frame
+      return (
+        frame?.getAttribute('sandbox') === 'allow-popups' && frame.srcdoc.includes(text) && frame
+      )
     })
   const themeButton = () => all('.sidebar__item').find((e) => e.textContent.startsWith('Theme:'))
 
@@ -201,10 +200,10 @@
     row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
     await showing('Design review')
 
-    if (leptos) await sortMail()
-    if (leptos) await addApp()
-    if (leptos) await completeRecipient()
-    if (leptos) await addSignature()
+    await sortMail()
+    await addApp()
+    await completeRecipient()
+    await addSignature()
     await compose('Smoke draft', 'Not finished yet.')
     one('.compose__save-draft').click()
     await until('the draft to be saved', () => !one('.compose__form'))
@@ -216,9 +215,9 @@
     await showing('Roadmap notes')
     await openFolder('Drafts')
     await showing('Smoke draft')
-    if (leptos) await changeDraft()
-    if (leptos) await fileMail()
-    if (leptos) await findFile()
+    await changeDraft()
+    await fileMail()
+    await findFile()
     // Sending waits for the undo time; then the copy goes to the Sent folder.
     await openFolder('Sent')
     await showing('Smoke answer')
@@ -232,7 +231,7 @@
     await showing('Old mailbox')
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
-    if (leptos) await answerInvitation()
+    await answerInvitation()
   }
 
   const everyDay = () =>
@@ -346,35 +345,33 @@
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
       throw new Error('the star is lost')
     }
-    if (leptos) {
-      await click('the rules', () => named('.sidebar__label', 'Rules'))
-      await until('the stored rule', () => named('.rules__item-summary', ruleText))
-      one('.compose__close').click()
-      await until('the rules to close', () => !one('.rules'))
-      await until('the stored app', () => named('.sidebar__label', 'Notes'))
-      await click('the calendar', () => named('.sidebar__label', 'Calendar'))
-      ;(await everyDay()).closest('button').click()
-      await until('the stored answer', () => named('.cal-rsvp__btn--active', 'Going'))
-      one('.cal-modal__close').click()
-      await until('the event to close', () => !one('.cal-modal'))
-      await click('all accounts', () => named('.sidebar__label', 'All accounts'))
-      await until('the inbox', () => row('Design review'))
-      row('Design review').click()
-      await bodyShows('Please review the layout.')
-      await pressKeys()
-    }
+    await click('the rules', () => named('.sidebar__label', 'Rules'))
+    await until('the stored rule', () => named('.rules__item-summary', ruleText))
+    one('.compose__close').click()
+    await until('the rules to close', () => !one('.rules'))
+    await until('the stored app', () => named('.sidebar__label', 'Notes'))
+    await click('the calendar', () => named('.sidebar__label', 'Calendar'))
+    ;(await everyDay()).closest('button').click()
+    await until('the stored answer', () => named('.cal-rsvp__btn--active', 'Going'))
+    one('.cal-modal__close').click()
+    await until('the event to close', () => !one('.cal-modal'))
+    await click('all accounts', () => named('.sidebar__label', 'All accounts'))
+    await until('the inbox', () => row('Design review'))
+    row('Design review').click()
+    await bodyShows('Please review the layout.')
+    await pressKeys()
     // The exported theme is imported once. A later choice must win over it.
     await until('the chosen theme', () => themeButton()?.textContent.trim() === 'Theme: system')
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
     await openFolder('Archive')
     await showing('Roadmap notes')
     await openFolder('Drafts')
-    await showing(leptos ? 'Changed draft' : 'Smoke draft')
+    await showing('Changed draft')
     await openFolder('Sent')
     await showing('Smoke answer')
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
-    if (leptos) await writeOffline()
+    await writeOffline()
   }
 
   // The second key is `r` as a Ukrainian keyboard sends it.

@@ -12,13 +12,13 @@ updates:
       prefix: chore(deps)
     open-pull-requests-limit: 1
     ignore:
-      - dependency-name: "*"
+      - dependency-name: '*'
         update-types:
           - version-update:semver-minor
           - version-update:semver-patch
     groups:
       cargo-major:
-        patterns: ["*"]
+        patterns: ['*']
 
   - package-ecosystem: github-actions
     directory: /
@@ -28,10 +28,10 @@ updates:
       prefix: chore(deps)
     open-pull-requests-limit: 1
     ignore:
-      - dependency-name: "*"
+      - dependency-name: '*'
         update-types:
           - version-update:semver-minor
           - version-update:semver-patch
     groups:
       actions-major:
-        patterns: ["*"]
+        patterns: ['*']

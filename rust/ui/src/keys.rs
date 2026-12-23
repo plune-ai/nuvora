@@ -15,7 +15,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
-/// Shared with the React interface, as are the names of the commands.
+/// Stored profiles have this name and the names of the commands, so neither may change.
 const STORED: &str = "nuvora.keymap";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
