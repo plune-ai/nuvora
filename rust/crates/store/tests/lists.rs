@@ -257,3 +257,25 @@ fn attachment_search_follows_the_message_filters() {
     assert_eq!(find("des", Some(mine)), ["design.txt"]);
     assert!(find("pdf", Some(mine)).is_empty());
 }
+
+#[test]
+fn only_unread_mail_in_the_inbox_is_news() {
+    let mut store = MailStore::in_memory().unwrap();
+    let me = account(&store, "me@example.test");
+    let read = |envelope: &mut Envelope| envelope.flags.seen = true;
+    let page = [
+        mail(1, "old", |_| {}),
+        mail(2, "news", |_| {}),
+        mail(3, "read elsewhere", read),
+        mail(4, "newest", |_| {}),
+    ];
+    let mut arrived = fill(&mut store, me, "INBOX", None, &page).split_off(1);
+    let copy = [mail(1, "my own", |_| {})];
+    let (sent, junk) = (Some(FolderRole::Sent), Some(FolderRole::Junk));
+    arrived.extend(fill(&mut store, me, "Sent", sent, &copy));
+    arrived.extend(fill(&mut store, me, "Spam", junk, &copy));
+
+    let news = store.unread_in_inbox(&arrived).unwrap();
+    assert_eq!(subjects(&news), ["newest", "news"]);
+    assert!(store.unread_in_inbox(&[]).unwrap().is_empty());
+}

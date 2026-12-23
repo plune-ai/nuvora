@@ -237,6 +237,17 @@ impl MailStore {
         Ok(self.rows("m.id = ?1", NEWEST, [message])?.pop())
     }
 
+    /// Which of the messages that arrived a person wants to hear about, newest first. A copy in
+    /// Sent, spam, and mail that was only moved or is read on another device are not news.
+    pub fn unread_in_inbox(&self, arrived: &[i64]) -> Result<Vec<InboxRow>, StoreError> {
+        let arrived = format!("{arrived:?}");
+        self.rows(
+            &format!("{INBOX} AND m.seen = 0 AND m.id IN (SELECT value FROM json_each(?1))"),
+            NEWEST,
+            [arrived],
+        )
+    }
+
     fn rows(
         &self,
         condition: &str,
