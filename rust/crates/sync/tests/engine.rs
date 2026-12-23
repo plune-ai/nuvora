@@ -703,6 +703,7 @@ async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() 
     .await;
 
     world.imap.state().password = "changed elsewhere".into();
+    world.imap.state().log.clear();
     engine.reconnect();
     let event = wait_for(&mut events, |event| {
         matches!(
@@ -721,10 +722,10 @@ async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() 
     };
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].account_id, account);
-    world.imap.state().log.clear();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let log = world.imap.state().log.clone();
-    assert!(log.len() <= 1, "{log:?}");
+    let tries = log.iter().filter(|line| *line == "SIGN-IN").count();
+    assert_eq!(tries, 1, "{log:?}");
 
     let new = "changed elsewhere".to_owned();
     engine.change_password(account, new).await.unwrap();

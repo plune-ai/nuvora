@@ -150,6 +150,8 @@ struct Signals {
     /// The next pass must look at the folders too, not only run queued actions.
     sweep: AtomicBool,
     cancel: Notify,
+    /// A pass has signed in, so the watcher may too.
+    open: Notify,
     reader: reader::Reader,
     /// Held while a POP3 session is open.
     pop3: tokio::sync::Mutex<()>,
@@ -433,6 +435,7 @@ impl Engine {
             return self.pop3_pass(&account, signals).await;
         }
         let mut client = self.connect(&account).await?;
+        signals.open.notify_one();
         // Queued actions go first: otherwise the server's older state would undo them here.
         if self.run_operations(&account, &mut client).await? {
             signals.sweep.store(true, Ordering::Relaxed);
@@ -451,6 +454,8 @@ impl Engine {
 
     /// Wait in IDLE on INBOX and ask for a pass when something happens there.
     async fn watch(&self, id: i64, signals: &Signals) {
+        // One refused sign-in is enough: two at once count twice against the account.
+        signals.open.notified().await;
         let mut retry = RETRY_FIRST;
         loop {
             match self.watch_once(id, signals, &mut retry).await {
