@@ -1773,7 +1773,14 @@ dialog.compose-overlay::backdrop {
 
 /* The form has its own padding. In a second line the button to send stays on the right. */
 .compose__form .compose__footer {
+  gap: 6px;
   padding: 12px 0 0;
+  /* All of the buttons stand in one line, and in two on a narrow window. */
+  font-size: 13px;
+}
+
+.compose__form .compose__footer button {
+  padding-inline: 9px;
 }
 
 .compose__form .compose__footer .compose__send {

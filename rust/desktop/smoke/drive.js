@@ -388,7 +388,21 @@
     await bodyShows('The notes are here.')
   }
 
+  // A font file without letters loads well, and the system draws the text with another font.
+  async function lettersOfInter() {
+    const pen = document.createElement('canvas').getContext('2d')
+    for (const letter of ['W', 'Ж']) {
+      await document.fonts.load('40px Inter', letter)
+      const [ours, other] = ['Inter, monospace', 'monospace'].map((family) => {
+        pen.font = `40px ${family}`
+        return pen.measureText(letter).width
+      })
+      if (ours === other) throw new Error(`Inter has no ${letter}`)
+    }
+  }
+
   async function secondLaunch() {
+    await lettersOfInter()
     await click('the settings', () => named('.sidebar__label', 'Settings'))
     await until('the choice of the first launch', () => notify()?.disabled === false)
     if (notify().checked) throw new Error('the settings were not kept')
