@@ -1147,7 +1147,17 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
             let doc =
                 r#"{"id":"doc","name":"Plan","mimeType":"application/vnd.google-apps.document"}"#;
             let path = target.split('?').next().unwrap();
+            let asked_for_it = {
+                let before = asked.lock().unwrap();
+                before.iter().filter(|before| **before == target).count()
+            };
             let (status, body) = match path {
+                // The third time, the rest of an address book does not come.
+                "/v1/people/me/connections" | "/v1.0/me/contacts"
+                    if asked_for_it > 2 && target.contains("=2") =>
+                {
+                    (503, "{}".to_owned())
+                }
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
                 "/drive/v3/files/doc" => (200, doc.to_owned()),
@@ -1184,6 +1194,31 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                         false => String::new(),
                     };
                     (200, format!(r#"{{"value":[{items}]{next}}}"#))
+                }
+                "/v1/people/me/connections" if target.contains("pageToken=2") => (
+                    200,
+                    r#"{"connections":[{"names":[{"displayName":"Ann"}],
+                        "emailAddresses":[{"value":"Ann@example.test"},{"value":"ann@work.test"}]}]}"#
+                        .to_owned(),
+                ),
+                // Somebody with a telephone only.
+                "/v1/people/me/connections" => (
+                    200,
+                    r#"{"connections":[{"names":[{"displayName":"Tel"}]}],"nextPageToken":"2"}"#
+                        .to_owned(),
+                ),
+                "/v1.0/me/contacts" => {
+                    let host = request.lines().find_map(|line| line.strip_prefix("host: "));
+                    let body = match target.contains("rest=") {
+                        true => r#"{"value":[{"displayName":"","emailAddresses":[
+                            {"address":"/o=Example/cn=bo"},{"address":"bo@example.test"}]}]}"#
+                            .to_owned(),
+                        false => format!(
+                            r#"{{"value":[],"@odata.nextLink":"http://{}/v1.0/me/contacts?rest=2"}}"#,
+                            host.unwrap()
+                        ),
+                    };
+                    (200, body)
                 }
                 "/calendar/v3/calendars/primary/events" => {
                     (200, r#"{"items":[],"nextPageToken":"2"}"#.to_owned())
@@ -1329,4 +1364,50 @@ async fn events_at_microsoft_follow_the_link_to_the_rest() {
         none.unwrap_err().to_string(),
         "This account has no online calendar."
     );
+}
+
+#[tokio::test]
+async fn an_address_book_online_comes_whole_and_leaves_with_its_access() {
+    let world = World::new().await;
+    let engine = world.engine_with(&google(Arc::default()).await);
+    let addresses = |account: i64| -> Vec<String> {
+        let list = engine.store(|store| store.contacts()).unwrap();
+        let list = list.into_iter().filter(|one| one.account_id == account);
+        list.map(|contact| contact.email).collect()
+    };
+    let cases = [
+        (
+            "gmail",
+            Provider::Google,
+            "contacts",
+            &["ann@example.test", "ann@work.test"][..],
+        ),
+        (
+            "outlook",
+            Provider::Microsoft,
+            "outlook-contacts",
+            &["bo@example.test"],
+        ),
+    ];
+    for (kind, provider, key, expected) in cases {
+        let email = format!("{kind}@example.test");
+        let account = world.add_kind(&engine, &email, kind).await;
+        assert!(!engine.refresh_contacts(account).await.unwrap());
+        let access = Secret::OAuth {
+            provider,
+            refresh_token: "r".into(),
+        };
+        let key = format!("{email}#{key}");
+        world.secrets.save(&key, &access).unwrap();
+        assert!(engine.refresh_contacts(account).await.unwrap());
+        assert!(engine.refresh_contacts(account).await.unwrap());
+        assert_eq!(addresses(account), expected);
+        // Half of the list would say that the others are gone.
+        assert!(engine.refresh_contacts(account).await.is_err());
+        assert_eq!(addresses(account), expected);
+        engine.disconnect_contacts(account).await.unwrap();
+        assert!(addresses(account).is_empty());
+        assert_eq!(world.secrets.load(&key).unwrap(), None);
+        assert!(world.secrets.load(&email).unwrap().is_some());
+    }
 }

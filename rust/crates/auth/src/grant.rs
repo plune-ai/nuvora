@@ -17,15 +17,25 @@ pub enum Grant {
     GoogleCalendar,
     /// Read the events in Outlook, without their texts.
     MicrosoftCalendar,
+    /// Read the address book in Google Contacts.
+    GoogleContacts,
+    /// Read the address book in Outlook.
+    MicrosoftContacts,
 }
 
 impl Grant {
-    pub(crate) const ALL: [Self; 3] = [Self::Drive, Self::GoogleCalendar, Self::MicrosoftCalendar];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Drive,
+        Self::GoogleCalendar,
+        Self::MicrosoftCalendar,
+        Self::GoogleContacts,
+        Self::MicrosoftContacts,
+    ];
 
     fn provider(self) -> Provider {
         match self {
-            Self::Drive | Self::GoogleCalendar => Provider::Google,
-            Self::MicrosoftCalendar => Provider::Microsoft,
+            Self::Drive | Self::GoogleCalendar | Self::GoogleContacts => Provider::Google,
+            Self::MicrosoftCalendar | Self::MicrosoftContacts => Provider::Microsoft,
         }
     }
 
@@ -34,6 +44,8 @@ impl Grant {
             Self::Drive => "https://www.googleapis.com/auth/drive.readonly",
             Self::GoogleCalendar => "https://www.googleapis.com/auth/calendar.events.readonly",
             Self::MicrosoftCalendar => "https://graph.microsoft.com/Calendars.ReadBasic",
+            Self::GoogleContacts => "https://www.googleapis.com/auth/contacts.readonly",
+            Self::MicrosoftContacts => "https://graph.microsoft.com/Contacts.Read",
         }
     }
 
@@ -43,6 +55,8 @@ impl Grant {
             Self::Drive => format!("{account}#drive"),
             Self::GoogleCalendar => format!("{account}#calendar"),
             Self::MicrosoftCalendar => format!("{account}#outlook-calendar"),
+            Self::GoogleContacts => format!("{account}#contacts"),
+            Self::MicrosoftContacts => format!("{account}#outlook-contacts"),
         }
     }
 }
@@ -56,6 +70,15 @@ impl Grant {
             Provider::Microsoft => "openid email profile offline_access",
         };
         format!("{} {more}", self.scope())
+    }
+
+    /// Where its data is. Google keeps contacts on a server of their own.
+    fn server(self, api: &str) -> Option<Url> {
+        let mut url = Url::parse(api).ok()?;
+        if self == Self::GoogleContacts && url.host_str() == Some("www.googleapis.com") {
+            url.set_host(Some("people.googleapis.com")).ok()?;
+        }
+        Some(url)
     }
 
     /// Whether the answer of the provider has it. Microsoft writes its names in any case, and may
@@ -101,6 +124,12 @@ impl Auth {
         .await
     }
 
+    /// Forget one access and keep the others. It is not revoked at the provider: Google would
+    /// end every access of the app with it, the one for mail too.
+    pub async fn withdraw(&self, account: &str, grant: Grant) -> Result<(), Error> {
+        self.drop_secret(&grant.key(account)).await
+    }
+
     /// Read from the provider's web API. [`Error::NeedsSignIn`] means that the person has to
     /// allow it first, or again. Any other answer of the server is the caller's to judge.
     pub async fn get(
@@ -135,7 +164,7 @@ impl Auth {
 
     fn api(&self, grant: Grant) -> Result<Url, Error> {
         let api = self.endpoints(grant.provider())?.api;
-        Url::parse(&api).map_err(|_| Error::Protocol)
+        grant.server(&api).ok_or(Error::Protocol)
     }
 
     async fn read(&self, account: &str, grant: Grant, url: Url) -> Result<Response, Error> {
@@ -168,6 +197,15 @@ impl Auth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contacts_at_google_have_their_own_server() {
+        let server = |grant: Grant| grant.server("https://www.googleapis.com").unwrap();
+        let contacts = server(Grant::GoogleContacts);
+        assert_eq!(contacts.as_str(), "https://people.googleapis.com/");
+        let calendar = server(Grant::GoogleCalendar);
+        assert_eq!(calendar.as_str(), "https://www.googleapis.com/");
+    }
 
     #[test]
     fn microsoft_may_name_an_access_in_its_own_way() {

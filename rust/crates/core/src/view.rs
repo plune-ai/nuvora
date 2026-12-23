@@ -166,6 +166,8 @@ pub struct Contact {
     pub email: String,
     pub name: Option<String>,
     pub groups: Vec<String>,
+    /// Also in the address book that the account has at its provider.
+    pub online: bool,
     /// How much they have written, and when they did last.
     pub messages: i64,
     pub last_seen: Option<i64>,
