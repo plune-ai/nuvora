@@ -24,6 +24,8 @@ Still missing from the earlier Electron app: the AI assistant, and taking over i
 There are no published installers yet. The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
 
+The [user guide](docs/user-guide.md) says what is where in the app. The site is in [`site`](site/README.md).
+
 ## Run it
 
 You need stable [Rust](https://rustup.rs) and the
