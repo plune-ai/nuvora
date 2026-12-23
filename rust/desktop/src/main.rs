@@ -103,6 +103,8 @@ fn main() {
             commands::answer_event,
             commands::invitation,
             commands::take_invitation,
+            tray::settings,
+            tray::save_settings,
             commands::list_rules,
             commands::save_rule,
             commands::order_rules,

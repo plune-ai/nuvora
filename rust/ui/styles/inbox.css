@@ -2378,6 +2378,105 @@ dialog.compose-overlay::backdrop {
   color: var(--nv-text);
 }
 
+.settings-modal {
+  width: min(460px, 100%);
+}
+
+.settings-modal__body {
+  gap: 16px;
+  padding: 16px 18px;
+}
+
+.settings-modal__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settings-modal__choice--faint {
+  opacity: 0.55;
+}
+
+.settings-modal__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-modal__name {
+  font-weight: 500;
+}
+
+.settings-modal__text {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-modal__note {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--nv-attention-bg);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settings-modal__note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--nv-attention);
+}
+
+.settings-modal__line {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--nv-border);
+}
+
+/* The browser's own checkbox with another look: the keyboard and screen readers know it. */
+.switch {
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  appearance: none;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-border-strong);
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.switch::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--nv-text-muted);
+  content: '';
+  transition: transform var(--nv-duration-fast) var(--nv-ease);
+}
+
+.switch:checked {
+  background: var(--nv-action-solid);
+}
+
+.switch:checked::before {
+  background: var(--nv-on-accent);
+  transform: translateX(16px);
+}
+
+.switch:disabled {
+  cursor: default;
+}
+
 /* #96: keyboard focus is always visible — a calm ring, never removed. */
 :focus-visible {
   outline: 2px solid var(--nv-action);
