@@ -9,6 +9,7 @@ mod import;
 mod microsoft_calendar;
 mod online;
 mod online_calendar;
+mod online_contacts;
 mod outbox;
 mod pop3;
 mod reader;

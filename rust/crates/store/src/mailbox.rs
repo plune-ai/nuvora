@@ -410,7 +410,8 @@ fn save_contacts<'a>(
 ) -> rusqlite::Result<()> {
     let mut stmt = tx.prepare_cached(
         "INSERT INTO contacts(account_id, email, name) VALUES (?1, ?2, ?3)
-         ON CONFLICT(account_id, email) DO UPDATE SET name = coalesce(name, excluded.name)",
+         ON CONFLICT(account_id, email) DO UPDATE SET name = coalesce(name, excluded.name),
+           online = min(online, 1)",
     )?;
     for person in people.filter(|person| !person.address.is_empty()) {
         stmt.execute(params![account, person.address.to_lowercase(), person.name])?;

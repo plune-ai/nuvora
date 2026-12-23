@@ -230,7 +230,7 @@ impl Auth {
         self.drop_secret(account).await
     }
 
-    async fn drop_secret(&self, account: &str) -> Result<(), Error> {
+    pub(crate) async fn drop_secret(&self, account: &str) -> Result<(), Error> {
         self.tokens
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

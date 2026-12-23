@@ -3,7 +3,7 @@
 use crate::{MailStore, StoreError};
 use nuvora_core::view::Contact;
 use rusqlite::{OptionalExtension, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 impl MailStore {
     /// All contacts, the ones who wrote last first. How often somebody writes is counted from the
@@ -19,7 +19,7 @@ impl MailStore {
             groups.entry(contact).or_default().push(group);
         }
         let mut stmt = self.db.prepare(
-            "SELECT c.id, c.account_id, c.email, c.name, count(m.id), max(m.date)
+            "SELECT c.id, c.account_id, c.email, c.name, count(m.id), max(m.date), c.online > 0
              FROM contacts c LEFT JOIN messages m ON m.account_id = c.account_id
                AND lower(m.from_address) = lower(c.email) AND m.deleted = 0
              GROUP BY c.id ORDER BY max(m.date) DESC, c.email",
@@ -33,6 +33,7 @@ impl MailStore {
                 name: row.get(3)?,
                 messages: row.get(4)?,
                 last_seen: row.get(5)?,
+                online: row.get(6)?,
                 groups: groups.remove(&id).unwrap_or_default(),
             })
         })?;
@@ -40,7 +41,8 @@ impl MailStore {
     }
 
     /// Add a contact or change the one with the same `id`. `false` when another contact of the
-    /// account has the address. A group lives as long as somebody is in it.
+    /// account has the address. A group lives as long as somebody is in it. The contact is the
+    /// person's own from now on, also when it came from their provider.
     pub fn save_contact(&mut self, contact: &Contact) -> Result<bool, StoreError> {
         let email = contact.email.trim().to_lowercase();
         let name = contact.name.as_deref().map(str::trim);
@@ -59,7 +61,8 @@ impl MailStore {
         }
         let id: i64 = tx.query_row(
             "INSERT INTO contacts(id, account_id, email, name) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET email = excluded.email, name = excluded.name
+             ON CONFLICT(id) DO UPDATE SET email = excluded.email, name = excluded.name,
+               online = iif(email = excluded.email, min(online, 1), 0)
              RETURNING id",
             params![contact.id, account, email, name],
             |row| row.get(0),
@@ -97,8 +100,10 @@ impl MailStore {
             .map(|contact| (contact.email.clone(), contact))
             .collect();
         let before = known.len();
+        let mut named = HashSet::new();
         for contact in list {
             let email = contact.email.trim().to_lowercase();
+            named.insert(email.clone());
             let own = known.entry(email.clone()).or_insert_with(|| Contact {
                 account_id: account,
                 email,
@@ -110,10 +115,54 @@ impl MailStore {
             own.groups.extend_from_slice(&contact.groups);
         }
         let added = known.len() - before;
-        for contact in known.values() {
-            self.save_contact(contact)?;
+        for email in named {
+            self.save_contact(&known[&email])?;
         }
         Ok(added)
+    }
+
+    /// Everybody in the address book that the account has at its provider: addresses and names.
+    /// Who is no longer in it leaves, unless they are known from the mail or from the person.
+    pub fn set_online_contacts(
+        &mut self,
+        account: i64,
+        list: &[(String, Option<String>)],
+    ) -> Result<(), StoreError> {
+        let tx = self.db.transaction()?;
+        let mut there = HashSet::new();
+        {
+            let mut save = tx.prepare(
+                "INSERT INTO contacts(account_id, email, name, online) VALUES (?1, ?2, ?3, 2)
+                 ON CONFLICT(account_id, email) DO UPDATE SET
+                   name = iif(online = 2, coalesce(excluded.name, name),
+                              coalesce(name, excluded.name)),
+                   online = max(online, 1)",
+            )?;
+            for (email, name) in list {
+                let email = email.trim().to_lowercase();
+                // Two people there may share an address. The first one has it.
+                if !there.contains(&email) {
+                    let name = name.as_deref().map(str::trim);
+                    save.execute(params![account, email, name])?;
+                    there.insert(email);
+                }
+            }
+            let mut known =
+                tx.prepare("SELECT id, email FROM contacts WHERE account_id = ?1 AND online > 0")?;
+            let known = known.query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            for contact in known.collect::<rusqlite::Result<Vec<(i64, String)>>>()? {
+                if !there.contains(&contact.1) {
+                    tx.execute(
+                        "DELETE FROM contacts WHERE id = ?1 AND online = 2",
+                        [contact.0],
+                    )?;
+                    tx.execute("UPDATE contacts SET online = 0 WHERE id = ?1", [contact.0])?;
+                }
+            }
+        }
+        tx.execute(EMPTY_GROUPS, [])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn delete_contact(&mut self, id: i64) -> Result<(), StoreError> {
@@ -164,6 +213,74 @@ mod tests {
         let names: Vec<_> = list.iter().map(|contact| contact.name.as_deref()).collect();
         assert_eq!(names, [Some("Ann"), Some("Bo"), Some("New")]);
         assert!(list.iter().all(|contact| contact.groups == ["Work"]));
+    }
+
+    #[test]
+    fn an_address_book_online_joins_and_leaves_without_taking_what_is_known_here() {
+        let mut store = fixture(Connection::open_in_memory().unwrap()).unwrap();
+        store
+            .db
+            .execute_batch(
+                "INSERT INTO accounts(id,email,provider,auth_type) VALUES
+                   (1,'a@example.test','gmail','oauth');
+                 INSERT INTO contacts(account_id,email,name) VALUES
+                   (1,'ann@example.test','Ann'),(1,'bo@example.test',NULL),
+                   (1,'cy@example.test','Cy');",
+            )
+            .unwrap();
+        let person = |email: &str, name: &str| (email.to_owned(), Some(name.to_owned()));
+        let list = |store: &MailStore| -> Vec<(String, Option<String>, bool)> {
+            let mut list = store.contacts().unwrap();
+            list.sort_by(|a, b| a.email.cmp(&b.email));
+            let line = |contact: Contact| (contact.email, contact.name, contact.online);
+            list.into_iter().map(line).collect()
+        };
+        let line = |email: &str, name: &str, online| (email.into(), Some(name.into()), online);
+        let book = [
+            person("ANN@example.test", "Other"),
+            person("bo@example.test", "Bo"),
+            person("di@example.test", "Di"),
+            person("di@example.test", "Again"),
+            person("ed@example.test", "Ed"),
+        ];
+        for _ in 0..2 {
+            store.set_online_contacts(1, &book).unwrap();
+        }
+        let expected = [
+            line("ann@example.test", "Ann", true),
+            line("bo@example.test", "Bo", true),
+            line("cy@example.test", "Cy", false),
+            line("di@example.test", "Di", true),
+            line("ed@example.test", "Ed", true),
+        ];
+        assert_eq!(list(&store), expected);
+
+        // A file about somebody else does not make Di and Ed the person's own. A change does.
+        let other = Contact {
+            email: "cy@example.test".into(),
+            ..Contact::default()
+        };
+        store.import_contacts(1, &[other]).unwrap();
+        let mut ed = store.contacts().unwrap();
+        ed.retain(|contact| contact.email == "ed@example.test");
+        ed[0].name = Some("Eddy".into());
+        assert!(store.save_contact(&ed[0]).unwrap());
+        let book = [
+            person("di@example.test", "Diana"),
+            person("ed@example.test", "Ed"),
+        ];
+        store.set_online_contacts(1, &book).unwrap();
+        assert_eq!(list(&store)[3], line("di@example.test", "Diana", true));
+        assert_eq!(list(&store)[4], line("ed@example.test", "Eddy", true));
+
+        store.set_online_contacts(1, &[]).unwrap();
+        let expected = [
+            line("ann@example.test", "Ann", false),
+            line("bo@example.test", "Bo", false),
+            line("cy@example.test", "Cy", false),
+            line("ed@example.test", "Eddy", false),
+        ];
+        assert_eq!(list(&store), expected);
     }
 
     #[test]
