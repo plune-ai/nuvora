@@ -52,6 +52,11 @@ jobs:
         working-directory: rust
       - run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }} -- --locked
         working-directory: rust/desktop
+        # Without these the app says that signing in with Google or Microsoft is not set up.
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
       - run: bash scripts/check-installer.sh
       - uses: actions/upload-artifact@v7
         with:
