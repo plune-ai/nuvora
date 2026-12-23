@@ -8,6 +8,7 @@ mod compose;
 mod contacts;
 mod data;
 mod draft;
+mod drive;
 mod event;
 mod format;
 mod help;

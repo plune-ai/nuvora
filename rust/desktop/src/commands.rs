@@ -9,10 +9,10 @@ use nuvora_auth::{Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, Contact, FlagChanges,
-        FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane, MailAccount,
-        ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, Rsvp, Rule, RuleAction,
-        RuleCondition, RuleRun, RuleValue, SendState, Server, Signature, UnsentSend,
+        AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, Contact, DriveFile,
+        FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
+        MailAccount, ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, Rsvp, Rule,
+        RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -681,6 +681,39 @@ pub async fn pick_attachments(
                 .and_then(|file| i64::try_from(file.len()).ok()),
         })
         .collect())
+}
+
+/// Ask for access to the Drive of an account on Google's page. False when the person refuses.
+#[tauri::command]
+pub async fn connect_drive(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
+    let open = |url: &str| open::that_detached(url);
+    let connected = mail.engine.connect_drive(account_id, open).await;
+    connected.map_err(text)
+}
+
+/// Nothing, while the person has not given access.
+#[tauri::command]
+pub async fn drive_files(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    query: String,
+) -> Result<Option<Vec<DriveFile>>> {
+    let files = mail.engine.drive_files(account_id, &query);
+    files.await.map_err(text)
+}
+
+/// Download a file from Drive. The person chose it in the window, and it comes from their Drive,
+/// so the page learns nothing about this computer.
+#[tauri::command]
+pub async fn attach_drive_file(
+    mail: State<'_, Mail>,
+    account_id: i64,
+    file_id: String,
+) -> Result<Option<PickedFile>> {
+    let file = mail.engine.drive_file(account_id, &file_id);
+    let file = file.await.map_err(text)?;
+    mail.choose(file.iter().map(|file| PathBuf::from(&file.path)));
+    Ok(file)
 }
 
 /// The files of a stored draft, for going on with it. They are mail that is already here, so

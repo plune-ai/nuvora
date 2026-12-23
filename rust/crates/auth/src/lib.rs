@@ -1,9 +1,11 @@
 //! Signing in: secrets in the system credential store, and OAuth for Google and Microsoft.
 //! Access tokens stay in memory. No error or debug output contains a secret.
 
+mod grant;
 mod oauth;
 mod secrets;
 
+pub use grant::Grant;
 pub use oauth::{Endpoints, Provider, SignedIn};
 pub use secrets::{Keyring, Secret, SecretStore};
 
@@ -34,6 +36,10 @@ pub enum Error {
     Protocol,
     /// The provider refused the request.
     Refused,
+    /// The person finished the page with another account.
+    OtherAccount,
+    /// The person finished the page without allowing what was asked for.
+    NotAllowed,
     /// The stored sign-in is missing, expired or revoked. Only a person can fix it.
     NeedsSignIn,
 }
@@ -50,6 +56,8 @@ impl Error {
             Self::Network => "NETWORK",
             Self::Protocol => "PROTOCOL",
             Self::Refused => "REFUSED",
+            Self::OtherAccount => "OTHER_ACCOUNT",
+            Self::NotAllowed => "NOT_ALLOWED",
             Self::NeedsSignIn => "NEEDS_REAUTH",
         }
     }
@@ -75,6 +83,12 @@ impl fmt::Display for Error {
             Self::Network => f.write_str("The sign-in server could not be reached."),
             Self::Protocol => f.write_str("The sign-in server sent an unexpected answer."),
             Self::Refused => f.write_str("The sign-in server refused the request."),
+            Self::OtherAccount => f.write_str(
+                "You signed in with another account. Choose the account that sends this message.",
+            ),
+            Self::NotAllowed => {
+                f.write_str("The access was not given. Try again and leave the checkbox on.")
+            }
             Self::NeedsSignIn => {
                 f.write_str("The sign-in has expired or was revoked. Connect the account again.")
             }
@@ -180,7 +194,7 @@ impl Auth {
         provider: Provider,
         open: impl FnOnce(&str) -> std::io::Result<()>,
     ) -> Result<SignedIn, Error> {
-        oauth::sign_in(&self.endpoints(provider)?, provider, &self.http, open).await
+        oauth::sign_in(&self.endpoints(provider)?, provider, None, &self.http, open).await
     }
 
     /// Store a finished sign-in and use its access token until that expires.
@@ -207,7 +221,13 @@ impl Auth {
             .await
     }
 
+    /// Forget the account and everything it was allowed besides mail.
     pub async fn forget(&self, account: &str) -> Result<(), Error> {
+        self.drop_secret(&Grant::Drive.key(account)).await?;
+        self.drop_secret(account).await
+    }
+
+    async fn drop_secret(&self, account: &str) -> Result<(), Error> {
         self.tokens
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

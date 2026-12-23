@@ -5,6 +5,7 @@ use crate::{
     app::{Mail, soon},
     contacts::Recipients,
     draft::{Draft, Reply, Signed},
+    drive::DrivePicker,
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
@@ -216,6 +217,16 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
 
     // The list of senders does not change while a message is written.
     let accounts = mail.accounts.get_untracked().unwrap_or_default();
+    // Only an account at Google has a Drive.
+    let google = accounts
+        .iter()
+        .filter(|account| account.provider == "gmail");
+    let google: Vec<_> = google.map(|account| account.id).collect();
+    let drive = Memo::new(move |_| {
+        let account = draft.with(|draft| draft.account);
+        account.filter(|account| google.contains(account))
+    });
+    let picking = RwSignal::new(false);
     let senders = accounts
         .into_iter()
         .map(|account| {
@@ -320,6 +331,16 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                                 >
                                     "Attach…"
                                 </button>
+                                <Show when=move || drive.get().is_some()>
+                                    <button
+                                        type="button"
+                                        class="compose__attach"
+                                        disabled=still
+                                        on:click=move |_| picking.set(true)
+                                    >
+                                        "Drive…"
+                                    </button>
+                                </Show>
                                 <Show
                                     when=move || later.get()
                                     fallback=move || view! {
@@ -403,6 +424,9 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                         </footer>
                     </Show>
                 </form>
+                {move || drive.get().filter(|_| picking.get()).map(|account| view! {
+                    <DrivePicker account draft leave=move |()| picking.set(false) />
+                })}
         </Modal>
     }
 }

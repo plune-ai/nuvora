@@ -360,6 +360,25 @@
   font-size: 11px;
 }
 
+/* Asking for access to Google Drive. */
+.drive-consent {
+  max-width: 46ch;
+  margin: 24px auto;
+  padding: 0 20px;
+  text-align: center;
+  color: var(--nv-text-muted);
+}
+
+.drive-consent > p {
+  margin: 0 0 16px;
+}
+
+/* A list that has nothing to show. */
+.rules__list > .msg-list__empty {
+  padding: 8px 20px 20px;
+  color: var(--nv-text-muted);
+}
+
 /* HTML signature editor (#39): a contenteditable surface with a formatting toolbar. */
 .rules__toggle {
   display: flex;

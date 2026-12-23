@@ -3,6 +3,7 @@
 //! mail. A task can be stopped at any point: every store write is a complete step.
 
 mod calendar;
+mod drive;
 mod import;
 mod outbox;
 mod pop3;
@@ -201,6 +202,7 @@ impl Engine {
         // Sends that a crash interrupted are settled before any new one can start.
         self.store(|store| store.recover_interrupted_sends())?;
         self.remove_orphaned_files();
+        self.remove_used_drive_files();
         for account in self.store(|store| store.accounts())? {
             self.start(account.id);
         }

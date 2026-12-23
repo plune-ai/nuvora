@@ -1,9 +1,9 @@
 //! The engine against fake servers on real TLS sockets and a profile on disk.
 
-use nuvora_auth::{Auth, Error as AuthError, Secret, SecretStore};
+use nuvora_auth::{Auth, Endpoints, Error as AuthError, Provider, Secret, SecretStore};
 use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{
-    ComposedMessage, FolderRole,
+    ComposedAttachment, ComposedMessage, FolderRole,
     view::{
         CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
         RuleOperator, RuleValue,
@@ -1104,4 +1104,114 @@ async fn an_event_is_made_changed_and_reminded_of() {
         assert_eq!((done.events, done.known, done.unreadable), expected);
     }
     assert_eq!(day().len(), 3);
+}
+
+/// Google as far as Drive needs it: tokens, a list, two files.
+async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                socket.read_buf(&mut request).await.unwrap();
+            }
+            let request = String::from_utf8_lossy(&request).into_owned();
+            let target = request.split(' ').nth(1).unwrap().to_owned();
+            asked.lock().unwrap().push(target.clone());
+            let doc =
+                r#"{"id":"doc","name":"Plan","mimeType":"application/vnd.google-apps.document"}"#;
+            let path = target.split('?').next().unwrap();
+            let (status, body) = match path {
+                "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
+                "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
+                "/drive/v3/files/doc" => (200, doc.to_owned()),
+                "/drive/v3/files/doc/export" => (200, "a pdf".to_owned()),
+                _ => (404, "{}".to_owned()),
+            };
+            let answer = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
+    let world = World::new().await;
+    let asked = Arc::default();
+    let url = google(Arc::clone(&asked)).await;
+    let engine = || {
+        let store = MailStore::open_profile(world.directory.join("mail.sqlite")).unwrap();
+        let url = url.clone();
+        let auth = Auth::with_endpoints(
+            world.secrets.clone(),
+            nuvora_net::http().unwrap(),
+            move |_| {
+                Some(Endpoints {
+                    client_id: "client".into(),
+                    client_secret: None,
+                    authorize: String::new(),
+                    token: format!("{url}/token"),
+                    api: url.clone(),
+                    scope: String::new(),
+                    redirect_host: String::new(),
+                })
+            },
+        );
+        let files = world.directory.join("files");
+        Engine::new(store, world.imap.tls.clone(), auth, files)
+    };
+    let first = engine();
+    let account = world.add(&first, "me@example.test").await;
+    assert_eq!(first.drive_files(account, "").await.unwrap(), None);
+    let access = Secret::OAuth {
+        provider: Provider::Google,
+        refresh_token: "r".into(),
+    };
+    world
+        .secrets
+        .save("me@example.test#drive", &access)
+        .unwrap();
+
+    let found = first.drive_files(account, "pl").await.unwrap().unwrap();
+    assert_eq!(found[0].saved_as.as_deref(), Some("pdf"));
+    let gone = first.drive_file(account, "gone").await.unwrap_err();
+    assert_eq!(gone.to_string(), "This file is no longer in Google Drive.");
+    let file = first.drive_file(account, "doc").await.unwrap().unwrap();
+    let unused = first.drive_file(account, "doc").await.unwrap().unwrap();
+    assert_eq!((file.filename.as_str(), file.size), ("Plan.pdf", Some(5)));
+    assert_eq!(std::fs::read(&file.path).unwrap(), b"a pdf");
+    let export = "/drive/v3/files/doc/export?mimeType=application%2Fpdf";
+    assert!(
+        asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|target: &String| target == export)
+    );
+
+    let mut message = draft("With a file");
+    message.attachments.push(ComposedAttachment {
+        filename: file.filename,
+        path: Some(file.path.clone()),
+        ..ComposedAttachment::default()
+    });
+    let later = i64::MAX / 2;
+    let id = first.schedule(account, message, later).unwrap();
+    drop(first);
+
+    // The next start keeps what a message waits for, and nothing else.
+    let second = engine();
+    second.run().unwrap();
+    assert!(std::fs::exists(&file.path).unwrap());
+    assert!(!std::fs::exists(&unused.path).unwrap());
+    second.cancel_send(id).unwrap();
+    drop(second);
+    engine().run().unwrap();
+    assert!(!std::fs::exists(&file.path).unwrap());
 }

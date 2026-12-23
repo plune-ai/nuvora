@@ -14,8 +14,8 @@ or later, drafts, labels, snooze, folders, rules, contacts, signatures, printing
 The calendar keeps events and answers invitations, but does not sync with an online calendar yet.
 Notifications tell about new mail while the window is not in front. The icon in the tray shows the
 window and quits the app.
-Still missing: files from Google Drive, a window for the settings, and taking over the profile of
-the earlier Electron app.
+A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
+Still missing: a window for the settings, and taking over the profile of the earlier Electron app.
 
 The Electron app no longer starts from this repository. Its mail code stays in `src/` with its tests
 until the last of it is replaced.
