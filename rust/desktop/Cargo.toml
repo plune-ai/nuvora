@@ -34,7 +34,8 @@ open = "5.4.5"
 reqwest.workspace = true
 rfd = "0.18"
 serde.workspace = true
-tauri = { version = "2.13.1", features = ["custom-protocol"] }
+tauri = { version = "2.13.1", features = ["custom-protocol", "linux-ksni", "tray-icon"] }
+tauri-plugin-single-instance = "2"
 tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

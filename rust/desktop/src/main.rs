@@ -5,6 +5,7 @@ mod commands;
 mod events;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod tray;
 mod windows;
 
 use commands::Mail;
@@ -36,7 +37,23 @@ struct Setup {
 struct ProfileLock(#[allow(dead_code)] File);
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // A second start shows the window that is there, which may be hidden. Another profile is
+    // another app, and so is the check.
+    let alone = cfg!(feature = "smoke") || std::env::var_os("NUVORA_PROFILE").is_some();
+    let builder = if alone {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            windows::show_or_open(app);
+        }))
+    };
+    builder
+        .on_window_event(|window, event| {
+            if window.label() == windows::MAIN {
+                tray::on_close(window.app_handle(), event);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::autoconfig,
             commands::test_connection,
@@ -122,8 +139,15 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the desktop runtime starts");
+        .build(tauri::generate_context!())
+        .expect("the desktop runtime starts")
+        .run(|_app, _event| {
+            // The icon in the Dock is the way back to a hidden window.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                windows::show_or_open(_app);
+            }
+        });
 }
 
 #[cfg(feature = "smoke")]
@@ -179,10 +203,8 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     events::forward(app.handle().clone(), &engine);
     tauri::async_runtime::block_on(async { engine.run() })?;
 
-    let mut main = windows::window(app, windows::MAIN, &profile)
-        .title("Nuvora")
-        .inner_size(1280.0, 800.0)
-        .min_inner_size(360.0, 480.0);
+    tray::start(app.handle());
+    let mut main = windows::mail(app, &profile);
     if let Some(script) = legacy_theme_script(&profile) {
         main = main.initialization_script(script);
     }

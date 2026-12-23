@@ -104,7 +104,8 @@ fn notify(identifier: &str, title: &str, text: &str) -> bool {
 /// Tell about mail that arrived, unless a person is looking at the window.
 fn announce(app: &AppHandle, arrived: &[i64]) {
     // The check of the real app must not show anything on the screen.
-    if cfg!(feature = "smoke") || crate::windows::in_front(app) {
+    let wanted = crate::tray::settings(app).notify;
+    if cfg!(feature = "smoke") || !wanted || crate::windows::in_front(app) {
         return;
     }
     let mail = app.state::<Mail>();

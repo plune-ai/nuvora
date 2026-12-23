@@ -185,6 +185,25 @@ pub struct Progress {
     pub done: bool,
 }
 
+/// What a person has chosen in Settings.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// Closing the window leaves the app in the tray.
+    pub keep_running: bool,
+    /// Tell about new mail.
+    pub notify: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            keep_running: false,
+            notify: true,
+        }
+    }
+}
+
 /// A web app that opens beside the mail.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
