@@ -1005,6 +1005,69 @@ footer .say {
   width: 140px;
   margin-right: 30px;
 }
+.guide {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 720px);
+  gap: 48px;
+  align-items: start;
+  padding-top: 32px;
+  padding-bottom: 40px;
+  font-size: 16px;
+}
+.guide .box {
+  position: sticky;
+  top: 16px;
+  display: block;
+  padding: 18px 20px;
+}
+.guide .box a {
+  color: var(--bluet);
+}
+.guide h2 {
+  font-size: 24px;
+  margin: 40px 0 10px;
+  scroll-margin-top: 16px;
+}
+.guide h2:first-child {
+  margin-top: 0;
+}
+.guide p,
+.guide article ul {
+  margin: 0 0 14px;
+}
+.guide article li {
+  list-style: disc;
+  margin: 0 0 6px 20px;
+}
+.guide article a {
+  color: var(--bluet);
+  text-decoration: underline;
+}
+.guide code {
+  font:
+    14px/1.4 ui-monospace,
+    Consolas,
+    monospace;
+  background: var(--b50);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.scroll {
+  overflow-x: auto;
+  margin: 0 0 16px;
+}
+.guide table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 15px;
+}
+.guide th,
+.guide td {
+  text-align: left;
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
 @media (max-width: 1360px) {
   .w {
     padding-left: 40px;
@@ -1092,6 +1155,15 @@ footer .say {
   }
   nav {
     gap: 24px;
+  }
+}
+@media (max-width: 960px) {
+  .guide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .guide .box {
+    position: static;
   }
 }
 @media (max-width: 960px) {
