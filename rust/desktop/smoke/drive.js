@@ -13,6 +13,7 @@
 
   async function until(what, check) {
     step = what
+    document.title = `SMOKE STEP ${what}`
     const deadline = performance.now() + 30_000
     for (;;) {
       const found = check()
