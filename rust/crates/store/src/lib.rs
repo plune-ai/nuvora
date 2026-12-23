@@ -39,73 +39,67 @@ use rusqlite::{Connection, OpenFlags};
 use std::{error::Error, fmt, path::Path};
 
 const MIGRATIONS: &[(&str, &str)] = &[
-    (
-        "init",
-        include_str!("../../../../src/main/db/migrations/001_init.sql"),
-    ),
+    ("init", include_str!("../migrations/001_init.sql")),
     (
         "account_secrets",
-        include_str!("../../../../src/main/db/migrations/002_account_secrets.sql"),
+        include_str!("../migrations/002_account_secrets.sql"),
     ),
     (
         "folder_sync_state",
-        include_str!("../../../../src/main/db/migrations/003_folder_sync_state.sql"),
+        include_str!("../migrations/003_folder_sync_state.sql"),
     ),
     (
         "sync_checkpoint",
-        include_str!("../../../../src/main/db/migrations/004_sync_checkpoint.sql"),
+        include_str!("../migrations/004_sync_checkpoint.sql"),
     ),
     (
         "message_flags",
-        include_str!("../../../../src/main/db/migrations/005_message_flags.sql"),
+        include_str!("../migrations/005_message_flags.sql"),
     ),
     (
         "messages_fts",
-        include_str!("../../../../src/main/db/migrations/006_messages_fts.sql"),
+        include_str!("../migrations/006_messages_fts.sql"),
     ),
     (
         "attachments_fts",
-        include_str!("../../../../src/main/db/migrations/007_attachments_fts.sql"),
+        include_str!("../migrations/007_attachments_fts.sql"),
     ),
     (
         "gmail_labels",
-        include_str!("../../../../src/main/db/migrations/008_gmail_labels.sql"),
+        include_str!("../migrations/008_gmail_labels.sql"),
     ),
     (
         "message_snooze",
-        include_str!("../../../../src/main/db/migrations/009_message_snooze.sql"),
+        include_str!("../migrations/009_message_snooze.sql"),
     ),
     (
         "outbox_schedule",
-        include_str!("../../../../src/main/db/migrations/010_outbox_schedule.sql"),
+        include_str!("../migrations/010_outbox_schedule.sql"),
     ),
-    (
-        "rules",
-        include_str!("../../../../src/main/db/migrations/011_rules.sql"),
-    ),
+    ("rules", include_str!("../migrations/011_rules.sql")),
     (
         "signatures",
-        include_str!("../../../../src/main/db/migrations/012_signatures.sql"),
+        include_str!("../migrations/012_signatures.sql"),
     ),
     (
         "contact_groups",
-        include_str!("../../../../src/main/db/migrations/013_contact_groups.sql"),
+        include_str!("../migrations/013_contact_groups.sql"),
     ),
     (
         "integrations",
-        include_str!("../../../../src/main/db/migrations/014_integrations.sql"),
+        include_str!("../migrations/014_integrations.sql"),
     ),
     (
         "calendar_events",
-        include_str!("../../../../src/main/db/migrations/015_calendar_events.sql"),
+        include_str!("../migrations/015_calendar_events.sql"),
     ),
     (
         "remove_google_calendar_builtin",
-        include_str!("../../../../src/main/db/migrations/016_remove_google_calendar_builtin.sql"),
+        include_str!("../migrations/016_remove_google_calendar_builtin.sql"),
     ),
     (
         "message_list_id",
-        include_str!("../../../../src/main/db/migrations/017_message_list_id.sql"),
+        include_str!("../migrations/017_message_list_id.sql"),
     ),
     (
         "calendar_series",

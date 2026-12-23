@@ -51,9 +51,6 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -67,27 +64,11 @@ jobs:
         working-directory: rust
       - run: cargo clippy --locked --manifest-path rust/Cargo.toml -p nuvora-desktop --all-targets --all-features -- -D warnings
       - if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/smoke-desktop.mjs
+        run: xvfb-run -a cargo xtask smoke
+        working-directory: rust
       - if: runner.os != 'Linux'
-        run: node scripts/smoke-desktop.mjs
-
-  # The Rust store and the earlier TypeScript DAO must read one database the same way.
-  parity:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-      - run: npm ci --ignore-scripts
-      - run: cargo build --locked --manifest-path rust/Cargo.toml -p nuvora-store --example parity_fixture
-      - run: node scripts/test-rust-parity.mjs
+        run: cargo xtask smoke
+        working-directory: rust
 
   supply-chain:
     runs-on: ubuntu-latest

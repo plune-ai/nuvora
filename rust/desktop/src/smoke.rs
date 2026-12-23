@@ -2,7 +2,7 @@
 //!
 //! `drive.js` works the interface as a person would. The first launch adds an account, reads,
 //! answers, files and drafts. The second one has no servers at all and proves that everything
-//! is still on disk. See `scripts/smoke-desktop.mjs`.
+//! is still on disk. See `cargo xtask smoke`.
 
 use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
