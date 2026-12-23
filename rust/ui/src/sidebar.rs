@@ -14,6 +14,7 @@ use leptos::{html, prelude::*};
 use nuvora_core::view::{Lane, MailAccount, MailFolder, SendState, UnsentSend};
 
 const LANES_KEY: &str = "nv-lanes";
+const SLIM_KEY: &str = "nv-sidebar-slim";
 const DEFAULT_LANES: [Lane; 7] = [
     Lane::Inbox,
     Lane::Today,
@@ -69,6 +70,22 @@ fn key(lane: Lane) -> String {
     lane_name(lane).0.to_lowercase()
 }
 
+pub fn load_slim() -> bool {
+    theme::storage().is_some_and(|storage| storage.get_item(SLIM_KEY).ok().flatten().is_some())
+}
+
+fn save_slim(slim: bool) {
+    let _ = theme::storage().map(|storage| match slim {
+        true => storage.set_item(SLIM_KEY, "1"),
+        false => storage.remove_item(SLIM_KEY),
+    });
+}
+
+/// The name of a place, shown on hover only while the sidebar has no room for it.
+pub fn tip(mail: Mail, name: impl Fn() -> String) -> Option<String> {
+    mail.slim.get().then(name)
+}
+
 #[component]
 pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
     let accounts = move || mail.accounts.get().unwrap_or_default();
@@ -87,13 +104,32 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
         true => Lane::ALL.to_vec(),
         false => pinned.get(),
     };
+    let slim_name = move || match mail.slim.get() {
+        true => "Show the names",
+        false => "Only icons",
+    };
     view! {
         <nav
             class="inbox-sidebar"
             class=("inbox-sidebar--open", mail.places)
+            class=("inbox-sidebar--slim", mail.slim)
             aria-label="Accounts"
         >
-            <div class="sidebar__title">"Mailboxes"</div>
+            <div class="sidebar__top">
+                <div class="sidebar__title">"Mailboxes"</div>
+                <button
+                    type="button"
+                    class="sidebar__slim"
+                    aria-label=slim_name
+                    title=slim_name
+                    on:click=move |_| {
+                        mail.slim.update(|slim| *slim = !*slim);
+                        save_slim(mail.slim.get_untracked());
+                    }
+                >
+                    <Glyph icon=Icon::Panel size=17 />
+                </button>
+            </div>
             <Item mail scope=Scope::Inbox(None) label="All accounts" count=unread>
                 <Glyph icon=Icon::Inbox class="sidebar__icon" />
             </Item>
@@ -148,6 +184,7 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                     <button
                         type="button"
                         class="sidebar__item"
+                        title=move || tip(mail, || label.into())
                         on:click=move |_| mail.window.set(window)
                     >
                         <Glyph icon=icon class="sidebar__icon" />
@@ -157,6 +194,7 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
                 <button
                     type="button"
                     class="sidebar__item"
+                    title=move || tip(mail, || theme.get().label().into())
                     on:click=move |_| theme.update(|theme| *theme = theme.next())
                 >
                     <Glyph
@@ -202,6 +240,7 @@ fn Item(
             class="sidebar__item"
             class=("sidebar__item--active", active)
             aria-current=move || active.get().then_some("true")
+            title=move || tip(mail, || label.get())
             on:click=move |_| mail.show(scope)
         >
             {children()}

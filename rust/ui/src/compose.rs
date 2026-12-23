@@ -9,7 +9,7 @@ use crate::{
     drive::DrivePicker,
     format::{self, Local},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
     select::{Choice, ContextMenu, Menu},
     templates::{insert, point_at},
@@ -374,44 +374,37 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                         when=move || leaving.get()
                         fallback=move || view! {
                             <footer class="compose__footer" node_ref=footer>
-                                <button
-                                    type="button"
-                                    class="compose__attach"
+                                <IconButton
+                                    tip="Attach a file"
+                                    icon=Icon::Paperclip
                                     disabled=still
                                     on:click=attach
-                                >
-                                    "Attach…"
-                                </button>
-                                <button
-                                    type="button"
-                                    class="compose__attach"
-                                    aria-haspopup="menu"
+                                />
+                                <IconButton
+                                    tip="Insert a template"
+                                    icon=Icon::File
+                                    attr:aria-haspopup="menu"
                                     disabled=still
                                     on:click=offer
-                                >
-                                    "Template…"
-                                </button>
+                                />
                                 <Show when=move || drive.get().is_some()>
-                                    <button
-                                        type="button"
-                                        class="compose__attach"
+                                    <IconButton
+                                        tip="Attach from Drive"
+                                        icon=Icon::Cloud
                                         disabled=still
                                         on:click=move |_| picking.set(true)
-                                    >
-                                        "Drive…"
-                                    </button>
+                                    />
                                 </Show>
                                 <Show
                                     when=move || later.get()
                                     fallback=move || view! {
-                                        <button
-                                            type="button"
-                                            class="compose__attach compose__schedule-open"
+                                        <IconButton
+                                            tip="Send later"
+                                            icon=Icon::Clock
+                                            class="icon-btn compose__schedule-open"
                                             disabled=still
                                             on:click=move |_| later.set(true)
-                                        >
-                                            "Send later…"
-                                        </button>
+                                        />
                                     }
                                 >
                                     <span class="compose__schedule">
@@ -560,15 +553,13 @@ fn Attached(draft: RwSignal<Draft>, file: PickedFile, still: Memo<bool>) -> impl
             {file.size.map(|size| view! {
                 <span class="attach-list__size">{format::bytes(size)}</span>
             })}
-            <button
-                type="button"
-                class="attach-list__save"
-                aria-label=format!("Remove {}", file.filename)
+            <IconButton
+                tip="Remove"
+                icon=Icon::Close
+                label=format!("Remove {}", file.filename)
                 disabled=still
                 on:click=remove
-            >
-                "Remove"
-            </button>
+            />
         </li>
     }
 }
@@ -671,17 +662,15 @@ pub fn QuickReply(
                 >
                     {move || if busy.get() { "Sending…" } else { "Send" }}
                 </button>
-                <button
-                    type="button"
-                    class="compose__cancel"
+                <IconButton
+                    tip="Open composer"
+                    icon=Icon::Window
                     disabled=busy
                     on:click=move |_| {
                         mail.answer(message, Reply::Sender, text.get_untracked());
                         open.set(false);
                     }
-                >
-                    "Open composer"
-                </button>
+                />
                 <button
                     type="button"
                     class="compose__cancel"

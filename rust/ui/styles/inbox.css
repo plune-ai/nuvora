@@ -36,6 +36,31 @@
   color: var(--nv-text-faint);
 }
 
+.sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebar__slim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--nv-radius-md);
+  background: transparent;
+  color: var(--nv-text-muted);
+  cursor: pointer;
+}
+
+.sidebar__slim:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
 /* Nav row: 34px on the 4px grid, control radius, a thin line icon and the label. */
 .sidebar__item {
   display: flex;
@@ -548,7 +573,7 @@ p.rules__status {
   gap: 4px;
 }
 
-.rules__item-actions button,
+.rules__item-actions button:not(.icon-btn),
 .rules__add {
   display: inline-flex;
   align-items: center;
@@ -560,10 +585,6 @@ p.rules__status {
   color: var(--nv-text);
   font: inherit;
   font-size: 12px;
-}
-
-.rules__item-actions button:disabled {
-  opacity: 0.4;
 }
 
 .rules__editor {
@@ -623,11 +644,6 @@ p.rules__status {
 .rules__row > button:hover {
   background: var(--nv-hover);
   color: var(--nv-text);
-}
-
-/* Reorder up: one chevron turned, because icons.rs ships no chevronUp. */
-.rules__arrow--up {
-  transform: rotate(180deg);
 }
 
 .sidebar__label {
@@ -860,6 +876,71 @@ p.rules__status {
   color: var(--nv-text-faint);
 }
 
+/* Only the icons. A narrow window shows the whole sidebar instead of the mail, so it keeps the
+   names. The label stays for a screen reader; the folders need their names, so they go. */
+@media (min-width: 701px) {
+  .inbox-sidebar--slim {
+    flex-basis: 57px;
+    padding: 12px 8px;
+    scrollbar-width: none;
+  }
+
+  .inbox-sidebar--slim .sidebar__top {
+    justify-content: center;
+  }
+
+  .inbox-sidebar--slim :is(.sidebar__top .sidebar__title, .sidebar__folders, .sidebar__lane-pin) {
+    display: none;
+  }
+
+  /* The name of a group becomes a line between the groups. */
+  .inbox-sidebar--slim .sidebar__title {
+    flex: 0 0 1px;
+    margin: 8px 6px;
+    padding: 0;
+    overflow: hidden;
+    background: var(--nv-border);
+    color: transparent;
+  }
+
+  .inbox-sidebar--slim .sidebar__item {
+    position: relative;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px;
+  }
+
+  .inbox-sidebar--slim .sidebar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  /* An open folder lights up its account. */
+  .inbox-sidebar--slim :is(.sidebar__item--active, .sidebar__item:has(+ .sidebar__folders)) {
+    background: var(--nv-action-solid);
+    color: var(--nv-on-accent);
+  }
+
+  .inbox-sidebar--slim .sidebar__badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 16px;
+    padding: 0 4px;
+    border: 1px solid var(--nv-bg);
+    font-size: 10px;
+    line-height: 14px;
+  }
+}
+
+@media (max-width: 700px) {
+  .sidebar__slim {
+    display: none;
+  }
+}
+
 /* ---- Message pane ----------------------------------------------------- */
 .inbox-main {
   flex: 1 1 auto;
@@ -957,9 +1038,8 @@ p.rules__status {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--nv-text);
+  color: var(--nv-text-muted);
   font-size: 14px;
-  font-weight: 500;
 }
 
 .msg-row__time {
@@ -980,7 +1060,7 @@ p.rules__status {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--nv-text);
+  color: var(--nv-text-muted);
   font-size: 13px;
 }
 
@@ -992,10 +1072,12 @@ p.rules__status {
   font-size: 13px;
 }
 
-/* Unread rows read heavier; a blue dot marks them too, so weight is never the only signal. */
+/* Unread rows are bold and dark, read ones thin and grey. A blue dot marks the unread too, so
+   weight is never the only signal. */
 .msg-row--unread .msg-row__sender,
 .msg-row--unread .msg-row__subject {
-  font-weight: 600;
+  color: var(--nv-text);
+  font-weight: 700;
 }
 
 /* Subject + label chips (#35) share one line; the subject shrinks (ellipsis) so a chip is visible. */
@@ -1475,7 +1557,8 @@ p.rules__status {
   background: var(--nv-border-strong);
 }
 
-.thread-msg__action {
+/* A button that is only an icon. */
+.icon-btn {
   position: relative;
   flex: 0 0 auto;
   display: flex;
@@ -1491,20 +1574,33 @@ p.rules__status {
   cursor: pointer;
 }
 
-.thread-msg__action:hover,
-.thread-msg__action[aria-expanded='true'] {
+.icon-btn:hover,
+.icon-btn[aria-expanded='true'] {
   background: var(--nv-hover);
   color: var(--nv-action);
 }
 
-/* The name of the icon. It waits a moment, so that passing over the row shows nothing. */
-.thread-msg__action::after {
-  content: attr(aria-label);
+.icon-btn--danger:hover {
+  color: var(--nv-danger-ink);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  background: transparent;
+  color: var(--nv-text-muted);
+  cursor: default;
+}
+
+/* The name of the icon. It waits a moment, so that passing over a row shows nothing, and it is
+   not in the layout before that, so that it never makes a list scroll. */
+.icon-btn::after {
+  content: attr(data-tip);
   position: absolute;
   z-index: 5;
   top: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
+  display: none;
   padding: 4px 8px;
   border-radius: var(--nv-radius-sm);
   background: var(--nv-text);
@@ -1512,16 +1608,46 @@ p.rules__status {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
   pointer-events: none;
+  animation: icon-tip var(--nv-duration-fast) var(--nv-ease) 250ms both;
 }
 
-.thread-msg__action:hover::after,
-.thread-msg__action:focus-visible::after {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity var(--nv-duration-fast) var(--nv-ease) 250ms;
+.icon-btn:hover::after,
+.icon-btn:focus-visible::after {
+  display: block;
+}
+
+@keyframes icon-tip {
+  from {
+    opacity: 0;
+  }
+}
+
+/* In a list or a footer the tip goes up: below it, the edge of the window would cut it. */
+.compose__footer .icon-btn::after,
+.attach-preview__actions .icon-btn::after,
+.inline-reply__actions .icon-btn::after,
+.acct-row .icon-btn::after,
+.attach-list__item .icon-btn::after {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+/* A scrolling list would cut it above the first row, so there it goes beside the icon. */
+.rules__item .icon-btn::after {
+  top: 50%;
+  right: calc(100% + 4px);
+  left: auto;
+  transform: translateY(-50%);
+}
+
+/* At the right edge it grows to the left. */
+.acct-row .icon-btn::after,
+.msg-body__banner .icon-btn::after,
+.inbox-bulkbar__clear::after {
+  right: 0;
+  left: auto;
+  transform: none;
 }
 
 /* ---- Message body (sandboxed iframe) ---------------------------------- */
@@ -1546,6 +1672,15 @@ p.rules__status {
   color: var(--nv-text-muted);
   font-size: 13px;
   border-bottom: 1px solid var(--nv-border);
+}
+
+/* A banner that only closes keeps its cross in the corner. */
+.msg-body__banner:has(> .icon-btn) {
+  flex-wrap: nowrap;
+}
+
+.msg-body__banner > .icon-btn {
+  margin: -4px -6px -4px auto;
 }
 
 /* Two answers to one question stay side by side. */
@@ -1622,24 +1757,6 @@ p.rules__status {
   font-size: 12px;
 }
 
-.attach-list__save {
-  flex: 0 0 auto;
-  padding: 4px 12px;
-  border: 1px solid var(--nv-border-strong);
-  border-radius: var(--nv-radius-pill);
-  background: var(--nv-surface);
-  color: var(--nv-action);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.attach-list__save:disabled {
-  color: var(--nv-text-faint);
-  cursor: default;
-}
-
 /* ---- Selected row (list ↔ reading pane) ------------------------------- */
 .msg-row--selected,
 .msg-row--selected:hover {
@@ -1648,7 +1765,8 @@ p.rules__status {
 }
 
 /* The faint ink is under 4.5:1 on this ground. */
-.msg-row--selected .msg-row__time {
+.msg-row--selected .msg-row__time,
+.msg-row--checked .msg-row__time {
   color: var(--nv-text-muted);
 }
 
@@ -1950,7 +2068,7 @@ dialog.compose-overlay::backdrop {
 }
 
 .inbox-bulkbar__btn,
-.inbox-bulkbar__clear,
+.inbox-bulkbar__clear:not(.icon-btn),
 .inbox-bulkbar__move {
   flex: 0 0 auto;
   padding: 5px 12px;
@@ -1964,13 +2082,9 @@ dialog.compose-overlay::backdrop {
 }
 
 .inbox-bulkbar__btn:hover,
-.inbox-bulkbar__clear:hover,
+.inbox-bulkbar__clear:not(.icon-btn):hover,
 .inbox-bulkbar__move:hover {
   background: var(--nv-hover);
-}
-
-.inbox-bulkbar__btn--danger {
-  color: var(--nv-danger-ink);
 }
 
 .inbox-bulkbar__clear {
@@ -2428,20 +2542,6 @@ dialog.compose-overlay::backdrop {
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--nv-border);
-}
-
-.attach-preview__action {
-  padding: 6px 14px;
-  border: 1px solid var(--nv-border-strong);
-  border-radius: var(--nv-radius-xs);
-  background: var(--nv-raised);
-  color: var(--nv-text);
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.attach-preview__action:hover {
-  background: var(--nv-hover);
 }
 
 .cal-editor__footer {

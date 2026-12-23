@@ -4,7 +4,7 @@ use crate::{
     app::{Load, Mail},
     format::{self, Local},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     list::{Nothing, ROW_HEIGHT},
 };
 use leptos::prelude::*;
@@ -350,20 +350,12 @@ pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
             </header>
             <div class="attach-preview__body">{body}</div>
             <footer class="attach-preview__actions">
-                <button
-                    type="button"
-                    class="attach-preview__action"
+                <IconButton
+                    tip="Open message"
+                    icon=Icon::Mail
                     on:click=move |_| mail.open_row(message)
-                >
-                    "Open message"
-                </button>
-                <button
-                    type="button"
-                    class="attach-preview__action"
-                    on:click=move |_| save(mail, id)
-                >
-                    "Download"
-                </button>
+                />
+                <IconButton tip="Download" icon=Icon::Download on:click=move |_| save(mail, id) />
             </footer>
         </section>
     }

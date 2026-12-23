@@ -3,6 +3,7 @@
 use crate::{
     app::{Mail, soon},
     format, host,
+    icons::{Icon, IconButton},
     modal::{Modal, focused},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
@@ -68,33 +69,31 @@ pub fn SignaturesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl I
                 </span>
                 <span class="rules__item-actions">
                     {(!signature.is_default).then(|| view! {
-                        <button
-                            type="button"
+                        <IconButton
+                            tip="Make default"
+                            icon=Icon::Star
                             on:click=move |_| save(Signature {
                                 is_default: true,
                                 ..signature.clone()
                             })
-                        >
-                            "Make default"
-                        </button>
+                        />
                     })}
-                    <button
-                        type="button"
+                    <IconButton
+                        tip="Edit"
+                        icon=Icon::Pen
                         on:click=move |_| {
                             error.set(None);
                             editing.set(Some(edited.clone()));
                         }
-                    >
-                        "Edit"
-                    </button>
-                    <button
-                        type="button"
+                    />
+                    <IconButton
+                        tip="Delete"
+                        icon=Icon::Trash
+                        class="icon-btn icon-btn--danger"
                         on:click=move |_| if let Some(id) = id {
                             run(Box::pin(host::delete_signature(id)));
                         }
-                    >
-                        "Delete"
-                    </button>
+                    />
                 </span>
             </li>
         }

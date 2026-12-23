@@ -7,7 +7,7 @@ use crate::{
     draft::Draft,
     format,
     host::{self, Scope},
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     keys::{self, Keys},
     list::MessageList,
     progress::SyncProgress,
@@ -97,6 +97,8 @@ pub struct Mail {
     pub window: RwSignal<Window>,
     /// The sidebar is open in a narrow window, where it takes the place of everything else.
     pub places: RwSignal<bool>,
+    /// The sidebar shows only the icons.
+    pub slim: RwSignal<bool>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
     /// Counts list requests: an answer to an earlier one is out of date.
@@ -139,6 +141,7 @@ impl Mail {
             unsent: RwSignal::default(),
             window: RwSignal::default(),
             places: RwSignal::new(false),
+            slim: RwSignal::new(sidebar::load_slim()),
             now: RwSignal::new(js_sys::Date::now() as i64),
             request: StoredValue::new(0),
             waiting: StoredValue::new(false),
@@ -608,9 +611,7 @@ fn Banner(role: &'static str, text: String, signal: RwSignal<Option<String>>) ->
     view! {
         <div class="msg-body__banner" role=role>
             <span>{text}</span>
-            <button type="button" class="msg-body__show" on:click=move |_| signal.set(None)>
-                "Close"
-            </button>
+            <IconButton tip="Close" icon=Icon::Close on:click=move |_| signal.set(None) />
         </div>
     }
 }

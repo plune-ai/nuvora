@@ -4,7 +4,7 @@ use crate::{
     app::Mail,
     draft::{Draft, recipients},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
 };
 use leptos::{html, prelude::*, task::spawn_local};
@@ -161,22 +161,21 @@ pub fn TemplatesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl In
                     <span class="rules__item-summary">{template.text.clone()}</span>
                 </span>
                 <span class="rules__item-actions">
-                    <button
-                        type="button"
-                        aria-label=format!("Edit {name}")
+                    <IconButton
+                        tip="Edit"
+                        icon=Icon::Pen
+                        label=format!("Edit {name}")
                         on:click=move |_| edit(Some(template.clone()))
-                    >
-                        "Edit"
-                    </button>
-                    <button
-                        type="button"
-                        aria-label=format!("Delete {name}")
+                    />
+                    <IconButton
+                        tip="Delete"
+                        icon=Icon::Trash
+                        class="icon-btn icon-btn--danger"
+                        label=format!("Delete {name}")
                         on:click=move |_| if let Some(id) = id {
                             run(Box::pin(host::delete_template(id)));
                         }
-                    >
-                        "Delete"
-                    </button>
+                    />
                 </span>
             </li>
         }

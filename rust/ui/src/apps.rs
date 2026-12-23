@@ -3,8 +3,9 @@
 use crate::{
     app::Mail,
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
+    sidebar,
 };
 use leptos::{prelude::*, task::spawn_local};
 use nuvora_core::view::WebApp;
@@ -56,6 +57,7 @@ pub fn Apps(mail: Mail) -> impl IntoView {
                 .with(|unread| id.with_value(|id| unread.get(id).copied().unwrap_or(0)))
         });
         let name = app.name.clone();
+        let tip = StoredValue::new(app.name.clone());
         let open = move |_| {
             mail.run(async move { host::open_app(id.get_value()).await });
         };
@@ -66,6 +68,7 @@ pub fn Apps(mail: Mail) -> impl IntoView {
                 aria-label=move || {
                     (unread.get() > 0).then(|| format!("{name}, {} unread", unread.get()))
                 }
+                title=move || sidebar::tip(mail, || tip.get_value())
                 on:click=open
             >
                 {picture(&app)}
@@ -129,15 +132,17 @@ pub fn AppsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoVie
                 </span>
                 {(!app.built_in).then(|| view! {
                     <span class="rules__item-actions">
-                        <button type="button" on:click=move |_| edit(edited.clone())>
-                            "Edit"
-                        </button>
-                        <button
-                            type="button"
+                        <IconButton
+                            tip="Edit"
+                            icon=Icon::Pen
+                            on:click=move |_| edit(edited.clone())
+                        />
+                        <IconButton
+                            tip="Delete"
+                            icon=Icon::Trash
+                            class="icon-btn icon-btn--danger"
                             on:click=move |_| run(Box::pin(host::delete_app(id.clone())))
-                        >
-                            "Delete"
-                        </button>
+                        />
                     </span>
                 })}
             </li>
