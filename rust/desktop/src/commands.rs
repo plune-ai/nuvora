@@ -1,4 +1,4 @@
-//! What the interface can ask for. Names and shapes follow `src/shared/ipc.ts`.
+//! What the interface can ask for. Its other side is `ui/src/host.rs`.
 //!
 //! Commands that only touch the store run on Tauri's worker threads (`async`), never on the
 //! thread that draws the window.

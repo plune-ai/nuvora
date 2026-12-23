@@ -21,9 +21,6 @@ window is closed.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
 Still missing: taking over the profile of the earlier Electron app.
 
-The Electron app no longer starts from this repository. Its mail code stays in `src/` with its tests
-until the last of it is replaced.
-
 There are no published installers yet. The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
 
@@ -65,11 +62,8 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-`node scripts/smoke-desktop.mjs` builds the app with mail servers inside it, opens it twice on a
-disposable profile and drives it. It needs Node.js 22 or newer, but no account and no network.
-
-The code in `src/` has its own check: `npm ci --ignore-scripts`, then `npm run lint`,
-`npm run typecheck` and `npm test`.
+`cargo xtask smoke` builds the app with mail servers inside it, opens it twice on a disposable
+profile and drives it. It needs no account and no network.
 
 ## Rust workspace
 
@@ -89,7 +83,7 @@ The code in `src/` has its own check: `npm ci --ignore-scripts`, then `npm run l
 | `crates/conformance` | IMAP, POP3 and SMTP servers for the tests                      |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |
-| `xtask`              | Build steps: `cargo xtask ui`                                  |
+| `xtask`              | Build steps: `cargo xtask ui`, `cargo xtask smoke`             |
 
 ## License
 

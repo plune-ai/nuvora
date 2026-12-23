@@ -1,7 +1,5 @@
 # Dependabot opens a pull request only for a major version, which is a decision; minor and patch
 # versions are updated together while a release is prepared. Security updates ignore these limits.
-#
-# npm is not listed: the Electron app and its toolchain are being replaced by Rust.
 version: 2
 updates:
   - package-ecosystem: cargo
