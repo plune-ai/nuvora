@@ -16,7 +16,7 @@ starts() {
     sleep 1
   done
   sleep 5
-  kill -0 "$app" || { echo "the app has stopped"; exit 1; }
+  kill -0 "$app" || { echo "the app has stopped"; ls -lA "$profile" "$profile.rust-preview" || true; exit 1; }
   [ -s "$profile/mail.sqlite" ] || { echo "no database in $profile"; exit 1; }
   stop
   wait "$app" || true
@@ -65,6 +65,16 @@ case "$RUNNER_OS" in
   Linux)
     profile="$HOME/.local/share/$id"
     left=/usr/bin/nuvora
+    # The web view ends a moment after the app, and until then it can write into the profile again.
+    stop() {
+      pkill -x nuvora
+      for _ in $(seq 30); do
+        pgrep -f WebKit > /dev/null || return 0
+        sleep 1
+      done
+      echo "the web view is still running"
+      exit 1
+    }
     sudo apt-get install -y ./deb/*.deb
     starts xvfb-run -a nuvora
     takes_over xvfb-run -a nuvora
