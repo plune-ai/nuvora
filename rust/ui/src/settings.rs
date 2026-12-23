@@ -1,15 +1,154 @@
-//! What a person can choose about the app itself. A choice counts at once.
+//! The window with everything that is set up once, a tab for each, and the first of the tabs:
+//! what a person can choose about the app itself. A choice counts at once.
 
 use crate::{
+    accounts::Window,
+    app::{Mail, soon},
     host,
     icons::{Glyph, Icon},
-    modal::Modal,
+    modal::{Dialog, Frame, Modal},
+    theme::Theme,
 };
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{
+    context::Provider, ev::KeyboardEvent, html, prelude::*, task::spawn_local, wasm_bindgen::JsCast,
+};
 use nuvora_core::view::Settings;
 
+const TABS: [(Window, Icon, &str); 10] = [
+    (Window::Settings, Icon::Settings, "General"),
+    (Window::List, Icon::User, "Accounts"),
+    (Window::Contacts, Icon::People, "Contacts"),
+    (Window::Rules, Icon::Filter, "Rules"),
+    (Window::Signatures, Icon::Pen, "Signatures"),
+    (Window::Templates, Icon::File, "Templates"),
+    (Window::Apps, Icon::Monitor, "Apps"),
+    (Window::Backup, Icon::Box, "Backup"),
+    (Window::Keys, Icon::Keyboard, "Shortcuts"),
+    (Window::Help, Icon::Info, "Help"),
+];
+
+/// Where a key goes from the tab `at`. The row is a ring.
+fn step(key: &str, at: usize) -> Option<usize> {
+    let count = TABS.len();
+    match key {
+        "ArrowRight" => Some((at + 1) % count),
+        "ArrowLeft" => Some((at + count - 1) % count),
+        "Home" => Some(0),
+        "End" => Some(count - 1),
+        _ => None,
+    }
+}
+
+fn tab_id(name: &str) -> String {
+    format!("settings-{}", name.to_lowercase())
+}
+
+/// The frame with the tabs. `children` is what the chosen one shows.
 #[component]
-pub fn SettingsWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+pub fn Tabs(mail: Mail, #[prop(into)] leave: Callback<()>, children: Children) -> impl IntoView {
+    let frame = Frame::new(leave);
+    let busy = Signal::derive(move || frame.busy());
+    let at = Memo::new(move |_| {
+        let window = match mail.window.get() {
+            Window::Add => Window::List,
+            window => window,
+        };
+        TABS.iter().position(|tab| tab.0 == window).unwrap_or(0)
+    });
+    let go = move |to: usize| {
+        if !busy.get_untracked() {
+            mail.window.set(TABS[to].0);
+        }
+    };
+    let press = move |event: KeyboardEvent| {
+        let Some(to) = step(&event.key(), at.get_untracked()) else {
+            return;
+        };
+        event.prevent_default();
+        go(to);
+        focus(document().get_element_by_id(&tab_id(TABS[at.get_untracked()].2)));
+    };
+    // A button that opens something else goes away with the focus. Without this the next key would
+    // start from nowhere.
+    let panel = NodeRef::<html::Div>::new();
+    Effect::watch(
+        move || mail.window.get(),
+        move |_, _, _| {
+            soon(move || {
+                let lost = document()
+                    .active_element()
+                    .is_none_or(|element| element.tag_name() == "BODY");
+                if let Some(panel) = panel.get_untracked().filter(|_| lost) {
+                    let _ = panel.focus();
+                }
+            });
+        },
+        false,
+    );
+    let tabs = TABS
+        .into_iter()
+        .enumerate()
+        .map(move |(index, (_, icon, name))| {
+            let chosen = Memo::new(move |_| at.get() == index);
+            view! {
+                <button
+                    type="button"
+                    role="tab"
+                    id=tab_id(name)
+                    class="settings__tab"
+                    aria-selected=move || chosen.get().to_string()
+                    aria-controls="settings-panel"
+                    tabindex=move || if chosen.get() { "0" } else { "-1" }
+                    autofocus=chosen.get_untracked()
+                    on:click=move |_| go(index)
+                >
+                    <Glyph icon size=20 />
+                    {name}
+                </button>
+            }
+        });
+    view! {
+        <Dialog label="Settings" busy leave=move |()| frame.leave()>
+            <section class="compose settings">
+                <header class="compose__header">
+                    <Glyph icon=Icon::Settings size=18 class="settings__mark" />
+                    <span class="compose__title">"Settings"</span>
+                    <button
+                        type="button"
+                        class="compose__close"
+                        aria-label="Close"
+                        disabled=busy
+                        on:click=move |_| frame.leave()
+                    >
+                        <Glyph icon=Icon::Close size=15 />
+                    </button>
+                </header>
+                <div class="settings__tabs" role="tablist" aria-label="Settings" on:keydown=press>
+                    {tabs.collect_view()}
+                </div>
+                <div
+                    id="settings-panel"
+                    class="settings__panel"
+                    role="tabpanel"
+                    aria-labelledby=move || tab_id(TABS[at.get()].2)
+                    tabindex="-1"
+                    node_ref=panel
+                >
+                    <Provider value=frame>{children()}</Provider>
+                </div>
+            </section>
+        </Dialog>
+    }
+}
+
+fn focus(element: Option<web_sys::Element>) {
+    if let Some(element) = element {
+        let _ = element.unchecked_into::<web_sys::HtmlElement>().focus();
+    }
+}
+
+#[component]
+pub fn General(theme: RwSignal<Theme>, #[prop(into)] leave: Callback<()>) -> impl IntoView {
     // With them, whether this system has a tray.
     let known = RwSignal::new(None::<(Settings, bool)>);
     let error = RwSignal::new(None::<String>);
@@ -40,7 +179,7 @@ pub fn SettingsWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
     let tray = Signal::derive(move || known.get().is_none_or(|(_, tray)| tray));
     let keep_running = get(|settings| settings.keep_running);
     view! {
-        <Modal title="Settings" class="settings-modal" leave>
+        <Modal title="General" class="settings-modal" leave>
             <div class="compose__form settings-modal__body">
                 <Choice
                     name="Keep running when the window is closed"
@@ -67,6 +206,28 @@ pub fn SettingsWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                     disabled=Signal::derive(move || known.get().is_none())
                     choose=move |on| choose(|settings, on| settings.notify = on, on)
                 />
+                <hr class="settings-modal__line" />
+                <div class="settings-modal__choice settings-modal__choice--theme">
+                    <span class="settings-modal__copy">
+                        <span class="settings-modal__name">"Theme"</span>
+                        <span class="settings-modal__text">
+                            "The system theme follows your computer."
+                        </span>
+                    </span>
+                    <div class="cal-seg" role="group" aria-label="Theme">
+                        {[Theme::System, Theme::Light, Theme::Dark].map(|choice| view! {
+                            <button
+                                type="button"
+                                class="cal-seg__btn"
+                                class=("cal-seg__btn--active", move || theme.get() == choice)
+                                aria-pressed=move || (theme.get() == choice).to_string()
+                                on:click=move |_| theme.set(choice)
+                            >
+                                {choice.name()}
+                            </button>
+                        }).collect_view()}
+                    </div>
+                </div>
                 {move || error.get().map(|why| view! {
                     <p class="compose__error" role="alert">{why}</p>
                 })}
@@ -99,5 +260,20 @@ fn Choice(
                 on:change:target=move |event| choose.run(event.target().checked())
             />
         </label>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_go_round_the_tabs() {
+        assert_eq!(step("ArrowRight", 0), Some(1));
+        assert_eq!(step("ArrowRight", TABS.len() - 1), Some(0));
+        assert_eq!(step("ArrowLeft", 0), Some(TABS.len() - 1));
+        assert_eq!(step("End", 3), Some(TABS.len() - 1));
+        assert_eq!(step("Home", 3), Some(0));
+        assert_eq!(step("Enter", 3), None);
     }
 }

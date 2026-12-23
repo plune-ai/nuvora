@@ -53,6 +53,14 @@ impl Theme {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
     pub fn icon(self) -> Icon {
         match self {
             Self::System => Icon::Monitor,

@@ -49,7 +49,17 @@
         frame?.getAttribute('sandbox') === 'allow-popups' && frame.srcdoc.includes(text) && frame
       )
     })
-  const themeButton = () => all('.sidebar__item').find((e) => e.textContent.startsWith('Theme:'))
+  // Everything that is set up once is a tab of one window.
+  async function openTab(name) {
+    await click('the settings', () => named('.sidebar__label', 'Settings'))
+    await click(`the tab ${name}`, () => named('.settings__tab', name))
+    await until(`the tab ${name} to open`, () => named('.settings__tab[aria-selected="true"]', name))
+  }
+  const closeSettings = () => {
+    one('.settings .compose__close').click()
+    return until('the settings to close', () => !one('.settings'))
+  }
+  const themeButton = (name) => named('.settings .cal-seg__btn', name)
 
   async function addAccount(email, protocol, port) {
     await click('the provider list', () =>
@@ -85,7 +95,7 @@
 
   // The draft that is opened again later must not have it in its text.
   async function addSignature() {
-    await click('the signatures', () => named('.sidebar__label', 'Signatures'))
+    await openTab('Signatures')
     await click('the new signature', () => named('.compose__attach', '+ New signature'))
     await until('the editor to take the focus', () =>
       document.activeElement?.closest('.rules__editor')
@@ -122,8 +132,7 @@
     named('.templates__field', 'First name').click()
     one('.templates__editor .compose__send').click()
     await until('the template', () => named('.templates .rules__item-name', 'Invoice sent'))
-    one('.templates .compose__close').click()
-    await until('the templates to close', () => !one('.templates'))
+    await closeSettings()
     one('[data-tip="Insert a template"]').click()
     await click('the template in the list', () => named('.inbox-ctxmenu__item', 'Invoice sent'))
     const text = one('.compose__form .compose__body')
@@ -146,7 +155,7 @@
 
   // The sender of a received message is a contact, and a group is enough to write to its people.
   async function completeRecipient() {
-    await click('the contacts', () => named('.sidebar__label', 'Contacts'))
+    await openTab('Contacts')
     const person = await until('the contact', () =>
       all('.rules__item').find((e) => e.textContent.includes('ann@example.test'))
     )
@@ -176,7 +185,7 @@
     await until('the unread message', () =>
       row('Design review').querySelector('[aria-label="Mark as read"]')
     )
-    await click('the rules', () => named('.sidebar__label', 'Rules'))
+    await openTab('Rules')
     await click('the new rule', () => named('.compose__attach', '+ New rule'))
     const field = await until('the condition', () => one('[aria-label="Condition field"]'))
     field.value = '2'
@@ -196,7 +205,7 @@
 
   // The choice stays for the second launch.
   async function chooseSettings() {
-    await click('the settings', () => named('.sidebar__label', 'Settings'))
+    await openTab('General')
     await until('the choices', () => notify()?.checked && !notify().disabled)
     notify().click()
     await until('the choice', () => !notify().checked)
@@ -205,7 +214,7 @@
 
   // It stays for the second launch. Its window is not opened: there is no network here.
   async function addApp() {
-    await click('the apps', () => named('.sidebar__label', 'Apps…'))
+    await openTab('Apps')
     await until('the known apps', () => named('.rules__item-name', 'Slack'))
     await click('the new app', () => named('.compose__attach', '+ Add app'))
     await until('the fields', () => all('.rules__editor input').length === 3)
@@ -275,10 +284,11 @@
     await openFolder('Sent')
     await showing('Smoke answer')
 
-    await click('the theme button', themeButton)
-    await until('the system theme', () => themeButton().textContent.trim() === 'Theme: system')
-
-    await click('the add account button', () => named('.sidebar__label', 'Add account…'))
+    await openTab('General')
+    await click('the system theme', () => themeButton('System'))
+    await until('the system theme', () => themeButton('System').ariaPressed === 'true')
+    await click('the tab Accounts', () => named('.settings__tab', 'Accounts'))
+    await click('the add account button', () => named('.accounts-panel button', 'Add account'))
     await addAccount('old@example.test', 'pop3', ports[2])
     await click('the POP3 account', () => named('.sidebar__label', 'old@example.test'))
     await showing('Old mailbox')
@@ -404,7 +414,7 @@
 
   async function secondLaunch() {
     await lettersOfInter()
-    await click('the settings', () => named('.sidebar__label', 'Settings'))
+    await openTab('General')
     await until('the choice of the first launch', () => notify()?.disabled === false)
     if (notify().checked) throw new Error('the settings were not kept')
     one('.compose__close').click()
@@ -416,7 +426,7 @@
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
       throw new Error('the star is lost')
     }
-    await click('the rules', () => named('.sidebar__label', 'Rules'))
+    await openTab('Rules')
     await until('the stored rule', () => named('.rules__item-summary', ruleText))
     one('.compose__close').click()
     await until('the rules to close', () => !one('.rules'))
@@ -432,7 +442,9 @@
     await bodyShows('Please review the layout.')
     await pressKeys()
     // The exported theme is imported once. A later choice must win over it.
-    await until('the chosen theme', () => themeButton()?.textContent.trim() === 'Theme: system')
+    await openTab('General')
+    await until('the chosen theme', () => themeButton('System')?.ariaPressed === 'true')
+    await closeSettings()
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
     await openFolder('Archive')
     await showing('Roadmap notes')

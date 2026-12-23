@@ -342,6 +342,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
             {note.map(|note| view! { <li class="msg-list__empty">{note}</li> })}
         }
     };
+    let seen = StoredValue::new(false);
     // Here and not in the list, so that a filter or an editor does not ask the servers again.
     let books = mail.accounts.get_untracked().unwrap_or_default();
     let books: Vec<_> = books
@@ -365,7 +366,14 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                     />
                 }
                 .into_any(),
-                None => view! {
+                None => {
+                    // Back from the editor. When the tab opens, the focus stays on the tab.
+                    let field = NodeRef::<html::Input>::new();
+                    if seen.get_value() {
+                        field.on_load(|field| focused(field.into()));
+                    }
+                    seen.set_value(true);
+                    view! {
                     <div class="rules__list-wrap">
                         <div class="contacts__filter">
                             <input
@@ -374,8 +382,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                                 placeholder="Name, address or group"
                                 aria-label="Filter contacts"
                                 value=filter.get_untracked()
-                                autofocus
-                                use:focused
+                                node_ref=field
                                 on:input:target=move |event| filter.set(event.target().value())
                             />
                         </div>
@@ -396,8 +403,9 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                             </button>
                         </footer>
                     </div>
+                    }
+                    .into_any()
                 }
-                .into_any(),
             }}
         </Modal>
     }

@@ -7,8 +7,8 @@ const HELP: [(&str, &[&str]); 5] = [
     (
         "Accounts",
         &[
-            "Add account… connects another mailbox: Google, Microsoft, or any IMAP or POP3 server.",
-            "When a sign-in has expired, Accounts offers to sign in again. Your mail stays where it is.",
+            "Settings → Accounts connects another mailbox: Google, Microsoft, or any IMAP or POP3 server.",
+            "When a sign-in has expired, Settings → Accounts offers to sign in again. Your mail stays where it is.",
             "Mail that is written without a connection waits in the Outbox and goes out later.",
         ],
     ),
@@ -18,7 +18,7 @@ const HELP: [(&str, &[&str]); 5] = [
             "Snooze hides a message until the time you choose.",
             "Right-click a message or a folder for more: labels, moving, blocking a sender, renaming.",
             "Rules sort new mail as it arrives.",
-            "Shortcuts lists the keys, and you can change them.",
+            "The tab Shortcuts lists the keys, and you can change them.",
         ],
     ),
     (
@@ -38,7 +38,7 @@ const HELP: [(&str, &[&str]); 5] = [
         &[
             "Remote images stay blocked until you allow them, and tracking pixels are named.",
             "Your mail is stored on this computer, and passwords in the keychain of the system.",
-            "Backup… copies your mail to a folder you choose. Passwords are not in it.",
+            "The tab Backup copies your mail to a folder you choose. Passwords are not in it.",
         ],
     ),
 ];

@@ -55,6 +55,32 @@ pub fn Dialog(
     }
 }
 
+/// The window with the tabs around a `Modal`. It has the frame, the way out and one title for all,
+/// so the `Modal` inside is only its content and says here what the window may do.
+#[derive(Clone, Copy)]
+pub struct Frame {
+    busy: RwSignal<Signal<bool>>,
+    leave: RwSignal<Callback<()>>,
+}
+
+impl Frame {
+    pub fn new(leave: Callback<()>) -> Self {
+        Self {
+            busy: RwSignal::new(Signal::stored(false)),
+            leave: RwSignal::new(leave),
+        }
+    }
+
+    pub fn busy(self) -> bool {
+        // The content of the tab before may be gone already.
+        self.busy.get().try_get().unwrap_or(false)
+    }
+
+    pub fn leave(self) {
+        self.leave.get_untracked().run(());
+    }
+}
+
 #[component]
 pub fn Modal(
     #[prop(into)] title: Signal<&'static str>,
@@ -69,6 +95,11 @@ pub fn Modal(
     leave: Callback<()>,
     children: Children,
 ) -> impl IntoView {
+    if let Some(frame) = use_context::<Frame>() {
+        frame.busy.set(busy);
+        frame.leave.set(leave);
+        return view! { <div class=format!("compose {class}")>{children()}</div> }.into_any();
+    }
     view! {
         <Dialog label=title busy leave>
             <section class=format!("compose {class}")>
@@ -88,4 +119,5 @@ pub fn Modal(
             </section>
         </Dialog>
     }
+    .into_any()
 }
