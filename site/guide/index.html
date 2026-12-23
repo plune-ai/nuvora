@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>User guide of Nuvora</title>
+    <meta
+      name="description"
+      content="How to install Nuvora, add accounts, search, write, use the calendar, and keep a backup."
+    />
+    <link rel="canonical" href="https://getnuvora.app/guide/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="User guide of Nuvora" />
+    <meta
+      property="og:description"
+      content="How to install Nuvora, add accounts, search, write, use the calendar, and keep a backup."
+    />
+    <meta property="og:url" content="https://getnuvora.app/guide/" />
+    <meta property="og:image" content="https://getnuvora.app/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <div class="sheet">
+      <header>
+        <div class="w">
+          <a class="logo" href="/"
+            ><svg width="32" height="32" viewBox="0 0 40 40">
+              <rect x="2" y="2" width="27" height="27" rx="6" fill="none" stroke="#0FBD79" stroke-width="3" />
+              <rect
+                x="11"
+                y="11"
+                width="27"
+                height="27"
+                rx="6"
+                fill="none"
+                stroke="#275EE4"
+                stroke-width="3"
+              /></svg
+            >Nuvora</a
+          >
+          <nav aria-label="Main">
+            <a href="/#features">Features</a><a href="/privacy/">Privacy</a><a href="/#desktop">Desktop</a
+            ><a href="/roadmap/">Roadmap</a
+            ><a href="https://artstroy.net/articles/nuvora_open_email_client_with_ai/">Diary</a>
+          </nav>
+          <div class="act">
+            <a href="https://github.com/plune-ai/nuvora">GitHub</a>
+            <div class="dl">
+              <a class="pill" href="https://github.com/plune-ai/nuvora/releases/latest">Download Nuvora</a
+              >macOS · Windows · Linux
+            </div>
+          </div>
+        </div>
+      </header>
+      <main id="main">
+        <div class="w in">
+          <h1>User guide</h1>
+          <p class="lead">
+            What Nuvora can do, and where to find it. The names in <b>bold</b> are the ones on the screen.
+          </p>
+        </div>
+        <div class="w guide">
+          <nav class="box" aria-label="Contents">
+            <ul>
+              <li><a href="#install">Install</a></li>
+              <li><a href="#accounts">Accounts</a></li>
+              <li><a href="#smart-lanes">Smart lanes</a></li>
+              <li><a href="#read-and-tidy-up">Read and tidy up</a></li>
+              <li><a href="#search">Search</a></li>
+              <li><a href="#write">Write</a></li>
+              <li><a href="#calendar">Calendar</a></li>
+              <li><a href="#contacts">Contacts</a></li>
+              <li><a href="#privacy">Privacy</a></li>
+              <li><a href="#backup-and-import">Backup and import</a></li>
+              <li><a href="#settings">Settings</a></li>
+              <li><a href="#shortcuts">Shortcuts</a></li>
+              <li><a href="#when-something-is-wrong">When something is wrong</a></li>
+            </ul>
+          </nav>
+          <article>
+            <h2 id="install">Install</h2>
+            <p>
+              Published versions are on the
+              <a href="https://github.com/plune-ai/nuvora/releases">releases page</a>. There are files for
+              Windows, macOS and Linux. They are not signed yet, so your system warns about them.
+            </p>
+            <p>
+              If there is no release yet, or you want to build it yourself, the
+              <a href="https://github.com/plune-ai/nuvora#build-an-installer">README</a> says how.
+            </p>
+            <p>Your mail is not in the folder of the program. Removing the program keeps it here:</p>
+            <div class="scroll" tabindex="0" role="region" aria-label="Where the mail is kept">
+              <table>
+                <thead>
+                  <tr>
+                    <th>System</th>
+                    <th>Folder</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Windows</td>
+                    <td><code>%LOCALAPPDATA%\ai.plune.nuvora</code></td>
+                  </tr>
+                  <tr>
+                    <td>macOS</td>
+                    <td><code>~/Library/Application Support/ai.plune.nuvora</code></td>
+                  </tr>
+                  <tr>
+                    <td>Linux</td>
+                    <td><code>~/.local/share/ai.plune.nuvora</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <h2 id="accounts">Accounts</h2>
+            <p><strong>Add account…</strong> in the sidebar connects a mailbox. Add as many as you like.</p>
+            <ul>
+              <li>
+                <strong>Google</strong> and <strong>Microsoft</strong> open your browser, and you sign in
+                there.
+              </li>
+              <li>
+                For another mailbox, enter the address and the password. Nuvora looks up the servers of your
+                provider. If it does not know them, enter them yourself, and use
+                <strong>Test connection</strong>.
+              </li>
+              <li>
+                Some providers want an app password instead of your usual one. You create it on their site.
+              </li>
+            </ul>
+            <p>
+              IMAP keeps the mail on the server and shows the same state on every device. POP3 fetches the
+              mail and leaves a copy on the server.
+            </p>
+            <p>
+              <strong>All accounts</strong> shows everything in one list. Click an account to see only its
+              mail.
+            </p>
+            <p>
+              To remove an account, open <strong>Accounts</strong> and choose <strong>Remove…</strong>. Its
+              mail and its keys leave this computer. The mail on the server stays.
+            </p>
+            <h2 id="smart-lanes">Smart lanes</h2>
+            <p>A lane is a view of your mail. It moves nothing.</p>
+            <div class="scroll" tabindex="0" role="region" aria-label="What the lanes show">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lane</th>
+                    <th>Shows</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Inbox</strong></td>
+                    <td>The inboxes of all accounts</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Today</strong></td>
+                    <td>What arrived today</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Waiting</strong></td>
+                    <td>Mail you sent that nobody has answered</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Drafts</strong></td>
+                    <td>Messages you have not finished</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Snoozed</strong></td>
+                    <td>Messages that come back later</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Attachments</strong></td>
+                    <td>Mail with files</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Newsletters</strong></td>
+                    <td>Mail from mailing lists</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Mentions</strong></td>
+                    <td>Mail addressed directly to you</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Purchases</strong></td>
+                    <td>Orders and receipts</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Travel</strong></td>
+                    <td>Trips and bookings</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>
+              <strong>More lanes</strong> opens the rest. The pin next to a lane keeps it in the sidebar.
+              Purchases and Travel look for English words in the subject and the sender, and they do it on
+              your computer.
+            </p>
+            <h2 id="read-and-tidy-up">Read and tidy up</h2>
+            <ul>
+              <li><strong>Snooze</strong> hides a message until the time you choose.</li>
+              <li>Right-click a message for more: labels, another folder, blocking its sender.</li>
+              <li>Drag a message to a folder to move it.</li>
+              <li>
+                <strong>Rules</strong> sort new mail when it arrives.
+                <strong>Run on the inbox</strong> applies a rule to the mail you have.
+              </li>
+              <li>
+                <strong>Open in window</strong> puts a message in a window of its own.
+                <strong>Print</strong> prints it.
+              </li>
+              <li><strong>Speed read</strong> shows the text one word at a time.</li>
+            </ul>
+            <h2 id="search">Search</h2>
+            <p>
+              Press <code>/</code> and type. Nuvora searches the mail that is on your computer, so it also
+              works without a connection. The filters narrow the result to an account, a folder, a period or
+              mail with files. <strong>Files</strong> looks for attachments by name.
+            </p>
+            <h2 id="write">Write</h2>
+            <p>
+              <strong>New message</strong> opens the composer. After <strong>Send</strong> you have ten
+              seconds to press <strong>Undo</strong>.
+            </p>
+            <ul>
+              <li>
+                <strong>Send later…</strong> sends at the time you choose. Nuvora has to be running then.
+              </li>
+              <li>
+                Without a connection the message waits in the <strong>Outbox</strong> and goes out later. If
+                Nuvora cannot know whether a message has left, it says <strong>May have been sent</strong> and
+                leaves the decision to you.
+              </li>
+              <li>
+                <strong>Signatures</strong> and <strong>Templates</strong> save typing. A template can have
+                fields that you fill in.
+              </li>
+              <li>
+                <strong>Drive…</strong> attaches a file from Google Drive. Google asks for your permission the
+                first time.
+              </li>
+            </ul>
+            <h2 id="calendar">Calendar</h2>
+            <p><strong>Calendar</strong> shows a day, a week or a month.</p>
+            <ul>
+              <li>
+                An invitation in a message has a card below the text. <strong>Accept</strong>,
+                <strong>Maybe</strong> or <strong>Decline</strong> goes to the organizer.
+              </li>
+              <li>
+                <strong>New event</strong> stays on this computer, or goes to the online calendar you choose.
+              </li>
+              <li>
+                <strong>Connect</strong> shows the events of a Google or Microsoft account.
+                <strong>Add a calendar…</strong> adds a CalDAV server.
+              </li>
+              <li>To change an event that is in an online calendar, open it where it lives.</li>
+            </ul>
+            <p>Reminders appear while Nuvora is running.</p>
+            <h2 id="contacts">Contacts</h2>
+            <p>
+              People you write with appear in <strong>Contacts</strong> by themselves. You can add your own,
+              put them into groups and export them. <strong>Connect</strong> also shows the address book of a
+              Google or Microsoft account. Nuvora does not change it.
+            </p>
+            <h2 id="privacy">Privacy</h2>
+            <ul>
+              <li>Your mail is on your computer. Nuvora has no server of its own.</li>
+              <li>
+                Passwords and sign-in keys are in the keychain of your system, not in the mail database.
+              </li>
+              <li>
+                Pictures from the network are blocked, because they tell the sender that you opened the
+                message. <strong>Show images</strong> loads them once, and you can allow a sender for good.
+                Nuvora names the tracking pixels it finds.
+              </li>
+              <li>There are no analytics and no crash reports.</li>
+            </ul>
+            <h2 id="backup-and-import">Backup and import</h2>
+            <p>
+              <strong>Backup…</strong> copies all your mail into a folder you choose. Passwords are not in it.
+              <strong>Restore a backup…</strong> goes back to such a copy; your current mail is kept in the
+              folder <code>previous</code>, inside the folder from <a href="#install">Install</a>.
+            </p>
+            <p>
+              <strong>Import…</strong> takes in files of other programs: <code>.eml</code> and
+              <code>.mbox</code> for mail, <code>.vcf</code> for contacts and <code>.ics</code> for events.
+            </p>
+            <h2 id="settings">Settings</h2>
+            <p>
+              <strong>Settings</strong> turns the notifications about new mail on and off. They appear only
+              while you are not looking at Nuvora. It also decides whether Nuvora keeps running, with an icon
+              in the tray, when you close its window.
+            </p>
+            <h2 id="shortcuts">Shortcuts</h2>
+            <div class="scroll" tabindex="0" role="region" aria-label="Keys">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Key</th>
+                    <th>Does</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>↓</code> <code>↑</code></td>
+                    <td>Next and previous message</td>
+                  </tr>
+                  <tr>
+                    <td><code>c</code></td>
+                    <td>New message</td>
+                  </tr>
+                  <tr>
+                    <td><code>r</code> <code>a</code></td>
+                    <td>Reply, reply all</td>
+                  </tr>
+                  <tr>
+                    <td><code>f</code></td>
+                    <td>Forward</td>
+                  </tr>
+                  <tr>
+                    <td><code>e</code></td>
+                    <td>Archive</td>
+                  </tr>
+                  <tr>
+                    <td><code>#</code></td>
+                    <td>Move to Trash</td>
+                  </tr>
+                  <tr>
+                    <td><code>u</code></td>
+                    <td>Read or unread</td>
+                  </tr>
+                  <tr>
+                    <td><code>s</code></td>
+                    <td>Star</td>
+                  </tr>
+                  <tr>
+                    <td><code>/</code></td>
+                    <td>Search</td>
+                  </tr>
+                  <tr>
+                    <td><code>]</code> <code>[</code></td>
+                    <td>Next and previous account</td>
+                  </tr>
+                  <tr>
+                    <td><code>?</code></td>
+                    <td>Show the shortcuts</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>
+              <strong>Shortcuts</strong> in the sidebar changes every key, and has a set with the keys of
+              Gmail.
+            </p>
+            <h2 id="when-something-is-wrong">When something is wrong</h2>
+            <ul>
+              <li>
+                <strong>Sync error:</strong> open <strong>Accounts</strong>. When a sign-in has expired, it
+                offers <strong>Sign in again</strong>. Your mail stays where it is.
+              </li>
+              <li>
+                <strong>A message has not left:</strong> look into the <strong>Outbox</strong>. It gives the
+                reason and lets you try again.
+              </li>
+              <li>
+                <strong>Nuvora does not start:</strong> it says why in a window. Only one copy can work with a
+                profile.
+              </li>
+              <li>
+                For anything else, <a href="https://github.com/plune-ai/nuvora/issues/new">open an issue</a>.
+                Please leave out passwords and private mail.
+              </li>
+            </ul>
+          </article>
+        </div>
+      </main>
+      <footer>
+        <div class="w">
+          <a class="logo" href="/"
+            ><svg width="22" height="22" viewBox="0 0 40 40">
+              <rect x="2" y="2" width="27" height="27" rx="6" fill="none" stroke="#0FBD79" stroke-width="3" />
+              <rect
+                x="11"
+                y="11"
+                width="27"
+                height="27"
+                rx="6"
+                fill="none"
+                stroke="#275EE4"
+                stroke-width="3"
+              /></svg
+            >Nuvora</a
+          ><span class="say">Built for focus. Designed for privacy. Yours to keep.</span
+          ><a href="/guide/">Guide</a><a href="/roadmap/">Roadmap</a
+          ><a href="https://artstroy.net/articles/nuvora_open_email_client_with_ai/">Diary</a
+          ><a href="https://github.com/plune-ai/nuvora">GitHub</a><a href="/privacy/">Privacy</a
+          ><a href="https://github.com/plune-ai/nuvora/blob/main/LICENSE">License</a>
+          <div class="th" hidden>
+            <button type="button" data-set="light" aria-label="Light theme">
+              <svg
+                class="i"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg></button
+            ><button type="button" data-set="dark" aria-label="Dark theme">
+              <svg
+                class="i"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>
