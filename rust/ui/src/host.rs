@@ -621,6 +621,19 @@ pub async fn connect_calendar(account: i64) -> Answer<bool> {
     call("connect_calendar", of_account(account)).await
 }
 
+pub async fn connect_contacts(account: i64) -> Answer<bool> {
+    call("connect_contacts", of_account(account)).await
+}
+
+/// False, while there is no access.
+pub async fn refresh_contacts(account: i64) -> Answer<bool> {
+    call("refresh_contacts", of_account(account)).await
+}
+
+pub async fn disconnect_contacts(account: i64) -> Answer<()> {
+    call("disconnect_contacts", of_account(account)).await
+}
+
 fn of_account(account: i64) -> Arguments {
     Arguments {
         account_id: Some(account),

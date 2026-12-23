@@ -11,6 +11,7 @@ which is [Leptos](https://leptos.dev) compiled to WebAssembly.
 
 It works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending now
 or later, drafts, labels, snooze, folders, rules, contacts, signatures, templates, printing, import and backup.
+Contacts also come from the address book of a Google or Microsoft account, which stays as it is.
 The calendar keeps events and answers invitations. It shows the events of a Google or
 Microsoft 365 calendar, but changes nothing there. CalDAV is not there yet.
 Notifications tell about new mail while the window is not in front. The icon in the tray shows the

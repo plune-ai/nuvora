@@ -5,10 +5,14 @@ use crate::{
     draft::{self, Draft},
     format::{self, Local},
     host,
+    icons::{Glyph, Icon},
     modal::{Modal, focused},
 };
 use leptos::{html, prelude::*, task::spawn_local};
-use nuvora_core::{Address, view::Contact};
+use nuvora_core::{
+    Address,
+    view::{Contact, MailAccount, OnlineCalendar},
+};
 use std::collections::BTreeMap;
 
 /// The window shows this many at once. The filter finds the others.
@@ -277,6 +281,14 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
         let groups = groups.collect_view();
         let shown = name(&contact).to_owned();
         let id = contact.id;
+        let badge = contact.online.then(|| {
+            mail.accounts.with(|accounts| {
+                let mut accounts = accounts.iter().flatten();
+                let account = accounts.find(|account| account.id == contact.account_id);
+                account.and_then(|account| OnlineCalendar::of(&account.provider))
+            })
+        });
+        let badge = badge.flatten().map(OnlineCalendar::name);
         view! {
             <li class="rules__item">
                 <span
@@ -291,18 +303,22 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                     <span class="rules__item-summary">{summary.join(" · ")}</span>
                     <span class="contacts__groups">{groups}</span>
                 </span>
+                {badge.map(|badge| view! { <span class="contacts__badge">{badge}</span> })}
                 <span class="rules__item-actions">
                     <button type="button" on:click=move |_| edit(Some(contact.clone()))>
                         "Edit"
                     </button>
-                    <button
-                        type="button"
-                        on:click=move |_| if let Some(id) = id {
-                            run(Box::pin(host::delete_contact(id)));
-                        }
-                    >
-                        "Delete"
-                    </button>
+                    // One from an address book would only come back from there.
+                    {badge.is_none().then(|| view! {
+                        <button
+                            type="button"
+                            on:click=move |_| if let Some(id) = id {
+                                run(Box::pin(host::delete_contact(id)));
+                            }
+                        >
+                            "Delete"
+                        </button>
+                    })}
                 </span>
             </li>
         }
@@ -324,6 +340,12 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
             {note.map(|note| view! { <li class="msg-list__empty">{note}</li> })}
         }
     };
+    // Here and not in the list, so that a filter or an editor does not ask the servers again.
+    let books = mail.accounts.get_untracked().unwrap_or_default();
+    let books: Vec<_> = books
+        .into_iter()
+        .filter_map(|account| Book::open(mail, &account))
+        .collect();
     view! {
         <Modal title="Contacts" class="rules" leave>
             {move || error.get().map(|why| view! {
@@ -356,6 +378,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                             />
                         </div>
                         <ul class="rules__list">{list}</ul>
+                        {books.iter().map(|book| view! { <BookNote book=*book /> }).collect_view()}
                         <footer class="compose__footer">
                             <button type="button" class="compose__attach" on:click=add>
                                 "+ New contact"
@@ -375,6 +398,115 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                 .into_any(),
             }}
         </Modal>
+    }
+}
+
+/// The address book that an account has at its provider.
+#[derive(Clone, Copy)]
+struct Book {
+    mail: Mail,
+    account: i64,
+    email: StoredValue<String>,
+    provider: &'static str,
+    /// Whether its people are here, or why that is not known. Nothing before the first answer.
+    here: RwSignal<Option<host::Answer<bool>>>,
+    /// Something is on its way to the provider.
+    busy: RwSignal<bool>,
+    /// Its page is open in the browser.
+    connecting: RwSignal<bool>,
+}
+
+impl Book {
+    fn open(mail: Mail, account: &MailAccount) -> Option<Self> {
+        let book = Self {
+            mail,
+            account: account.id,
+            email: StoredValue::new(account.email.clone()),
+            provider: OnlineCalendar::of(&account.provider)?.name(),
+            here: RwSignal::new(None),
+            busy: RwSignal::new(false),
+            connecting: RwSignal::new(false),
+        };
+        book.refresh();
+        Some(book)
+    }
+
+    /// The person may close the window before the answer comes, so nothing here must need it.
+    fn answer(self, answer: host::Answer<bool>) {
+        self.busy.try_set(false);
+        self.here.try_set(Some(answer));
+        self.mail.load_contacts();
+    }
+
+    fn refresh(self) {
+        self.busy.set(true);
+        spawn_local(async move { self.answer(host::refresh_contacts(self.account).await) });
+    }
+
+    fn disconnect(self) {
+        self.busy.set(true);
+        spawn_local(async move {
+            let done = host::disconnect_contacts(self.account).await;
+            self.answer(done.map(|()| false));
+        });
+    }
+
+    fn connect(self) {
+        self.connecting.set(true);
+        spawn_local(async move {
+            let mut answer = host::connect_contacts(self.account).await;
+            self.connecting.try_set(false);
+            if answer == Ok(true) {
+                answer = host::refresh_contacts(self.account).await;
+            }
+            self.answer(answer);
+        });
+    }
+}
+
+#[component]
+fn BookNote(book: Book) -> impl IntoView {
+    let button = move |label: &'static str, run: fn(Book)| {
+        view! {
+            <button type="button" disabled=book.busy on:click=move |_| run(book)>{label}</button>
+        }
+    };
+    let email = move || book.email.get_value();
+    move || {
+        let note = match book.here.get()? {
+            _ if book.connecting.get() => view! {
+                <span>"Waiting for " {book.provider} "…"</span>
+                <button type="button" on:click=move |_| book.connecting.set(false)>"Cancel"</button>
+            }
+            .into_any(),
+            Ok(true) => view! {
+                <span>"Contacts of " {email()} " are up to date."</span>
+                {button("Refresh", Book::refresh)}
+                {button("Disconnect", Book::disconnect)}
+            }
+            .into_any(),
+            Ok(false) => view! {
+                <span>
+                    {email()} " keeps contacts at " {book.provider} ". They are not here."
+                </span>
+                {button("Connect", Book::connect)}
+            }
+            .into_any(),
+            Err(why) => view! {
+                <span class="contacts__failed" role="alert">
+                    {email()} "’s contacts couldn’t be loaded: " {why}
+                </span>
+                {button("Retry", Book::refresh)}
+                {button("Reconnect", Book::connect)}
+            }
+            .into_any(),
+        };
+        Some(view! {
+            <div class="contacts__book">
+                <Glyph icon=Icon::Refresh size=14 />
+                <p>{note}</p>
+            </div>
+        })
     }
 }
 
