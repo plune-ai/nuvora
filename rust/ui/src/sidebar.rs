@@ -1,4 +1,4 @@
-//! Accounts with their folders and labels, the smart lanes and the theme.
+//! Accounts with their folders and labels, the smart lanes and the way to the settings.
 
 use crate::{
     accounts::Window,
@@ -8,7 +8,7 @@ use crate::{
     host::{self, Scope},
     icons::{Glyph, Icon},
     select::{Action, Choice, DRAGGED, Menu},
-    theme::{self, Theme},
+    theme,
 };
 use leptos::{html, prelude::*};
 use nuvora_core::view::{Lane, MailAccount, MailFolder, SendState, UnsentSend};
@@ -87,7 +87,7 @@ pub fn tip(mail: Mail, name: impl Fn() -> String) -> Option<String> {
 }
 
 #[component]
-pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
+pub fn Sidebar(mail: Mail) -> impl IntoView {
     let accounts = move || mail.accounts.get().unwrap_or_default();
     let unread = Signal::derive(move || accounts().iter().map(|account| account.unread).sum());
     // The badge counts only what waits for a person.
@@ -180,48 +180,19 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
             <Apps mail />
 
             <div class="sidebar__footer">
-                {WINDOWS.map(|(window, icon, label)| view! {
-                    <button
-                        type="button"
-                        class="sidebar__item"
-                        title=move || tip(mail, || label.into())
-                        on:click=move |_| mail.window.set(window)
-                    >
-                        <Glyph icon=icon class="sidebar__icon" />
-                        <span class="sidebar__label">{label}</span>
-                    </button>
-                }).collect_view()}
                 <button
                     type="button"
                     class="sidebar__item"
-                    title=move || tip(mail, || theme.get().label().into())
-                    on:click=move |_| theme.update(|theme| *theme = theme.next())
+                    title=move || tip(mail, || "Settings".into())
+                    on:click=move |_| mail.window.set(Window::Settings)
                 >
-                    <Glyph
-                        icon=Signal::derive(move || theme.get().icon())
-                        class="sidebar__icon"
-                    />
-                    <span class="sidebar__label">{move || theme.get().label()}</span>
+                    <Glyph icon=Icon::Settings class="sidebar__icon" />
+                    <span class="sidebar__label">"Settings"</span>
                 </button>
             </div>
         </nav>
     }
 }
-
-const WINDOWS: [(Window, Icon, &str); 12] = [
-    (Window::List, Icon::User, "Accounts"),
-    (Window::Add, Icon::Plus, "Add account…"),
-    (Window::Contacts, Icon::People, "Contacts"),
-    (Window::Rules, Icon::Filter, "Rules"),
-    (Window::Signatures, Icon::Pen, "Signatures"),
-    (Window::Templates, Icon::File, "Templates"),
-    (Window::Apps, Icon::Monitor, "Apps…"),
-    (Window::Import, Icon::Download, "Import…"),
-    (Window::Backup, Icon::Box, "Backup…"),
-    (Window::Keys, Icon::Keyboard, "Shortcuts"),
-    (Window::Settings, Icon::Settings, "Settings"),
-    (Window::Help, Icon::Info, "Help"),
-];
 
 /// One place to go to. The badge is a bare number, so a screen reader hears what it counts.
 #[component]

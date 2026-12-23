@@ -457,11 +457,11 @@ pub fn App() -> impl IntoView {
         _ if alone.is_some() => view! { <Alone mail /> }.into_any(),
         None => ().into_any(),
         Some(true) => view! { <Welcome mail theme /> }.into_any(),
-        Some(false) => view! { <Inbox mail theme /> }.into_any(),
+        Some(false) => view! { <Inbox mail /> }.into_any(),
     };
     view! {
         {content}
-        <AccountWindow mail connection />
+        <AccountWindow mail connection theme />
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         {move || mail.menu.get().map(|menu| view! { <ContextMenu menu open=mail.menu /> })}
@@ -471,7 +471,7 @@ pub fn App() -> impl IntoView {
 }
 
 #[component]
-fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
+fn Inbox(mail: Mail) -> impl IntoView {
     let open = Memo::new(move |_| mail.open.get());
     let preview = Memo::new(move |_| mail.preview.get());
     let split = Signal::derive(move || open.get().is_some() || preview.get().is_some());
@@ -489,7 +489,7 @@ fn Inbox(mail: Mail, theme: RwSignal<theme::Theme>) -> impl IntoView {
                 <Glyph icon=Icon::Menu class="sidebar__icon" />
                 "Menu"
             </button>
-            <Sidebar mail theme />
+            <Sidebar mail />
             {move || match calendar.get() {
                 true => view! { <CalendarPanel mail /> }.into_any(),
                 false => view! { <Mails mail field split /> }.into_any(),

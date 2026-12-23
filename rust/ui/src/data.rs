@@ -46,8 +46,11 @@ impl Job {
 }
 
 #[component]
-pub fn BackupWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
-    let job = Job::new();
+pub fn BackupWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
+    let (job, import) = (Job::new(), Job::new());
+    let busy = Signal::derive(move || job.busy.get() || import.busy.get());
+    // The first screen has no account to import into.
+    let some = !mail.accounts.get_untracked().unwrap_or_default().is_empty();
     let back_up = move |_| {
         job.run(async {
             let path = host::back_up().await?;
@@ -61,7 +64,7 @@ pub fn BackupWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         });
     };
     view! {
-        <Modal title="Backup" class="backup-modal" busy=job.busy leave>
+        <Modal title="Backup" class="backup-modal" busy leave>
             <div class="compose__form backup-modal__body">
                 <p class="backup-modal__text">
                     "A backup is a folder with all your mail, contacts, rules, signatures and \
@@ -77,7 +80,7 @@ pub fn BackupWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                 <button
                     type="button"
                     class="compose__attach"
-                    disabled=job.busy
+                    disabled=busy
                     on:click=restore
                 >
                     "Restore a backup…"
@@ -86,13 +89,14 @@ pub fn BackupWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                 <button
                     type="button"
                     class="compose__send"
-                    disabled=job.busy
+                    disabled=busy
                     autofocus
                     on:click=back_up
                 >
                     {move || if job.busy.get() { "Working…" } else { "Back up…" }}
                 </button>
             </footer>
+            {some.then(|| view! { <Import mail job=import busy /> })}
         </Modal>
     }
 }
@@ -123,8 +127,7 @@ fn summary(done: Imported) -> String {
 }
 
 #[component]
-pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
-    let job = Job::new();
+fn Import(mail: Mail, job: Job, busy: Signal<bool>) -> impl IntoView {
     let accounts = mail.accounts.get_untracked().unwrap_or_default();
     let account = RwSignal::new(mail.sender());
     let choices = accounts
@@ -150,8 +153,8 @@ pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
         });
     };
     view! {
-        <Modal title="Import" class="backup-modal" busy=job.busy leave>
-            <div class="compose__form backup-modal__body">
+        <div class="compose__form backup-modal__body">
+                <h3 class="help-modal__title">"Import"</h3>
                 <p class="backup-modal__text">
                     "Choose .eml or .mbox files with mail, .vcf files with contacts, or .ics files \
                      with events. The mail goes to the folder Imported. All of it stays on this \
@@ -161,7 +164,7 @@ pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
                     <span class="compose__label">"Account"</span>
                     <select
                         class="compose__input"
-                        disabled=job.busy
+                        disabled=busy
                         on:change:target=move |event| {
                             account.set(event.target().value().parse().ok());
                         }
@@ -175,15 +178,13 @@ pub fn ImportWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
                 <span class="compose__spacer"></span>
                 <button
                     type="button"
-                    class="compose__send"
-                    disabled=move || job.busy.get() || account.get().is_none()
-                    autofocus
+                    class="compose__attach"
+                    disabled=move || busy.get() || account.get().is_none()
                     on:click=import
                 >
                     {move || if job.busy.get() { "Importing…" } else { "Choose files…" }}
                 </button>
             </footer>
-        </Modal>
     }
 }
 

@@ -4,7 +4,7 @@ use crate::{
     app::{Mail, soon},
     apps::AppsWindow,
     contacts::ContactsWindow,
-    data::{BackupWindow, ImportWindow},
+    data::BackupWindow,
     format,
     help::HelpWindow,
     host,
@@ -12,7 +12,7 @@ use crate::{
     keys::KeysWindow,
     modal::Modal,
     rules::RulesWindow,
-    settings::SettingsWindow,
+    settings::{General, Tabs},
     setup::{self, Field, Form, Origin},
     signatures::SignaturesWindow,
     templates::TemplatesWindow,
@@ -21,23 +21,19 @@ use crate::{
 use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::view::{Connection, MailAccount};
 
-/// The window over the mail.
+/// The window over the mail: a tab of the settings, or the new account in the tab of the accounts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Window {
     #[default]
     Closed,
-    /// The accounts.
     List,
-    /// A new account.
     Add,
-    /// Keyboard shortcuts.
     Keys,
     Signatures,
     Templates,
     Contacts,
     Rules,
     Apps,
-    Import,
     Backup,
     Settings,
     Help,
@@ -69,20 +65,23 @@ pub fn Welcome(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
 }
 
 #[component]
-pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoView {
+pub fn AccountWindow(
+    mail: Mail,
+    connection: RwSignal<Connection>,
+    theme: RwSignal<Theme>,
+) -> impl IntoView {
     let close = move |()| mail.window.set(Window::Closed);
-    move || match mail.window.get() {
+    let content = move || match mail.window.get() {
         Window::Closed => ().into_any(),
         Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Templates => view! { <TemplatesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
-        Window::Settings => view! { <SettingsWindow leave=close /> }.into_any(),
+        Window::Settings => view! { <General theme leave=close /> }.into_any(),
         Window::Help => view! { <HelpWindow leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
-        Window::Import => view! { <ImportWindow mail leave=close /> }.into_any(),
-        Window::Backup => view! { <BackupWindow leave=close /> }.into_any(),
+        Window::Backup => view! { <BackupWindow mail leave=close /> }.into_any(),
         Window::Add => view! {
             <Modal title="Add account" class="add-account-modal" leave=close>
                 <div class="add-account-modal__body">
@@ -97,6 +96,17 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
             </Modal>
         }
         .into_any(),
+    };
+    let open = Memo::new(move |_| mail.window.get() != Window::Closed);
+    // The first screen opens only a backup: without an account there is nothing to set up.
+    let first = move || {
+        mail.accounts
+            .with_untracked(|accounts| accounts.as_ref().is_none_or(Vec::is_empty))
+    };
+    move || match open.get() {
+        false => ().into_any(),
+        true if first() => content.into_any(),
+        true => view! { <Tabs mail leave=close>{content}</Tabs> }.into_any(),
     }
 }
 
