@@ -61,6 +61,8 @@ jobs:
           env: ${{ matrix.os }}
           labels: nuvora,core
           create: true
+          # The default of the action is an older one that sends to the beta of Plune.
+          cli-version: 0.53.5
 
   desktop:
     name: desktop smoke (${{ matrix.os }})
