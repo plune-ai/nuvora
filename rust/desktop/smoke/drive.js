@@ -109,7 +109,7 @@
   async function useTemplate() {
     await click('the compose button', () => one('.inbox-header__compose:not(:disabled)'))
     await type('#compose-to', 'Ann Example <ann@example.test>')
-    await click('the templates', () => named('.compose__attach', 'Template…'))
+    await click('the templates', () => one('[data-tip="Insert a template"]'))
     await click('the way to the editor', () => named('.inbox-ctxmenu__item', 'Edit templates…'))
     await click('the new template', () => named('.templates__new', 'New template'))
     await until('the template editor', () => one('.templates__editor'))
@@ -124,7 +124,7 @@
     await until('the template', () => named('.templates .rules__item-name', 'Invoice sent'))
     one('.templates .compose__close').click()
     await until('the templates to close', () => !one('.templates'))
-    named('.compose__attach', 'Template…').click()
+    one('[data-tip="Insert a template"]').click()
     await click('the template in the list', () => named('.inbox-ctxmenu__item', 'Invoice sent'))
     const text = one('.compose__form .compose__body')
     await until('the text of the template', () => text.value === 'Hello Ann, for {month}.')
@@ -468,7 +468,7 @@
   // The queue needs no server: a message is on disk first, and it can be taken back.
   async function writeOffline() {
     row('Design review').click()
-    await click('the reply button', () => one('.thread-msg__action[aria-label="Reply"]'))
+    await click('the reply button', () => one('.icon-btn[aria-label="Reply"]'))
     await type('.inline-reply__text', 'Looks good.')
     await click('the send button', () => one('.inline-reply .compose__send:not(:disabled)'))
     await click('the undo button', () => one('.undo-bar__btn'))

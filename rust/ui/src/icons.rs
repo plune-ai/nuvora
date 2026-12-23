@@ -17,6 +17,7 @@ pub enum Icon {
     Monitor,
     ChevronRight,
     ChevronDown,
+    ChevronUp,
     Check,
     Close,
     Plus,
@@ -58,6 +59,9 @@ pub enum Icon {
     Printer,
     Window,
     Gauge,
+    MailOpen,
+    Cloud,
+    Panel,
 }
 
 impl Icon {
@@ -92,6 +96,7 @@ impl Icon {
             }
             Self::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
             Self::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
+            Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
             Self::Check => r#"<path d="M20 6 9 17l-5-5"/>"#,
             Self::Close => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
             Self::Plus => r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#,
@@ -171,6 +176,13 @@ impl Icon {
                 r#"<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"/><path d="m21 3-9 9"/><path d="M15 3h6v6"/>"#
             }
             Self::Gauge => r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#,
+            Self::MailOpen => {
+                r#"<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>"#
+            }
+            Self::Cloud => r#"<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>"#,
+            Self::Panel => {
+                r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>"#
+            }
             Self::Filter => r#"<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>"#,
             Self::Download => {
                 r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>"#
@@ -219,5 +231,29 @@ pub fn Glyph(
             focusable="false"
             inner_html=move || icon.get().shapes()
         ></svg>
+    }
+}
+
+/// A button that is only an icon. The tip shows on hover and on keyboard focus.
+#[component]
+pub fn IconButton(
+    tip: &'static str,
+    icon: Icon,
+    /// What a screen reader says, when the tip alone does not tell which thing it acts on.
+    #[prop(optional, into)]
+    label: Option<String>,
+    #[prop(default = "icon-btn")] class: &'static str,
+    #[prop(optional, into)] disabled: Signal<bool>,
+) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class=class
+            data-tip=tip
+            aria-label=label.unwrap_or_else(|| tip.into())
+            disabled=disabled
+        >
+            <Glyph icon size=17 />
+        </button>
     }
 }

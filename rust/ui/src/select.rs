@@ -4,7 +4,7 @@ use crate::{
     app::{Mail, soon},
     format::{self, Local},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
 };
 use leptos::{html, prelude::*};
 use nuvora_core::view::{FlagChanges, MailFolder};
@@ -269,26 +269,19 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
             <span class="inbox-bulkbar__count" role="status">
                 {move || format!("{} selected", count.get())}
             </span>
-            <button type="button" class="inbox-bulkbar__btn" on:click=move |_| apply(READ)>
-                "Mark read"
-            </button>
-            <button type="button" class="inbox-bulkbar__btn" on:click=move |_| apply(UNREAD)>
-                "Mark unread"
-            </button>
-            <button
-                type="button"
-                class="inbox-bulkbar__btn"
+            <IconButton tip="Mark read" icon=Icon::MailOpen on:click=move |_| apply(READ) />
+            <IconButton tip="Mark unread" icon=Icon::Mail on:click=move |_| apply(UNREAD) />
+            <IconButton
+                tip="Archive"
+                icon=Icon::Inbox
                 on:click=move |_| apply(Action::Move("archive"))
-            >
-                "Archive"
-            </button>
-            <button
-                type="button"
-                class="inbox-bulkbar__btn inbox-bulkbar__btn--danger"
+            />
+            <IconButton
+                tip="Delete"
+                icon=Icon::Trash
+                class="icon-btn icon-btn--danger"
                 on:click=move |_| apply(Action::Move("trash"))
-            >
-                "Delete"
-            </button>
+            />
             {move || account.get().map(|account| view! {
                 <select
                     class="inbox-bulkbar__move"
@@ -302,13 +295,12 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
                     <Folders mail account placeholder="Move to…" />
                 </select>
             })}
-            <button
-                type="button"
-                class="inbox-bulkbar__clear"
+            <IconButton
+                tip="Clear"
+                icon=Icon::Close
+                class="icon-btn inbox-bulkbar__clear"
                 on:click=move |_| mail.selection.set(Selection::default())
-            >
-                "Clear"
-            </button>
+            />
         </div>
     }
 }

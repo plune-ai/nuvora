@@ -5,7 +5,7 @@ use crate::{
     draft::{self, Draft},
     format::{self, Local},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
 };
 use leptos::{html, prelude::*, task::spawn_local};
@@ -305,19 +305,21 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                 </span>
                 {badge.map(|badge| view! { <span class="contacts__badge">{badge}</span> })}
                 <span class="rules__item-actions">
-                    <button type="button" on:click=move |_| edit(Some(contact.clone()))>
-                        "Edit"
-                    </button>
+                    <IconButton
+                        tip="Edit"
+                        icon=Icon::Pen
+                        on:click=move |_| edit(Some(contact.clone()))
+                    />
                     // One from an address book would only come back from there.
                     {badge.is_none().then(|| view! {
-                        <button
-                            type="button"
+                        <IconButton
+                            tip="Delete"
+                            icon=Icon::Trash
+                            class="icon-btn icon-btn--danger"
                             on:click=move |_| if let Some(id) = id {
                                 run(Box::pin(host::delete_contact(id)));
                             }
-                        >
-                            "Delete"
-                        </button>
+                        />
                     })}
                 </span>
             </li>

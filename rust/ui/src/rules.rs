@@ -3,7 +3,7 @@
 use crate::{
     app::Mail,
     format, host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
 };
 use leptos::{prelude::*, task::spawn_local};
@@ -230,33 +230,31 @@ pub fn RulesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoVi
                     <span class="rules__item-summary">{summary}</span>
                 </span>
                 <span class="rules__item-actions">
-                    <button
-                        type="button"
-                        aria-label="Move up"
-                        disabled=index == 0
+                    <IconButton
+                        tip="Move up"
+                        icon=Icon::ChevronUp
+                        disabled=Signal::stored(index == 0)
                         on:click=move |_| shift(index, index - 1)
-                    >
-                        <Glyph icon=Icon::ChevronDown size=14 class="rules__arrow--up" />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label="Move down"
-                        disabled=last
+                    />
+                    <IconButton
+                        tip="Move down"
+                        icon=Icon::ChevronDown
+                        disabled=Signal::stored(last)
                         on:click=move |_| shift(index, index + 1)
-                    >
-                        <Glyph icon=Icon::ChevronDown size=14 />
-                    </button>
-                    <button type="button" on:click=move |_| edit(Some(edited.clone()))>
-                        "Edit"
-                    </button>
-                    <button
-                        type="button"
+                    />
+                    <IconButton
+                        tip="Edit"
+                        icon=Icon::Pen
+                        on:click=move |_| edit(Some(edited.clone()))
+                    />
+                    <IconButton
+                        tip="Delete"
+                        icon=Icon::Trash
+                        class="icon-btn icon-btn--danger"
                         on:click=move |_| if let Some(id) = id {
                             run(Box::pin(host::delete_rule(id)));
                         }
-                    >
-                        "Delete"
-                    </button>
+                    />
                 </span>
             </li>
         }

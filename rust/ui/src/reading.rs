@@ -6,7 +6,7 @@ use crate::{
     draft::Reply,
     format::{self, Local},
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     invite::{InviteCard, calendar_file},
     list::Chips,
     privacy,
@@ -247,35 +247,56 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
     });
     view! {
         <div class="thread-msg__actions">
-            <button
-                type="button"
-                class="thread-msg__action"
-                aria-label="Reply"
-                aria-expanded=move || replying.get().to_string()
+            <IconButton
+                tip="Reply"
+                icon=Icon::Reply
+                attr:aria-expanded=move || replying.get().to_string()
                 on:click=move |_| replying.set(true)
-            >
-                <Glyph icon=Icon::Reply size=17 />
-            </button>
-            <Action name="Reply all" icon=Icon::ReplyAll run=move || {
-                mail.answer(id, Reply::All, String::new());
-            } />
-            <Action name="Forward" icon=Icon::Forward run=move || {
-                mail.answer(id, Reply::Forward, String::new());
-            } />
+            />
+            <IconButton
+                tip="Reply all"
+                icon=Icon::ReplyAll
+                on:click=move |_| {
+                    mail.answer(id, Reply::All, String::new());
+                }
+            />
+            <IconButton
+                tip="Forward"
+                icon=Icon::Forward
+                on:click=move |_| {
+                    mail.answer(id, Reply::Forward, String::new());
+                }
+            />
             <span class="thread-msg__gap"></span>
-            <Action name="Export" icon=Icon::Export run=move || {
-                mail.run(async move { host::export(id).await.map(|_| ()) });
-            } />
-            <Action name="Print" icon=Icon::Printer run=move || {
-                mail.run(host::print(id, images.get_untracked()));
-            } />
+            <IconButton
+                tip="Export"
+                icon=Icon::Export
+                on:click=move |_| {
+                    mail.run(async move { host::export(id).await.map(|_| ()) });
+                }
+            />
+            <IconButton
+                tip="Print"
+                icon=Icon::Printer
+                on:click=move |_| {
+                    mail.run(host::print(id, images.get_untracked()));
+                }
+            />
             <Show when=|| host::lone_message().is_none()>
-                <Action name="Open in window" icon=Icon::Window run=move || {
-                    mail.run(host::open_message(id));
-                } />
+                <IconButton
+                    tip="Open in window"
+                    icon=Icon::Window
+                    on:click=move |_| {
+                        mail.run(host::open_message(id));
+                    }
+                />
             </Show>
             <Show when=move || !words.with_value(Vec::is_empty)>
-                <Action name="Speed read" icon=Icon::Gauge run=move || speeding.set(true) />
+                <IconButton
+                    tip="Speed read"
+                    icon=Icon::Gauge
+                    on:click=move |_| speeding.set(true)
+                />
             </Show>
         </div>
         <Show when=move || speeding.get()>
@@ -284,21 +305,6 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
         <Show when=move || replying.get()>
             <QuickReply mail message=id open=replying />
         </Show>
-    }
-}
-
-/// An icon button. The style sheet shows its name next to it on hover and on focus.
-#[component]
-fn Action(name: &'static str, icon: Icon, run: impl Fn() + 'static) -> impl IntoView {
-    view! {
-        <button
-            type="button"
-            class="thread-msg__action"
-            aria-label=name
-            on:click=move |_| run()
-        >
-            <Glyph icon size=17 />
-        </button>
     }
 }
 
@@ -406,15 +412,10 @@ fn Attachment(file: AttachmentMeta) -> impl IntoView {
             {file.size.map(|size| view! {
                 <span class="attach-list__size">{format::bytes(size)}</span>
             })}
-            <button
-                type="button"
-                class="attach-list__save"
-                aria-label=label
-                disabled=busy
-                on:click=save
-            >
-                {move || if busy.get() { "Saving…" } else { "Download" }}
-            </button>
+            <Show when=move || busy.get()>
+                <span class="attach-list__size" role="status">"Saving…"</span>
+            </Show>
+            <IconButton tip="Download" icon=Icon::Download label disabled=busy on:click=save />
             {move || error.get().map(|text| view! { <span role="alert">{text}</span> })}
         </li>
     }

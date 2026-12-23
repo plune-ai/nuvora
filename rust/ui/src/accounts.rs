@@ -8,7 +8,7 @@ use crate::{
     format,
     help::HelpWindow,
     host,
-    icons::{Glyph, Icon},
+    icons::{Glyph, Icon, IconButton},
     keys::KeysWindow,
     modal::Modal,
     rules::RulesWindow,
@@ -703,15 +703,13 @@ fn Entry(mail: Mail, connection: RwSignal<Connection>, id: i64) -> impl IntoView
         }
         .into_any(),
         None => view! {
-            <button
-                type="button"
-                class="acct-btn"
-                aria-label=format!("Change the password: {email}")
+            <IconButton
+                tip="Change password"
+                icon=Icon::Lock
+                label=format!("Change the password: {email}")
                 disabled=busy
                 on:click=move |_| step.set(Step::Password)
-            >
-                "Change password"
-            </button>
+            />
         }
         .into_any(),
     };
@@ -789,15 +787,13 @@ fn Entry(mail: Mail, connection: RwSignal<Connection>, id: i64) -> impl IntoView
                     <span class="acct-row__meta">{format!("{name} · {folders}")}</span>
                 </span>
                 {repair}
-                <button
-                    type="button"
-                    class="acct-btn"
-                    aria-label=format!("Remove {email}")
+                <IconButton
+                    tip="Remove"
+                    icon=Icon::Trash
+                    label=format!("Remove {email}")
                     disabled=busy
                     on:click=move |_| step.set(Step::Remove)
-                >
-                    "Remove…"
-                </button>
+                />
             </div>
             {move || problem.get().map(|text| view! { <p class="acct-row__hint">{text}</p> })}
             {form}
