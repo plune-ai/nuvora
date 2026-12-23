@@ -470,6 +470,17 @@ pub struct Signature {
     pub is_default: bool,
 }
 
+/// A text that a person writes once and puts into messages. `{fields}` in it are filled in then.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Template {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub name: String,
+    /// For a message that has no subject yet.
+    pub subject: String,
+    pub text: String,
+}
+
 /// Pictures that only tell the sender that the message was opened.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Trackers {

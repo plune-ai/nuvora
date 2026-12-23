@@ -15,6 +15,7 @@ use crate::{
     settings::SettingsWindow,
     setup::{self, Field, Form, Origin},
     signatures::SignaturesWindow,
+    templates::TemplatesWindow,
     theme::Theme,
 };
 use leptos::{html, prelude::*, task::spawn_local};
@@ -32,6 +33,7 @@ pub enum Window {
     /// Keyboard shortcuts.
     Keys,
     Signatures,
+    Templates,
     Contacts,
     Rules,
     Apps,
@@ -73,6 +75,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Closed => ().into_any(),
         Window::Keys => view! { <KeysWindow mail leave=close /> }.into_any(),
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
+        Window::Templates => view! { <TemplatesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Settings => view! { <SettingsWindow leave=close /> }.into_any(),

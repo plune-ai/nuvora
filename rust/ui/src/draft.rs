@@ -21,6 +21,8 @@ pub struct Draft {
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
     pub signature: Signed,
+    /// The fields that came with templates and wait for a person: `{month}`.
+    pub blanks: Vec<String>,
     /// The stored draft that a newly saved one replaces.
     pub origin: Option<i64>,
     /// What a person should know before they go on.
@@ -111,6 +113,7 @@ impl Draft {
             origin: (!stored.partial).then_some(id),
             note: stored.partial.then_some(PARTIAL),
             signature: Signed::Without,
+            blanks: Vec::new(),
         }
     }
 
@@ -136,6 +139,7 @@ impl Draft {
             origin,
             note: None,
             signature: Signed::Without,
+            blanks: Vec::new(),
         }
     }
 
@@ -232,7 +236,7 @@ impl Draft {
 /// How mail programs know a signature (RFC 3676).
 const SEPARATOR: &str = "\n\n-- \n";
 
-fn recipients(list: &str) -> Vec<String> {
+pub fn recipients(list: &str) -> Vec<String> {
     list.split([',', ';', '\n'])
         .map(str::trim)
         .filter(|address| !address.is_empty())

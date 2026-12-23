@@ -104,6 +104,45 @@
     await until('the composer to close', () => !one('.compose__form'))
   }
 
+  // A message does not leave while a field of its template is empty.
+  async function useTemplate() {
+    await click('the compose button', () => one('.inbox-header__compose:not(:disabled)'))
+    await type('#compose-to', 'Ann Example <ann@example.test>')
+    await click('the templates', () => named('.compose__attach', 'Template…'))
+    await click('the way to the editor', () => named('.inbox-ctxmenu__item', 'Edit templates…'))
+    await click('the new template', () => named('.templates__new', 'New template'))
+    await until('the template editor', () => one('.templates__editor'))
+    const [name, subject] = all('.templates__editor input')
+    name.value = 'Invoice sent'
+    subject.value = 'Invoice for {month}'
+    for (const field of [name, subject]) field.dispatchEvent(new Event('input', { bubbles: true }))
+    await type('.templates__editor textarea', 'Hello , for {month}.')
+    one('.templates__editor textarea').setSelectionRange(6, 6)
+    named('.templates__field', 'First name').click()
+    one('.templates__editor .compose__send').click()
+    await until('the template', () => named('.templates .rules__item-name', 'Invoice sent'))
+    one('.templates .compose__close').click()
+    await until('the templates to close', () => !one('.templates'))
+    named('.compose__attach', 'Template…').click()
+    await click('the template in the list', () => named('.inbox-ctxmenu__item', 'Invoice sent'))
+    const text = one('.compose__form .compose__body')
+    await until('the text of the template', () => text.value === 'Hello Ann, for {month}.')
+    await until('the note', () =>
+      named('.compose__form [role="status"]', 'Fill in {month} before sending.')
+    )
+    one('.compose__form .compose__send').click()
+    await until('the empty field', () => {
+      const chosen = text.value.slice(text.selectionStart, text.selectionEnd)
+      return document.activeElement === text && chosen === '{month}'
+    })
+    await type('.compose__form .compose__body', 'Hello Ann, for May.')
+    await type('.compose__form input.compose__input[type="text"]', 'Invoice for May')
+    await until('the note to go', () => !one('.compose__form [role="status"]'))
+    one('.compose__close').click()
+    await click('the discard button', () => named('.compose__footer button', 'Discard'))
+    await until('the composer to close', () => !one('.compose__form'))
+  }
+
   // The sender of a received message is a contact, and a group is enough to write to its people.
   async function completeRecipient() {
     await click('the contacts', () => named('.sidebar__label', 'Contacts'))
@@ -216,6 +255,7 @@
     await addApp()
     await completeRecipient()
     await addSignature()
+    await useTemplate()
     await compose('Smoke draft', 'Not finished yet.')
     one('.compose__save-draft').click()
     await until('the draft to be saved', () => !one('.compose__form'))

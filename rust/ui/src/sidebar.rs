@@ -170,12 +170,13 @@ pub fn Sidebar(mail: Mail, theme: RwSignal<Theme>) -> impl IntoView {
     }
 }
 
-const WINDOWS: [(Window, Icon, &str); 11] = [
+const WINDOWS: [(Window, Icon, &str); 12] = [
     (Window::List, Icon::User, "Accounts"),
     (Window::Add, Icon::Plus, "Add account…"),
     (Window::Contacts, Icon::People, "Contacts"),
     (Window::Rules, Icon::Filter, "Rules"),
     (Window::Signatures, Icon::Pen, "Signatures"),
+    (Window::Templates, Icon::File, "Templates"),
     (Window::Apps, Icon::Monitor, "Apps…"),
     (Window::Import, Icon::Download, "Import…"),
     (Window::Backup, Icon::Box, "Backup…"),

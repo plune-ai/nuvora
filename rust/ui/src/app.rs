@@ -20,8 +20,8 @@ use crate::{
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
     AppUnread, AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged, InboxRow,
-    LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature, UnsentSend,
-    WebApp,
+    LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature, Template,
+    UnsentSend, WebApp,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -80,6 +80,7 @@ pub struct Mail {
     pub replying: RwSignal<Option<i64>>,
     pub keys: RwSignal<Keys>,
     pub signatures: RwSignal<Vec<Signature>>,
+    pub templates: RwSignal<Vec<Template>>,
     pub contacts: RwSignal<Vec<Contact>>,
     pub rules: RwSignal<Vec<Rule>>,
     pub apps: RwSignal<Vec<WebApp>>,
@@ -127,6 +128,7 @@ impl Mail {
             replying: RwSignal::new(None),
             keys: RwSignal::new(keys::load()),
             signatures: RwSignal::default(),
+            templates: RwSignal::default(),
             contacts: RwSignal::default(),
             rules: RwSignal::default(),
             apps: RwSignal::default(),
@@ -427,6 +429,7 @@ pub fn App() -> impl IntoView {
     });
     mail.load_accounts();
     mail.load_signatures();
+    mail.load_templates();
     mail.load_rules();
     mail.load_apps();
     let alone = host::lone_message();

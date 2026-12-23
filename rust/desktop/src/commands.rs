@@ -13,7 +13,7 @@ use nuvora_core::{
         FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
         MailAccount, ManualAccount, MessageBody, OnlineCalendar, PickedFile, Removed, ReplyContext,
         Rsvp, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature,
-        UnsentSend,
+        Template, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -919,6 +919,31 @@ pub fn save_signature(mail: State<'_, Mail>, mut signature: Signature) -> Result
 pub fn delete_signature(mail: State<'_, Mail>, id: i64) -> Result<()> {
     mail.engine
         .store(|store| store.delete_signature(id))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_templates(mail: State<'_, Mail>) -> Result<Vec<Template>> {
+    mail.engine.store(|store| store.templates()).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn save_template(mail: State<'_, Mail>, mut template: Template) -> Result<()> {
+    if template.text.trim().is_empty() {
+        return Err("Write something in the template first.".into());
+    }
+    if template.name.trim().is_empty() {
+        template.name = "Untitled template".into();
+    }
+    mail.engine
+        .store(|store| store.save_template(&template))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn delete_template(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine
+        .store(|store| store.delete_template(id))
         .map_err(text)
 }
 

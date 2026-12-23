@@ -6,7 +6,7 @@ use nuvora_core::{
         AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, DriveFile,
         FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody,
         PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature,
-        UnsentSend, WebApp,
+        Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -79,6 +79,8 @@ struct Arguments {
     images: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<Signature>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template: Option<Template>,
     #[serde(skip_serializing_if = "Option::is_none")]
     contact: Option<Contact>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -542,6 +544,26 @@ pub async fn delete_signature(id: i64) -> Answer<()> {
         ..Arguments::default()
     };
     call("delete_signature", arguments).await
+}
+
+pub async fn templates() -> Answer<Vec<Template>> {
+    call("list_templates", Arguments::default()).await
+}
+
+pub async fn save_template(template: Template) -> Answer<()> {
+    let arguments = Arguments {
+        template: Some(template),
+        ..Arguments::default()
+    };
+    call("save_template", arguments).await
+}
+
+pub async fn delete_template(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("delete_template", arguments).await
 }
 
 /// Show a message in a window of its own.
