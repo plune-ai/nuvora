@@ -1458,29 +1458,70 @@ p.rules__status {
   font-size: 12px;
 }
 
-/* Reply / Reply all / Forward action bar on the open message (#158). */
+/* What can be done with the open message: icons, with the answers first. */
 .thread-msg__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 0 12px;
+  align-items: center;
+  gap: 2px;
+  margin-left: -8px;
+  padding: 0 0 10px;
+}
+
+.thread-msg__gap {
+  width: 1px;
+  height: 18px;
+  margin: 0 8px;
+  background: var(--nv-border-strong);
 }
 
 .thread-msg__action {
+  position: relative;
   flex: 0 0 auto;
-  padding: 5px 14px;
-  border: 1px solid var(--nv-border-strong);
-  border-radius: var(--nv-radius-pill);
-  background: var(--nv-raised);
-  color: var(--nv-action);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: var(--nv-radius-md);
+  background: transparent;
+  color: var(--nv-text-muted);
   cursor: pointer;
 }
 
-.thread-msg__action:hover {
+.thread-msg__action:hover,
+.thread-msg__action[aria-expanded='true'] {
   background: var(--nv-hover);
+  color: var(--nv-action);
+}
+
+/* The name of the icon. It waits a moment, so that passing over the row shows nothing. */
+.thread-msg__action::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-text);
+  color: var(--nv-surface);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.thread-msg__action:hover::after,
+.thread-msg__action:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease) 250ms;
 }
 
 /* ---- Message body (sandboxed iframe) ---------------------------------- */
@@ -1505,6 +1546,17 @@ p.rules__status {
   color: var(--nv-text-muted);
   font-size: 13px;
   border-bottom: 1px solid var(--nv-border);
+}
+
+/* Two answers to one question stay side by side. */
+.msg-body__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.msg-body__choices .msg-body__show {
+  margin-left: 0;
 }
 
 .msg-body__show {
