@@ -5,8 +5,8 @@ use nuvora_core::{
     view::{
         AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, DriveFile,
         FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody,
-        PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend,
-        WebApp,
+        PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature,
+        UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -83,6 +83,8 @@ struct Arguments {
     contact: Option<Contact>,
     #[serde(skip_serializing_if = "Option::is_none")]
     rule: Option<Rule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ids: Option<Vec<i64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -438,6 +440,19 @@ pub async fn take_invitation(attachment: i64, answer: Option<Rsvp>) -> Answer<()
         ..Arguments::default()
     };
     call("take_invitation", arguments).await
+}
+
+/// What a person has chosen, and whether there is a tray.
+pub async fn settings() -> Answer<(Settings, bool)> {
+    call("settings", Arguments::default()).await
+}
+
+pub async fn save_settings(settings: Settings) -> Answer<()> {
+    let arguments = Arguments {
+        settings: Some(settings),
+        ..Arguments::default()
+    };
+    call("save_settings", arguments).await
 }
 
 pub async fn rules() -> Answer<Vec<Rule>> {

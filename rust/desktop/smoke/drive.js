@@ -152,6 +152,17 @@
     )
   }
 
+  const notify = () => all('.settings-modal .switch')[1]
+
+  // The choice stays for the second launch.
+  async function chooseSettings() {
+    await click('the settings', () => named('.sidebar__label', 'Settings'))
+    await until('the choices', () => notify()?.checked && !notify().disabled)
+    notify().click()
+    await until('the choice', () => !notify().checked)
+    one('.compose__close').click()
+  }
+
   // It stays for the second launch. Its window is not opened: there is no network here.
   async function addApp() {
     await click('the apps', () => named('.sidebar__label', 'Apps…'))
@@ -201,6 +212,7 @@
     await showing('Design review')
 
     await sortMail()
+    await chooseSettings()
     await addApp()
     await completeRecipient()
     await addSignature()
@@ -337,6 +349,10 @@
   }
 
   async function secondLaunch() {
+    await click('the settings', () => named('.sidebar__label', 'Settings'))
+    await until('the choice of the first launch', () => notify()?.disabled === false)
+    if (notify().checked) throw new Error('the settings were not kept')
+    one('.compose__close').click()
     await showing('Design review', 'Old mailbox')
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')

@@ -25,6 +25,7 @@ mod reading;
 mod rules;
 mod search;
 mod select;
+mod settings;
 mod setup;
 mod sidebar;
 mod signatures;

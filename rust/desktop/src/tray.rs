@@ -1,9 +1,12 @@
 //! The icon in the tray, and what happens when the window of the mail is closed.
 
-use crate::{commands::Mail, windows};
+use crate::{
+    commands::{Mail, text},
+    windows,
+};
 use nuvora_core::view::Settings;
 use tauri::{
-    AppHandle, Manager, WindowEvent,
+    AppHandle, Manager, State, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -50,7 +53,19 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn settings(app: &AppHandle) -> Settings {
+/// What a person has chosen, and whether this system has a tray.
+#[tauri::command(async)]
+pub fn settings(app: AppHandle) -> (Settings, bool) {
+    (chosen(&app), app.tray_by_id(ID).is_some())
+}
+
+#[tauri::command(async)]
+pub fn save_settings(mail: State<'_, Mail>, settings: Settings) -> Result<(), String> {
+    let saved = mail.engine.store(|store| store.save_settings(settings));
+    saved.map_err(text)
+}
+
+pub fn chosen(app: &AppHandle) -> Settings {
     let mail = app.state::<Mail>();
     let settings = mail.engine.store(|store| store.settings());
     settings.unwrap_or_default()
@@ -60,7 +75,7 @@ pub fn settings(app: &AppHandle) -> Settings {
 /// the tray there would be no way back to it.
 pub fn on_close(app: &AppHandle, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event
-        && settings(app).keep_running
+        && chosen(app).keep_running
         && app.tray_by_id(ID).is_some()
         && let Some(window) = app.get_webview_window(windows::MAIN)
         && window.hide().is_ok()

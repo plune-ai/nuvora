@@ -12,6 +12,7 @@ use crate::{
     keys::KeysWindow,
     modal::Modal,
     rules::RulesWindow,
+    settings::SettingsWindow,
     setup::{self, Field, Form, Origin},
     signatures::SignaturesWindow,
     theme::Theme,
@@ -36,6 +37,7 @@ pub enum Window {
     Apps,
     Import,
     Backup,
+    Settings,
     Help,
 }
 
@@ -73,6 +75,7 @@ pub fn AccountWindow(mail: Mail, connection: RwSignal<Connection>) -> impl IntoV
         Window::Signatures => view! { <SignaturesWindow mail leave=close /> }.into_any(),
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
+        Window::Settings => view! { <SettingsWindow leave=close /> }.into_any(),
         Window::Help => view! { <HelpWindow leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Import => view! { <ImportWindow mail leave=close /> }.into_any(),
