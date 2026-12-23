@@ -12,6 +12,7 @@ which is [Leptos](https://leptos.dev) compiled to WebAssembly.
 It works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending now
 or later, drafts, labels, snooze, folders, rules, contacts, signatures, printing, import and backup.
 The calendar keeps events and answers invitations, but does not sync with an online calendar yet.
+Notifications tell about new mail while the window is not in front.
 Still missing: files from Google Drive, the tray, and taking over the profile of the earlier
 Electron app.
 

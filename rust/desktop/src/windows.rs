@@ -15,6 +15,7 @@ pub const PRINT: &str = "print";
 const PRINT_LABEL: &str = "print-";
 
 const PAGE: &str = "index.html";
+pub const MAIN: &str = "main";
 
 pub struct Profile(pub PathBuf);
 
@@ -87,6 +88,24 @@ fn letter(url: &Url) -> Letter {
         to: url.path().replace("%20", " ").replace("%40", "@"),
         subject: subject.map(|(_, value)| value.into_owned()),
     }
+}
+
+/// A person is looking at the mail now.
+pub fn in_front(app: &AppHandle) -> bool {
+    let windows = app.webview_windows();
+    let mut ours = windows
+        .iter()
+        .filter(|(label, _)| *label == MAIN || label.starts_with("message-"));
+    ours.any(|(_, window)| window.is_focused().unwrap_or(false))
+}
+
+/// Bring the mail forward. Returns `false` when its window is closed and only others are open.
+pub fn show_mail(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return false;
+    };
+    let shown = window.show().and_then(|()| window.unminimize());
+    shown.and_then(|()| window.set_focus()).is_ok()
 }
 
 /// Show a message in a window of its own, or bring that window forward.
@@ -202,7 +221,7 @@ const PRINT_STYLE: &str = "@page{margin:16mm}\
     header p{margin:4px 0 12px}img{max-width:100%;height:auto}table{max-width:100%}\
     pre{white-space:pre-wrap;font:inherit;margin:0}";
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;")
 }
 

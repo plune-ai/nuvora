@@ -179,7 +179,7 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     events::forward(app.handle().clone(), &engine);
     tauri::async_runtime::block_on(async { engine.run() })?;
 
-    let mut main = windows::window(app, "main", &profile)
+    let mut main = windows::window(app, windows::MAIN, &profile)
         .title("Nuvora")
         .inner_size(1280.0, 800.0)
         .min_inner_size(360.0, 480.0);
