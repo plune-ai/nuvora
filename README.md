@@ -21,7 +21,7 @@ window is closed.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
 Still missing from the earlier Electron app: the AI assistant, and taking over its profile.
 
-There are no published installers yet. The plan is in the
+Installers are on the [releases page](https://github.com/plune-ai/nuvora/releases). The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
 
 The site is in [`site`](site/README.md), with a user guide that says what is where in the app.
