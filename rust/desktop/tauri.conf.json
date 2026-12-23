@@ -1,6 +1,7 @@
 {
   "productName": "Nuvora",
   "version": "0.1.0",
+  "mainBinaryName": "nuvora",
   "identifier": "ai.plune.nuvora.rust-preview",
   "build": {
     "frontendDist": "./renderer-dist"
@@ -20,7 +21,15 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["../../build/icon.png", "../../build/icon.ico"]
+    "active": true,
+    "icon": ["../../build/icon.png", "../../build/icon.ico", "../../build/icon.icns"],
+    "category": "Productivity",
+    "shortDescription": "Email without noise",
+    "longDescription": "All your accounts, calendar, and replies in one calm workspace.",
+    "copyright": "© plune-ai",
+    "license": "GPL-3.0-or-later",
+    "homepage": "https://github.com/plune-ai/nuvora",
+    "macOS": { "signingIdentity": "-" },
+    "windows": { "webviewInstallMode": { "type": "embedBootstrapper" } }
   }
 }

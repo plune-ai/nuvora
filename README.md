@@ -21,7 +21,7 @@ Still missing: a window for the settings, and taking over the profile of the ear
 The Electron app no longer starts from this repository. Its mail code stays in `src/` with its tests
 until the last of it is replaced.
 
-There are no installers yet. The plan is in the
+There are no published installers yet. The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
 
 ## Run it
@@ -39,6 +39,18 @@ cargo run -p nuvora-desktop
 `cargo xtask ui` builds the interface into the app. Run it again after a change in `rust/ui`.
 
 Set `NUVORA_PROFILE` to a directory to use a separate profile.
+
+## Build an installer
+
+```sh
+cd rust
+cargo xtask ui
+cd desktop
+npx @tauri-apps/cli@2.13.1 build --bundles nsis -- --locked
+```
+
+`nsis` is for Windows; take `dmg` on macOS and `deb` or `appimage` on Linux. The file is in
+`rust/target/release/bundle`. It is not signed, so the system warns about it.
 
 ## Check it
 
