@@ -1147,7 +1147,17 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
             let doc =
                 r#"{"id":"doc","name":"Plan","mimeType":"application/vnd.google-apps.document"}"#;
             let path = target.split('?').next().unwrap();
+            let asked_for_it = {
+                let before = asked.lock().unwrap();
+                before.iter().filter(|before| **before == target).count()
+            };
             let (status, body) = match path {
+                // The third time, the rest of an address book does not come.
+                "/v1/people/me/connections" | "/v1.0/me/contacts"
+                    if asked_for_it > 2 && target.contains("=2") =>
+                {
+                    (503, "{}".to_owned())
+                }
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
                 "/drive/v3/files/doc" => (200, doc.to_owned()),
@@ -1391,6 +1401,9 @@ async fn an_address_book_online_comes_whole_and_leaves_with_its_access() {
         world.secrets.save(&key, &access).unwrap();
         assert!(engine.refresh_contacts(account).await.unwrap());
         assert!(engine.refresh_contacts(account).await.unwrap());
+        assert_eq!(addresses(account), expected);
+        // Half of the list would say that the others are gone.
+        assert!(engine.refresh_contacts(account).await.is_err());
         assert_eq!(addresses(account), expected);
         engine.disconnect_contacts(account).await.unwrap();
         assert!(addresses(account).is_empty());
