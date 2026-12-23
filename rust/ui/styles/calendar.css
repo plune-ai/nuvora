@@ -352,10 +352,6 @@ button.cal-card--online:hover {
   background: var(--nv-sunken);
 }
 
-.cal-card--past {
-  opacity: 0.6;
-}
-
 .cal-card__meta {
   display: flex;
   align-items: center;
@@ -376,6 +372,12 @@ button.cal-card--online:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Dimmed by colour: opacity would take the small text under 4.5:1. */
+.cal-card--past .cal-card__title,
+.cal-card--allday.cal-card--past .cal-card__meta {
+  color: var(--nv-text-muted);
 }
 
 .cal-card--cancelled .cal-card__title {

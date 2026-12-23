@@ -1422,7 +1422,7 @@ p.rules__status {
 
 .thread-msg__time {
   flex: 0 0 auto;
-  color: var(--nv-text-faint);
+  color: var(--nv-text-muted);
   font-size: 12px;
 }
 
@@ -1593,6 +1593,11 @@ p.rules__status {
 .msg-row--selected:hover {
   background: var(--nv-selected);
   box-shadow: inset 0 0 0 1px var(--nv-highlight);
+}
+
+/* The faint ink is under 4.5:1 on this ground. */
+.msg-row--selected .msg-row__time {
+  color: var(--nv-text-muted);
 }
 
 /* ---- Compose (#157) --------------------------------------------------- */

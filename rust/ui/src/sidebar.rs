@@ -202,15 +202,20 @@ fn Item(
             class="sidebar__item"
             class=("sidebar__item--active", active)
             aria-current=move || active.get().then_some("true")
-            aria-label=move || {
-                (count.get() > 0).then(|| format!("{}, {} {counts}", label.get(), count.get()))
-            }
             on:click=move |_| mail.show(scope)
         >
             {children()}
             <span class="sidebar__label">{label}</span>
             {move || {
-                (count.get() > 0).then(|| view! { <span class="sidebar__badge">{count.get()}</span> })
+                (count.get() > 0).then(|| view! {
+                    <span
+                        class="sidebar__badge"
+                        role="img"
+                        aria-label=format!("{} {counts}", count.get())
+                    >
+                        {count.get()}
+                    </span>
+                })
             }}
         </button>
     }
