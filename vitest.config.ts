@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config'
 // `--experimental-sqlite` flag, so pass it to the test worker processes. Harmless
 // on newer Node where the flag is a no-op.
 export default defineConfig({
-  // Mirror the electron-vite `@shared`/`@main` aliases so tests can import main
+  // Mirror the `@shared`/`@main` paths of tsconfig.json so tests can import main
   // modules that reference the cross-process IPC contract (`@shared/ipc`) and the
   // main-side IPC helpers (`@main/ipc`, used by the account handlers).
   resolve: {
@@ -17,9 +17,6 @@ export default defineConfig({
     pool: 'forks',
     poolOptions: {
       forks: { execArgv: ['--experimental-sqlite'] }
-    },
-    // The Playwright specs under e2e/ run in Electron via `npm run test:e2e`, not here —
-    // without this exclusion Vitest picks up `*.spec.ts` and crashes on its test API.
-    exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**']
+    }
   }
 })

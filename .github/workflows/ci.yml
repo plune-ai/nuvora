@@ -33,37 +33,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      # `npm ci` runs the `postinstall` electron-rebuild, so native modules
-      # (better-sqlite3) are built against Electron before typecheck/build.
-      - run: npm ci
+      # The tests use the SQLite of Node, so no native module has to be built.
+      - run: npm ci --ignore-scripts
 
       - run: npm run lint
 
       - run: npm run typecheck
 
       - run: npm test
-
-      - run: npm run build
-
-  # E2E smoke (#62): the Electron app boots and its shell works. Linux only —
-  # xvfb provides the display; Windows E2E would double the minutes for the same signal.
-  e2e:
-    name: e2e
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LABELS_BROWSER || '["ubuntu-latest"]') }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      # The E2E app instance loads the production bundle (out/), like a packaged run.
-      - run: npm run build
-
-      - run: npx playwright install --with-deps chromium
-
-      - run: xvfb-run -a npx playwright test

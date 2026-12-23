@@ -144,8 +144,8 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
 
 /// What the servers must hold after the first launch.
 fn delivered(servers: &Servers) -> Result<(), String> {
-    // The new interface has answered an invitation as well.
-    let expected = 1 + usize::from(std::env::args().any(|argument| argument == "--new-ui"));
+    // The message, and the answer to the invitation.
+    let expected = 2;
     let accepted = || servers.smtp.state().accepted.len();
     for _ in 0..100 {
         if accepted() < expected {

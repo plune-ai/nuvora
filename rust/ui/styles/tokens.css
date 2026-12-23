@@ -1,0 +1,180 @@
+/*
+ * Nuvora design tokens — the single source of colour, radius, elevation and motion
+ * for the whole interface (onboarding included), from the Nuvora Design System
+ * (the `tokens/` folders under `docs/Nuvora-design/_ds/`) and the dark token table in
+ * `docs/Nuvora-design/01 Dark Theme.dc.html`. Never spell a glob or a star-slash inside this
+ * comment: it closes the comment early, and the prose after it swallows the `:root` block below
+ * into an invalid selector — the light theme then loses every token at once, silently.
+ *
+ * They live on `:root`, not on `.inbox-app`, because onboarding renders outside the
+ * inbox shell and reads the same names. The dark block keys off `data-theme`, which
+ * `theme.rs` stamps before the first render and rewrites afterwards
+ * (system → light → dark).
+ *
+ * Three background layers, in order of elevation: window → bg → surface → raised.
+ * Light separates them with 1px borders; dark keeps the borders *and* steps the value,
+ * because shadow carries no separation on a dark ground.
+ *
+ * Fonts: `--nv-font-sans` names Inter first, but no Inter file ships with the app, so it
+ * falls through to the platform sans only for a glyph the vendored subsets miss. The woff2
+ * files are vendored (ui/fonts/, latin + Cyrillic, the four weights the DS uses — see
+ * fonts.css): what the CSP blocks is the DS's Google Fonts *import* — `font-src 'self' data:`
+ * (rust/desktop/tauri.conf.json) — and a local-first mail client should not phone a CDN on every
+ * launch anyway. Vendoring was the fix, not widening the CSP.
+ */
+
+:root {
+  /* Native UI — date/time inputs, <select> and its dropdown, checkboxes, scrollbars — follows
+     this, not the token set: without it every one of them stays light while the app is dark.
+     The email iframe pins its own `color-scheme: light` (reading.rs), so mail is unaffected. */
+  color-scheme: light;
+
+  /* Surfaces */
+  --nv-window: #e9edf4;
+  --nv-bg: #f4f6fa;
+  --nv-surface: #ffffff;
+  --nv-raised: #ffffff;
+  --nv-sunken: #edf0f5;
+
+  /* Ink */
+  --nv-text: #0b141c;
+  --nv-text-muted: #5b6672;
+  /* Deviation from the DS palette, taken in favour of legibility: ink-500 (#7a8592) measures
+     3.75:1 on --nv-surface and 3.47:1 on --nv-bg, under the 4.5:1 this app asks of real text —
+     and this token carries real text (row timestamps, sidebar section titles, ~29 sites).
+     Darkened until it clears 4.5:1 on --nv-bg, the layer most of it sits on: 4.93:1 on
+     --nv-surface, 4.55:1 on --nv-bg, 4.20:1 on --nv-window (seams only, no text there).
+     The dark counterpart already passes (4.71:1 on --nv-raised … 5.92:1 on --nv-window). */
+  --nv-text-faint: #65727e;
+  --nv-on-accent: #ffffff;
+
+  /* Lines */
+  --nv-border: #ebeef2;
+  --nv-border-strong: #dee3e9;
+
+  /* Action (blue) — `action` is the ink (links, active labels, event dots),
+     `action-solid` the filled-button ground. One token in light; they split in dark. */
+  --nv-action: #275ee4;
+  --nv-action-solid: #275ee4;
+  --nv-action-hover: #3b6bff;
+
+  /* States */
+  --nv-hover: #edf0f5;
+  --nv-selected: #eef2fe;
+  --nv-highlight: #d6e1fb;
+
+  /* Semantic accents — one saturated accent per screen region, never decoration. */
+  --nv-privacy: #07a968;
+  --nv-privacy-bg: #ebf8f1;
+  /* The attachment chip's orange. The indicator that should wear it is still drawn grey. */
+  --nv-attachment: #fe8226;
+  --nv-attention: #e8690f;
+  --nv-attention-bg: #feefdd;
+  /* Alerts only. Light uses red-600, not red-500: #ff353d is 3.2:1 on white and
+     every use here is text or a border. */
+  --nv-danger: #e22c36;
+  --nv-danger-bg: #ffeff0;
+
+  /* AI — violet is reserved for AI features only, never decoration. */
+  --nv-ai: #7c5cfc;
+  --nv-ai-bg: #f1ecfe;
+
+  /* Ink — text set in an accent hue. The accent itself is tuned for icons and borders (3:1) and
+     fails 4.5:1 as text in light: privacy 2.79:1 on its tint, attention 2.88:1, ai 3.79:1,
+     danger 4.06:1. Each ink is the same hue, darkened until it clears 4.5:1 on its own tint,
+     on --nv-surface and on --nv-bg: 4.75 / 4.65 / 4.68 / 4.68:1 on the tint. Dark needs no
+     second value — the lifted accents already pass — so the dark block repeats them. */
+  --nv-privacy-ink: #057d4d;
+  --nv-attention-ink: #b0500b;
+  --nv-ai-ink: #6d51de;
+  --nv-danger-ink: #d02832;
+  /* The label on an --nv-attachment tile. Graphite in both themes: white measures 2.49:1 on
+     the light orange and 1.97:1 on the dark one; graphite holds 7.46:1 and 9.41:1. */
+  --nv-on-attachment: #0b141c;
+
+  /* Account hues (`account_colour` in format.rs) — eight calm, distinct grounds for avatar
+     monograms, label chips and row stripes. Every one carries white ink (--nv-on-accent) at
+     10–14px, so every one clears AA against white: 4.65–4.74:1 measured. One set for both
+     themes, because the ink is white in both; against the darkest ground they sit on
+     (--nv-raised, dark) they still hold 3.2:1, so a chip keeps its edge. Decoration never
+     borrows a state colour: the AI violet and the alert red are deliberately absent. */
+  --nv-account-1: #4270cd; /* blue */
+  --nv-account-2: #258457; /* green */
+  --nv-account-3: #bb5632; /* rust */
+  --nv-account-4: #50802f; /* moss */
+  --nv-account-5: #b05098; /* plum */
+  --nv-account-6: #227e92; /* teal */
+  --nv-account-7: #936e18; /* gold */
+  --nv-account-8: #667687; /* slate */
+
+  /* Radius — cards 16, panels 20, controls 10, chips 8, primary CTAs pill. */
+  --nv-radius-xs: 6px;
+  --nv-radius-sm: 8px;
+  --nv-radius-md: 10px;
+  --nv-radius-lg: 16px;
+  --nv-radius-xl: 20px;
+  --nv-radius-pill: 999px;
+
+  /* Elevation — flat cards use a border; shadow is for modals and menus only. */
+  --nv-shadow-sm: 0 2px 6px rgba(11, 20, 28, 0.07);
+  --nv-shadow-md: 0 8px 24px rgba(11, 20, 28, 0.08);
+  --nv-shadow-lg: 0 24px 56px rgba(11, 20, 28, 0.12);
+  --nv-scrim: rgba(11, 20, 28, 0.32);
+
+  /* Motion — 120–180ms ease, no bounce, no scale. */
+  --nv-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --nv-duration-fast: 120ms;
+
+  /* Type */
+  --nv-font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --nv-window: #0a0f14;
+  --nv-bg: #0f151c;
+  --nv-surface: #151d25;
+  --nv-raised: #1c2631;
+  --nv-sunken: #0c1218;
+
+  --nv-text: #e7edf4;
+  --nv-text-muted: #98a4b1;
+  --nv-text-faint: #84909d;
+  --nv-on-accent: #ffffff;
+
+  --nv-ai: #ac98ff; /* violet-600 lifted for dark (from the approved dark token table) */
+  --nv-ai-bg: #251f45;
+  --nv-border: #222c36;
+  --nv-border-strong: #2e3945;
+
+  /* The split the light theme does not need: lifted blue for ink (6.4:1 on the card),
+     a deeper blue for the filled button so a white label still holds 5.8:1. */
+  --nv-action: #8aaaff;
+  --nv-action-solid: #2f5fd0;
+  --nv-action-hover: #3f70e0;
+
+  --nv-hover: #1c2631;
+  --nv-selected: #1c2631;
+  --nv-highlight: #2a3a57;
+
+  --nv-privacy: #22ce8c;
+  --nv-privacy-bg: #0e241d;
+  --nv-attachment: #ffa35c;
+  --nv-attention: #ffa35c;
+  --nv-attention-bg: #2a1e12;
+  --nv-danger: #ff7b80;
+  --nv-danger-bg: #2b1518;
+
+  --nv-privacy-ink: #22ce8c;
+  --nv-attention-ink: #ffa35c;
+  --nv-ai-ink: #ac98ff;
+  --nv-danger-ink: #ff7b80;
+
+  /* Shadow separates nothing on a dark ground; it survives as the modal scrim only. */
+  --nv-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --nv-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --nv-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.55);
+  --nv-scrim: rgba(0, 0, 0, 0.55);
+}

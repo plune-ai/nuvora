@@ -37,7 +37,7 @@ jobs:
         with:
           workspaces: rust
       - run: cargo fmt --all --check
-      # The desktop crate embeds the built renderer; the `desktop` job covers it.
+      # The desktop crate embeds the built interface; the `desktop` job covers it.
       - run: cargo clippy --locked --workspace --exclude nuvora-desktop --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --exclude nuvora-desktop --all-features
 
@@ -54,7 +54,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -63,16 +62,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      # The Tauri host needs only the renderer bundle, not the Electron native modules.
-      - run: npm ci --ignore-scripts
-      - run: npx vite build --config vite.rust.config.mjs
+      # The desktop crate embeds the interface, so it is built first.
+      - run: cargo xtask ui
+        working-directory: rust
       - run: cargo clippy --locked --manifest-path rust/Cargo.toml -p nuvora-desktop --all-targets --all-features -- -D warnings
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-desktop.mjs
       - if: runner.os != 'Linux'
         run: node scripts/smoke-desktop.mjs
 
-  # The Rust store and the shipped Electron DAO must read one database the same way.
+  # The Rust store and the earlier TypeScript DAO must read one database the same way.
   parity:
     runs-on: ubuntu-latest
     timeout-minutes: 30

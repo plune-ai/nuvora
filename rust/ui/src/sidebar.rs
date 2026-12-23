@@ -40,8 +40,7 @@ pub fn lane_name(lane: Lane) -> (&'static str, Icon) {
     }
 }
 
-/// The lanes a person keeps in the sidebar: a JSON list of names, as the React interface
-/// stores it. An empty list is a choice too.
+/// The lanes a person keeps in the sidebar: a JSON list of names. An empty list is a choice too.
 fn load_lanes() -> Vec<Lane> {
     let stored = theme::storage()
         .and_then(|storage| storage.get_item(LANES_KEY).ok().flatten())

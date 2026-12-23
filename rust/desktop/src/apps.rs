@@ -175,7 +175,7 @@ mod tests {
         }
         let may = |url: &str| may_open(&url.parse().unwrap());
         assert!(may("https://a.test/") && may("about:blank"));
-        assert!(!may("http://tauri.localhost/ui/index.html"));
+        assert!(!may("http://tauri.localhost/index.html"));
         assert!(!may("tauri://localhost/") && !may("file:///c:/x"));
     }
 
