@@ -544,6 +544,18 @@ pub struct PickedFile {
     pub size: Option<i64>,
 }
 
+/// A file in Google Drive.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFile {
+    pub id: String,
+    pub name: String,
+    pub size: Option<i64>,
+    /// The ending of the file that a Google document becomes.
+    pub saved_as: Option<String>,
+    pub attachable: bool,
+}
+
 /// Where a message that is not delivered stands.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]

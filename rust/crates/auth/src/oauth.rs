@@ -49,6 +49,8 @@ pub struct Endpoints {
     pub client_secret: Option<String>,
     pub authorize: String,
     pub token: String,
+    /// Where the provider's web API lives.
+    pub api: String,
     pub scope: String,
     /// Google accepts only the IP literal here; Microsoft ignores the port only for the name.
     pub redirect_host: String,
@@ -76,6 +78,7 @@ impl Endpoints {
                 ),
                 authorize: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
+                api: "https://www.googleapis.com".into(),
                 scope: "https://mail.google.com/ openid email".into(),
                 redirect_host: "127.0.0.1".into(),
             },
@@ -87,6 +90,7 @@ impl Endpoints {
                 client_secret: None,
                 authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize".into(),
                 token: "https://login.microsoftonline.com/common/oauth2/v2.0/token".into(),
+                api: "https://graph.microsoft.com".into(),
                 scope: "https://outlook.office.com/IMAP.AccessAsUser.All \
                         https://outlook.office.com/SMTP.Send offline_access openid email profile"
                     .into(),
@@ -156,6 +160,9 @@ pub(crate) struct Tokens {
     pub access_token: String,
     pub refresh_token: Option<String>,
     pub expires_in: u64,
+    /// What was really allowed: a person can clear a checkbox on the page. Absent when it is
+    /// everything that was asked for (RFC 6749, section 5.1).
+    pub scope: Option<String>,
     id_token: Option<String>,
 }
 
@@ -177,6 +184,8 @@ impl fmt::Debug for SignedIn {
 pub(crate) async fn sign_in(
     endpoints: &Endpoints,
     provider: Provider,
+    // The address to offer on the page.
+    hint: Option<&str>,
     http: &reqwest::Client,
     open: impl FnOnce(&str) -> std::io::Result<()>,
 ) -> Result<SignedIn, Error> {
@@ -205,6 +214,9 @@ pub(crate) async fn sign_in(
     } else {
         page.query_pairs_mut()
             .append_pair("prompt", "select_account");
+    }
+    if let Some(hint) = hint {
+        page.query_pairs_mut().append_pair("login_hint", hint);
     }
     open(page.as_str()).map_err(|_| Error::BrowserFailed)?;
     let code = timeout(CONSENT_TIMEOUT, redirected(listener, state))

@@ -3,9 +3,10 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, FlagChanges,
-        Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
-        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend, WebApp,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, DriveFile,
+        FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody,
+        PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Signature, UnsentSend,
+        WebApp,
     },
 };
 use serde::{
@@ -98,6 +99,8 @@ struct Arguments {
     app: Option<WebApp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_id: Option<String>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -548,6 +551,34 @@ pub async fn delete_draft(message: i64) -> Answer<()> {
 
 pub async fn pick_attachments() -> Answer<Vec<PickedFile>> {
     call("pick_attachments", Arguments::default()).await
+}
+
+/// Ask for access to Google Drive in the browser. False when the person refuses.
+pub async fn connect_drive(account: i64) -> Answer<bool> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        ..Arguments::default()
+    };
+    call("connect_drive", arguments).await
+}
+
+/// Nothing, while there is no access.
+pub async fn drive_files(account: i64, query: String) -> Answer<Option<Vec<DriveFile>>> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        query: Some(query),
+        ..Arguments::default()
+    };
+    call("drive_files", arguments).await
+}
+
+pub async fn attach_drive_file(account: i64, file: String) -> Answer<Option<PickedFile>> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        file_id: Some(file),
+        ..Arguments::default()
+    };
+    call("attach_drive_file", arguments).await
 }
 
 /// How the host answers when something may fail for a reason that a person can fix.

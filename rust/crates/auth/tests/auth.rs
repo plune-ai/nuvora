@@ -1,7 +1,7 @@
 //! Sign-in and token refresh against a fake OAuth server and an in-memory secret store.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use nuvora_auth::{Auth, Endpoints, Error, Keyring, Provider, Secret, SecretStore};
+use nuvora_auth::{Auth, Endpoints, Error, Grant, Keyring, Provider, Secret, SecretStore};
 use nuvora_core::Credentials;
 use sha2::{Digest, Sha256};
 use std::{
@@ -42,7 +42,8 @@ impl SecretStore for Memory {
 
 type Form = HashMap<String, String>;
 
-/// Answers token requests with the queued replies and records the forms.
+/// Answers requests with the queued replies and records the forms. A request without a form is
+/// recorded as its first line and its token.
 struct Fake {
     url: String,
     forms: Arc<Mutex<Vec<Form>>>,
@@ -56,11 +57,15 @@ impl Fake {
         let (seen, mut replies) = (forms.clone(), VecDeque::from(replies));
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let body = request_body(&mut socket).await;
+                let (head, body) = request(&mut socket).await;
                 let form = reqwest::Url::parse(&format!("http://x/?{body}")).unwrap();
-                seen.lock()
-                    .unwrap()
-                    .push(form.query_pairs().into_owned().collect());
+                let mut form: Form = form.query_pairs().into_owned().collect();
+                if body.is_empty() {
+                    let token = head.lines().find(|line| line.starts_with("authorization:"));
+                    form.insert("line".into(), head.lines().next().unwrap().into());
+                    form.insert("token".into(), token.unwrap_or_default().into());
+                }
+                seen.lock().unwrap().push(form);
                 // Long enough for concurrent callers to pile up behind the first one.
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 let (status, body) = replies.pop_front().expect("one more token request");
@@ -83,6 +88,7 @@ impl Fake {
                 client_secret: Some("not-confidential".into()),
                 authorize: format!("{url}/authorize"),
                 token: format!("{url}/token"),
+                api: url.clone(),
                 scope: "mail openid".into(),
                 redirect_host: "127.0.0.1".into(),
             })
@@ -94,7 +100,7 @@ impl Fake {
     }
 }
 
-async fn request_body(socket: &mut TcpStream) -> String {
+async fn request(socket: &mut TcpStream) -> (String, String) {
     let mut bytes = Vec::new();
     loop {
         socket.read_buf(&mut bytes).await.unwrap();
@@ -106,7 +112,7 @@ async fn request_body(socket: &mut TcpStream) -> String {
                 .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
                 .map_or(0, |(_, value)| value.parse().unwrap());
             if body.len() >= length {
-                return body.to_owned();
+                return (head.to_owned(), body.to_owned());
             }
         }
     }
@@ -316,6 +322,83 @@ async fn passwords_are_returned_as_they_are_and_forgetting_removes_the_secret() 
     let error = broken.save(ME, secret).await.unwrap_err();
     assert_eq!(error.code(), "SECRETS_UNAVAILABLE");
     assert!(!error.to_string().contains("hunter2"));
+}
+
+const DRIVE: &str = "https://www.googleapis.com/auth/drive.readonly";
+
+fn given(tokens: String, scope: &str) -> String {
+    tokens.replacen('{', &format!(r#"{{"scope":"{scope}","#), 1)
+}
+
+async fn allow(auth: &Auth, account: &str) -> (Result<(), Error>, HashMap<String, String>) {
+    let mut asked = HashMap::new();
+    let answer = auth.allow(account, Grant::Drive, |page| {
+        asked = browser(page, |query| {
+            vec![format!("code=c&state={}", query["state"])]
+        });
+        Ok(())
+    });
+    (answer.await, asked)
+}
+
+#[tokio::test]
+async fn access_beyond_mail_is_asked_for_apart_and_leaves_the_sign_in_alone() {
+    let fake = Fake::start(vec![
+        (
+            "200",
+            given(
+                tokens("drive-1", Some("d"), 3600),
+                &format!("openid {DRIVE}"),
+            ),
+        ),
+        ("401", "{}".into()),
+        ("200", tokens("drive-2", None, 3600)),
+        ("200", "files".into()),
+        ("401", "{}".into()),
+        ("400", r#"{"error":"invalid_grant"}"#.into()),
+    ])
+    .await;
+    let secrets = stored("mail");
+    let auth = fake.auth(secrets.clone());
+    let path = ["files", "a/b?"];
+    let get = || auth.get(ME, Grant::Drive, &path, &[("q", "x y")]);
+    // Nothing is asked before a person wants it.
+    assert_eq!(get().await.unwrap_err(), Error::NeedsSignIn);
+    assert_eq!(fake.requests(), 0);
+
+    let (answer, asked) = allow(&auth, ME).await;
+    answer.unwrap();
+    assert_eq!(asked["scope"], format!("{DRIVE} openid email"));
+    assert_eq!(asked["login_hint"], ME);
+    let mail = secrets.load(ME).unwrap();
+    assert_eq!(mail, stored("mail").load(ME).unwrap());
+
+    // The first token was revoked early: one new token and one more try.
+    assert_eq!(get().await.unwrap().text().await.unwrap(), "files");
+    {
+        let forms = fake.forms.lock().unwrap();
+        assert_eq!(forms[1]["line"], "GET /files/a%2Fb%3F?q=x+y HTTP/1.1");
+        assert_eq!(forms[1]["token"], "authorization: Bearer drive-1");
+        assert_eq!(forms[3]["token"], "authorization: Bearer drive-2");
+    }
+    // The person took the access back.
+    assert_eq!(get().await.unwrap_err(), Error::NeedsSignIn);
+
+    auth.forget(ME).await.unwrap();
+    assert!(secrets.secrets.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cleared_checkbox_and_another_account_give_no_access() {
+    let answer = || given(tokens("t", Some("r"), 3600), "openid email");
+    let fake = Fake::start(vec![("200", answer()), ("200", answer())]).await;
+    let secrets = Arc::new(Memory::default());
+    let auth = fake.auth(secrets.clone());
+    let (cleared, _) = allow(&auth, ME).await;
+    assert_eq!(cleared.unwrap_err(), Error::NotAllowed);
+    let (other, _) = allow(&auth, "other@example.test").await;
+    assert_eq!(other.unwrap_err(), Error::OtherAccount);
+    assert!(secrets.secrets.lock().unwrap().is_empty());
 }
 
 /// The real credential store. Linux build machines have none, so this runs where it exists.
