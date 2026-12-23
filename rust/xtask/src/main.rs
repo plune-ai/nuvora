@@ -18,7 +18,8 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const TARGET: &str = "wasm32-unknown-unknown";
-const LAUNCH: Duration = Duration::from_secs(90);
+// Three times what the slowest launch needs: 88 seconds, on a Linux runner.
+const LAUNCH: Duration = Duration::from_secs(270);
 
 fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {

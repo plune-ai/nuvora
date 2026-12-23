@@ -85,7 +85,7 @@ jobs:
         working-directory: rust
       - run: cargo clippy --locked --manifest-path rust/Cargo.toml -p nuvora-desktop --all-targets --all-features -- -D warnings
       - if: runner.os == 'Linux'
-        run: xvfb-run -a cargo xtask smoke
+        run: xvfb-run -a dbus-run-session -- cargo xtask smoke
         working-directory: rust
       - if: runner.os != 'Linux'
         run: cargo xtask smoke
