@@ -13,18 +13,23 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 pub enum Grant {
     /// Read the files in Google Drive.
     Drive,
+    /// Read the events in Google Calendar.
+    Calendar,
 }
 
 impl Grant {
+    pub(crate) const ALL: [Self; 2] = [Self::Drive, Self::Calendar];
+
     fn provider(self) -> Provider {
         match self {
-            Self::Drive => Provider::Google,
+            Self::Drive | Self::Calendar => Provider::Google,
         }
     }
 
     fn scope(self) -> &'static str {
         match self {
             Self::Drive => "https://www.googleapis.com/auth/drive.readonly",
+            Self::Calendar => "https://www.googleapis.com/auth/calendar.events.readonly",
         }
     }
 
@@ -32,6 +37,7 @@ impl Grant {
     pub(crate) fn key(self, account: &str) -> String {
         match self {
             Self::Drive => format!("{account}#drive"),
+            Self::Calendar => format!("{account}#calendar"),
         }
     }
 }

@@ -62,7 +62,7 @@ pub fn DrivePicker(
     let connect = move |_| {
         connecting.set(true);
         spawn_local(async move {
-            let answer = host::connect_drive(account).await;
+            let answer = host::connect_google(account, "drive").await;
             if connecting.try_set(false).is_some() {
                 return;
             }

@@ -22,7 +22,7 @@ fn answer_name(answer: Rsvp) -> &'static str {
     known.map_or("", |(_, name)| name)
 }
 
-fn answer(name: Option<&str>) -> Option<Rsvp> {
+pub(crate) fn answer(name: Option<&str>) -> Option<Rsvp> {
     let known = ANSWERS.iter().find(|(_, known)| Some(*known) == name);
     known.map(|(answer, _)| *answer)
 }
@@ -34,7 +34,7 @@ fn one_line(text: &Option<String>) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-fn title(text: &Option<String>) -> String {
+pub(crate) fn title(text: &Option<String>) -> String {
     one_line(text).unwrap_or_else(|| "(no title)".into())
 }
 
@@ -71,11 +71,12 @@ fn shown(record: &EventRecord, series: Option<&Series>, me: &str) -> CalendarEve
         answer: answer(record.answer.as_deref()),
         remind_at: record.remind_at,
         repeats: series.and_then(Series::describe),
+        source: None,
     }
 }
 
 /// The dates of a stored event from `from` to `to`.
-fn dates(record: &EventRecord, me: &str, from: i64, to: i64) -> Vec<CalendarEvent> {
+pub(crate) fn dates(record: &EventRecord, me: &str, from: i64, to: i64) -> Vec<CalendarEvent> {
     let series = series(record);
     let whole = shown(record, series.as_ref(), me);
     let Some(series) = series else {

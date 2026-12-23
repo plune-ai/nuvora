@@ -84,7 +84,7 @@ impl fmt::Display for Error {
             Self::Protocol => f.write_str("The sign-in server sent an unexpected answer."),
             Self::Refused => f.write_str("The sign-in server refused the request."),
             Self::OtherAccount => f.write_str(
-                "You signed in with another account. Choose the account that sends this message.",
+                "You signed in with another account. Choose the one that Nuvora asked about.",
             ),
             Self::NotAllowed => {
                 f.write_str("The access was not given. Try again and leave the checkbox on.")
@@ -223,7 +223,9 @@ impl Auth {
 
     /// Forget the account and everything it was allowed besides mail.
     pub async fn forget(&self, account: &str) -> Result<(), Error> {
-        self.drop_secret(&Grant::Drive.key(account)).await?;
+        for grant in Grant::ALL {
+            self.drop_secret(&grant.key(account)).await?;
+        }
         self.drop_secret(account).await
     }
 

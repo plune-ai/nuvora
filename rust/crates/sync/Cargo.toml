@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 getrandom.workspace = true
+jiff.workspace = true
 nuvora-auth.workspace = true
 nuvora-calendar.workspace = true
 nuvora-core.workspace = true

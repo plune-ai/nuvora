@@ -11,6 +11,7 @@ mod draft;
 mod drive;
 mod event;
 mod format;
+mod google;
 mod help;
 mod host;
 mod icons;
