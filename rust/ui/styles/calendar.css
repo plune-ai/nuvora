@@ -335,9 +335,21 @@ button.cal-card:hover {
   border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
 }
 
+.cal-card--google,
+button.cal-card--google:hover {
+  border-left-color: var(--nv-border-strong);
+}
+
 .cal-card--allday {
   border-color: color-mix(in srgb, var(--nv-action) 22%, var(--nv-border));
   background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
+}
+
+.cal-card--allday.cal-card--google {
+  border-color: var(--nv-border);
+  /* After the shorthand, which would otherwise reset the edge of .cal-card--google. */
+  border-left-color: var(--nv-border-strong);
+  background: var(--nv-sunken);
 }
 
 .cal-card--past {
@@ -508,9 +520,18 @@ button.cal-chip {
   cursor: pointer;
 }
 
+.cal-chip--google {
+  border-left-color: var(--nv-border-strong);
+}
+
 .cal-chip--allday {
   background: color-mix(in srgb, var(--nv-action) 10%, var(--nv-surface));
   font-weight: 600;
+}
+
+.cal-chip--allday.cal-chip--google {
+  background: var(--nv-sunken);
+  font-weight: 400;
 }
 
 /* On a tinted cell the chip steps up instead of down — it must stay a chip.
@@ -541,6 +562,12 @@ button.cal-chip {
 
 .cal-chip--cancelled .cal-chip__title {
   text-decoration: line-through;
+}
+
+.cal-chip__lock {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--nv-text-muted);
 }
 
 .cal-month__more {
@@ -595,9 +622,21 @@ button.cal-row:hover {
   border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
 }
 
+.cal-row--google,
+button.cal-row--google:hover {
+  border-left-color: var(--nv-border-strong);
+}
+
 .cal-row--allday {
   border-color: color-mix(in srgb, var(--nv-action) 22%, var(--nv-border));
   background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
+}
+
+.cal-row--allday.cal-row--google {
+  border-color: var(--nv-border);
+  /* After the shorthand, which would otherwise reset the edge of .cal-row--google. */
+  border-left-color: var(--nv-border-strong);
+  background: var(--nv-sunken);
 }
 
 .cal-row--past {
@@ -671,12 +710,30 @@ button.cal-row:hover {
   font-size: 12px;
 }
 
+.cal-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cal-legend__edge {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--nv-action);
+}
+
+.cal-legend__edge--google {
+  background: var(--nv-border-strong);
+}
+
 .cal-notes {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 20px;
+  /* The state of the connection floats at the right and must not cover a button. */
+  padding: 10px 140px 10px 20px;
   border-top: 1px solid var(--nv-border);
 }
 
@@ -684,6 +741,15 @@ button.cal-row:hover {
   margin: 0;
   color: var(--nv-text-muted);
   font-size: 12px;
+}
+
+.cal-note--error {
+  color: var(--nv-danger-ink);
+}
+
+.cal-note__actions {
+  margin-left: 8px;
+  white-space: nowrap;
 }
 
 .cal-note button {
@@ -955,6 +1021,74 @@ dialog.cal-overlay::backdrop {
   background: var(--nv-border);
   color: var(--nv-text-faint);
   cursor: default;
+}
+
+.cal-btn--link {
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--nv-action);
+  font-weight: 600;
+}
+
+.cal-btn--link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+/* ---- An event that lives at Google ---- */
+
+.cal-elsewhere {
+  gap: 16px;
+  width: min(400px, 100%);
+  padding: 24px;
+}
+
+.cal-elsewhere__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cal-elsewhere__icon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+}
+
+.cal-elsewhere__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-elsewhere__title {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cal-elsewhere__when,
+.cal-elsewhere__text {
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.cal-elsewhere__text {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.cal-elsewhere__foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 /* ---- A local event's details ---- */

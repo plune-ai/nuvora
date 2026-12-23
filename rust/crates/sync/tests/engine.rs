@@ -9,7 +9,7 @@ use nuvora_core::{
         RuleOperator, RuleValue,
     },
 };
-use nuvora_store::{AuthType, MailStore, NewAccount, SearchFilters};
+use nuvora_store::{AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
 use nuvora_sync::{Engine, Event, SendResult};
 use std::cell::RefCell;
 use std::{
@@ -76,6 +76,26 @@ impl World {
             auth,
             self.directory.join("files"),
         )
+    }
+
+    /// The same, with Google at another address.
+    fn engine_with(&self, google: &str) -> Engine {
+        let store = MailStore::open_profile(self.directory.join("mail.sqlite")).unwrap();
+        let google = google.to_owned();
+        let http = nuvora_net::http().unwrap();
+        let auth = Auth::with_endpoints(self.secrets.clone(), http, move |_| {
+            Some(Endpoints {
+                client_id: "client".into(),
+                client_secret: None,
+                authorize: String::new(),
+                token: format!("{google}/token"),
+                api: google.clone(),
+                scope: String::new(),
+                redirect_host: String::new(),
+            })
+        });
+        let files = self.directory.join("files");
+        Engine::new(store, self.imap.tls.clone(), auth, files)
     }
 
     async fn add(&self, engine: &Engine, email: &str) -> i64 {
@@ -1128,6 +1148,19 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
                 "/drive/v3/files/doc" => (200, doc.to_owned()),
                 "/drive/v3/files/doc/export" => (200, "a pdf".to_owned()),
+                "/calendar/v3/calendars/primary/events" if target.contains("pageToken=2") => {
+                    let event = |id: &str, hour: u8| {
+                        format!(
+                            r#"{{"id":"{id}","iCalUID":"{id}","summary":"{id}",
+                                "start":{{"dateTime":"2030-06-04T{hour:02}:00:00Z"}}}}"#
+                        )
+                    };
+                    let items = [event("plan", 9), event("known", 9), event("known", 11)];
+                    (200, format!(r#"{{"items":[{}]}}"#, items.join(",")))
+                }
+                "/calendar/v3/calendars/primary/events" => {
+                    (200, r#"{"items":[],"nextPageToken":"2"}"#.to_owned())
+                }
                 _ => (404, "{}".to_owned()),
             };
             let answer = format!(
@@ -1145,27 +1178,7 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
     let world = World::new().await;
     let asked = Arc::default();
     let url = google(Arc::clone(&asked)).await;
-    let engine = || {
-        let store = MailStore::open_profile(world.directory.join("mail.sqlite")).unwrap();
-        let url = url.clone();
-        let auth = Auth::with_endpoints(
-            world.secrets.clone(),
-            nuvora_net::http().unwrap(),
-            move |_| {
-                Some(Endpoints {
-                    client_id: "client".into(),
-                    client_secret: None,
-                    authorize: String::new(),
-                    token: format!("{url}/token"),
-                    api: url.clone(),
-                    scope: String::new(),
-                    redirect_host: String::new(),
-                })
-            },
-        );
-        let files = world.directory.join("files");
-        Engine::new(store, world.imap.tls.clone(), auth, files)
-    };
+    let engine = || world.engine_with(&url);
     let first = engine();
     let account = world.add(&first, "me@example.test").await;
     assert_eq!(first.drive_files(account, "").await.unwrap(), None);
@@ -1214,4 +1227,44 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
     drop(second);
     engine().run().unwrap();
     assert!(!std::fs::exists(&file.path).unwrap());
+}
+
+#[tokio::test]
+async fn events_at_google_come_from_every_page_and_not_twice() {
+    let world = World::new().await;
+    let engine = world.engine_with(&google(Arc::default()).await);
+    let account = world.add(&engine, "me@example.test").await;
+    let ask = || engine.google_events(account, at(0, 0), at(30, 0));
+    assert_eq!(ask().await.unwrap(), None);
+    let access = Secret::OAuth {
+        provider: Provider::Google,
+        refresh_token: "r".into(),
+    };
+    let key = "me@example.test#calendar";
+    world.secrets.save(key, &access).unwrap();
+    // One date of it is here already, from an invitation in the mail.
+    let known = EventRecord {
+        account_id: account,
+        uid: Some("known".into()),
+        title: "Known".into(),
+        start: at(3, 9),
+        end: at(3, 10),
+        status: "confirmed".into(),
+        attendees: "[]".into(),
+        ..EventRecord::default()
+    };
+    engine.store(|store| store.save_event(&known)).unwrap();
+    let events = ask().await.unwrap().unwrap();
+    let found: Vec<_> = events
+        .iter()
+        .map(|event| (event.title.as_str(), event.start))
+        .collect();
+    assert_eq!(found, [("plan", at(3, 9)), ("known", at(3, 11))]);
+    assert_eq!(
+        events[0].source.as_ref().unwrap().account,
+        "me@example.test"
+    );
+
+    engine.remove_account(account).await.unwrap();
+    assert!(world.secrets.0.lock().unwrap().is_empty());
 }

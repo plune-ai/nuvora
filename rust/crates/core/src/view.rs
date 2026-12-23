@@ -324,6 +324,30 @@ pub struct CalendarEvent {
     pub remind_at: Option<i64>,
     /// How often it repeats, in words.
     pub repeats: Option<String>,
+    /// Set for an event that lives somewhere else and is only shown here.
+    pub source: Option<EventSource>,
+}
+
+/// Where an event that cannot be changed here comes from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct EventSource {
+    /// What tells it from the others there.
+    pub key: String,
+    /// The address of the account.
+    pub account: String,
+    /// Its page.
+    pub link: Option<String>,
+}
+
+impl EventSource {
+    /// Whether an address may be opened as the page of an event.
+    pub fn is_page(link: &str) -> bool {
+        let known = [
+            "https://www.google.com/calendar/",
+            "https://calendar.google.com/",
+        ];
+        known.iter().any(|known| link.starts_with(known))
+    }
 }
 
 /// What an invitation in a message asks for.

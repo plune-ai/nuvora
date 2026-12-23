@@ -1,13 +1,23 @@
 //! Files from Google Drive, to attach to a message.
 
-use crate::{Engine, Failure, Result};
-use nuvora_auth::{Error as AuthError, Grant};
+use crate::{
+    Engine, Failure, Result,
+    google::{Problem, Service, allowed, refused},
+};
+use nuvora_auth::Grant;
 use nuvora_core::view::{DriveFile, PickedFile};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 use std::path::PathBuf;
 
 /// No mail server takes more.
 const LIMIT: i64 = 25 * 1024 * 1024;
+const DRIVE: Service = Service {
+    grant: Grant::Drive,
+    name: "Google Drive",
+    missing: "This file is no longer in Google Drive.",
+    limit: LIMIT as usize,
+    too_large: "This file is too large to attach.",
+};
 const FILES: [&str; 3] = ["drive", "v3", "files"];
 const FIELDS: &str = "id,name,mimeType,size";
 /// Where the files wait inside the directory of the attachments.
@@ -73,57 +83,7 @@ fn search(query: &str) -> String {
     search
 }
 
-/// `None` stands for an access that the person has not given yet, or has withdrawn.
-fn allowed<T>(result: std::result::Result<T, Problem>) -> Result<Option<T>> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(Problem::Auth(AuthError::NeedsSignIn)) => Ok(None),
-        Err(Problem::Auth(AuthError::Network)) => Err(offline()),
-        Err(Problem::Auth(error)) => Err(error.into()),
-        Err(Problem::Other(failure)) => Err(failure),
-    }
-}
-
-enum Problem {
-    Auth(AuthError),
-    Other(Failure),
-}
-
-impl From<AuthError> for Problem {
-    fn from(error: AuthError) -> Self {
-        Self::Auth(error)
-    }
-}
-
-impl From<Failure> for Problem {
-    fn from(failure: Failure) -> Self {
-        Self::Other(failure)
-    }
-}
-
-fn offline() -> Failure {
-    Failure::Offline("Google Drive could not be reached.".into())
-}
-
-fn refused(why: &str) -> Problem {
-    Failure::Refused(why.into()).into()
-}
-
 impl Engine {
-    /// Ask the person for access to the Drive of this account. False when they refuse.
-    pub async fn connect_drive(
-        &self,
-        account: i64,
-        open: impl FnOnce(&str) -> std::io::Result<()>,
-    ) -> Result<bool> {
-        let email = self.account(account)?.email;
-        match self.0.auth.allow(&email, Grant::Drive, open).await {
-            Ok(()) => Ok(true),
-            Err(AuthError::Cancelled) => Ok(false),
-            Err(error) => Err(error.into()),
-        }
-    }
-
     /// The files that changed last, or those whose name has a word that starts with `query`.
     pub async fn drive_files(&self, account: i64, query: &str) -> Result<Option<Vec<DriveFile>>> {
         let email = self.account(account)?.email;
@@ -136,53 +96,16 @@ impl Engine {
         let query = query
             .each_ref()
             .map(|(name, value)| (*name, value.as_str()));
-        let found: std::result::Result<Files, _> = self.drive_json(&email, &FILES, &query).await;
-        let found = allowed(found)?;
+        let found: std::result::Result<Files, _> =
+            self.google_json(&DRIVE, &email, &FILES, &query).await;
+        let found = allowed(&DRIVE, found)?;
         Ok(found.map(|found| found.files.into_iter().map(DriveFile::from).collect()))
     }
 
     /// Download a file, so that it can be attached like any other.
     pub async fn drive_file(&self, account: i64, id: &str) -> Result<Option<PickedFile>> {
         let email = self.account(account)?.email;
-        allowed(self.fetch_drive_file(&email, id).await)
-    }
-
-    async fn drive_json<T: DeserializeOwned>(
-        &self,
-        email: &str,
-        path: &[&str],
-        query: &[(&str, &str)],
-    ) -> std::result::Result<T, Problem> {
-        let bytes = self.drive_bytes(email, path, query).await?;
-        serde_json::from_slice(&bytes).map_err(|_| refused("Google Drive sent an unknown answer."))
-    }
-
-    async fn drive_bytes(
-        &self,
-        email: &str,
-        path: &[&str],
-        query: &[(&str, &str)],
-    ) -> std::result::Result<Vec<u8>, Problem> {
-        let mut answer = self.0.auth.get(email, Grant::Drive, path, query).await?;
-        let status = answer.status();
-        if status.is_server_error() || status.as_u16() == 429 {
-            return Err(offline().into());
-        }
-        if status.as_u16() == 404 {
-            return Err(refused("This file is no longer in Google Drive."));
-        }
-        if !status.is_success() {
-            let why = format!("Google Drive refused the request ({}).", status.as_u16());
-            return Err(refused(&why));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = answer.chunk().await.map_err(|_| offline())? {
-            bytes.extend_from_slice(&chunk);
-            if bytes.len() as i64 > LIMIT {
-                return Err(refused("This file is too large to attach."));
-            }
-        }
-        Ok(bytes)
+        allowed(&DRIVE, self.fetch_drive_file(&email, id).await)
     }
 
     async fn fetch_drive_file(
@@ -192,7 +115,9 @@ impl Engine {
     ) -> std::result::Result<PickedFile, Problem> {
         let [a, b, c] = FILES;
         let about = [("fields", FIELDS)];
-        let file: File = self.drive_json(email, &[a, b, c, id], &about).await?;
+        let file: File = self
+            .google_json(&DRIVE, email, &[a, b, c, id], &about)
+            .await?;
         let export = exported(&file.mime_type);
         let file = DriveFile::from(file);
         if !file.attachable {
@@ -201,11 +126,11 @@ impl Engine {
         let bytes = match export {
             Some((mime_type, _)) => {
                 let query = [("mimeType", mime_type)];
-                self.drive_bytes(email, &[a, b, c, id, "export"], &query)
+                self.google_bytes(&DRIVE, email, &[a, b, c, id, "export"], &query)
                     .await?
             }
             None => {
-                self.drive_bytes(email, &[a, b, c, id], &[("alt", "media")])
+                self.google_bytes(&DRIVE, email, &[a, b, c, id], &[("alt", "media")])
                     .await?
             }
         };

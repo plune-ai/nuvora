@@ -2,8 +2,9 @@
 
 use crate::{
     app::Mail,
-    event::{Details, Editor},
+    event::{Details, Editor, Elsewhere},
     format::{self, Local, MONTHS_FULL, WEEKDAYS, day},
+    google::{Google, Notes},
     host::{self, Scope},
     icons::{Glyph, Icon},
 };
@@ -93,7 +94,19 @@ fn on_day(events: &[CalendarEvent], at: i64) -> Vec<CalendarEvent> {
 #[derive(Clone, Copy)]
 struct Shown {
     now: i64,
-    details: RwSignal<Option<(Option<i64>, i64)>>,
+    details: RwSignal<Option<Key>>,
+}
+
+/// What tells one date of one event from all others.
+type Key = (Option<i64>, i64, Option<String>);
+
+fn key(event: &CalendarEvent) -> Key {
+    let source = event.source.as_ref();
+    (
+        event.id,
+        event.start,
+        source.map(|source| source.key.clone()),
+    )
 }
 
 impl Shown {
@@ -103,6 +116,7 @@ impl Shown {
             ("allday", event.all_day),
             ("cancelled", event.cancelled),
             ("past", format::is_past(event, self.now)),
+            ("google", event.source.is_some()),
         ];
         for (mark, on) in marks {
             if on {
@@ -113,8 +127,8 @@ impl Shown {
     }
 
     fn open(self, event: &CalendarEvent) -> impl Fn(web_sys::MouseEvent) + use<> {
-        let key = (event.id, event.start);
-        move |_| self.details.set(Some(key))
+        let key = key(event);
+        move |_| self.details.set(Some(key.clone()))
     }
 }
 
@@ -125,7 +139,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
     let anchor = RwSignal::new(day(clock(), 0));
     // The answer carries what it is an answer to: until the next one is here, the old view stays
     // whole.
-    let loaded = LocalResource::new(move || {
+    let stored = LocalResource::new(move || {
         mail.events.track();
         let (mode, anchor) = (mode.get(), anchor.get());
         async move {
@@ -135,6 +149,21 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
             (mode, anchor, clock(), days, events)
         }
     });
+    let range = Memo::new(move |_| {
+        let days = days(mode.get(), anchor.get());
+        (days[0], day(days[days.len() - 1], 1))
+    });
+    let google = Google::new(mail, range);
+    // The events of this computer do not wait for Google.
+    let loaded = move || {
+        let (mode, anchor, now, days, events) = stored.get()?;
+        let events = events.map(|mut events| {
+            events.extend(google.events((days[0], day(days[days.len() - 1], 1))));
+            events.sort_by_key(|event| event.start);
+            events
+        });
+        Some((mode, anchor, now, days, events))
+    };
     let show_day = move |at| {
         anchor.set(at);
         mode.set(Mode::Day);
@@ -142,15 +171,12 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
     let details = RwSignal::new(None);
     let editing = RwSignal::new(None::<CalendarEvent>);
     let shown_event = move || {
-        let (id, start) = details.get()?;
-        let loaded = loaded.get()?;
-        let events = loaded.4.ok()?;
-        events
-            .into_iter()
-            .find(|event| (event.id, event.start) == (id, start))
+        let wanted = details.get()?;
+        let events = loaded()?.4.ok()?;
+        events.into_iter().find(|event| key(event) == wanted)
     };
     let views = move || {
-        let Some((mode, anchor, now, days, events)) = loaded.get() else {
+        let Some((mode, anchor, now, days, events)) = loaded() else {
             return view! { <p class="cal-state" role="status">"Loading…"</p> }.into_any();
         };
         let events = match events {
@@ -170,6 +196,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         let shown = Shown { now, details };
         let open_day = Callback::new(show_day);
         let none = events.is_empty();
+        let from_google = events.iter().any(|event| event.source.is_some());
         let body = match mode {
             Mode::Day => day_view(shown, on_day(&events, anchor)).into_any(),
             Mode::Week => week_view(shown, &days, &events).into_any(),
@@ -183,6 +210,20 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                 </div>
             })}
             <div class="cal-legend">
+                {from_google.then(|| view! {
+                    <span class="cal-legend__item">
+                        <span class="cal-legend__edge" aria-hidden="true"></span>
+                        "On this device · editable"
+                    </span>
+                    <span class="cal-legend__item">
+                        <span
+                            class="cal-legend__edge cal-legend__edge--google"
+                            aria-hidden="true"
+                        ></span>
+                        <Glyph icon=Icon::Lock size=11 />
+                        "Google · read-only"
+                    </span>
+                })}
                 <span>"Dimmed = past · struck through = cancelled"</span>
             </div>
         }
@@ -271,18 +312,25 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                     <Glyph icon=Icon::Close size=15 />
                 </button>
             </header>
-            <div class="cal-body">{views}</div>
+            <div class="cal-body">{views} <Notes google /></div>
         </main>
-        {move || shown_event().map(|event| view! {
-            <Details
-                mail
-                event
-                leave=move |()| details.set(None)
-                edit=move |event| {
-                    details.set(None);
-                    editing.set(Some(event));
-                }
-            />
+        {move || shown_event().map(|event| match event.source.clone() {
+            Some(source) => view! {
+                <Elsewhere event source leave=move |()| details.set(None) />
+            }
+            .into_any(),
+            None => view! {
+                <Details
+                    mail
+                    event
+                    leave=move |()| details.set(None)
+                    edit=move |event| {
+                        details.set(None);
+                        editing.set(Some(event));
+                    }
+                />
+            }
+            .into_any(),
         })}
         {move || editing.get().map(|event| view! {
             <Editor mail event leave=move |()| editing.set(None) />
@@ -346,6 +394,12 @@ fn day_view(shown: Shown, events: Vec<CalendarEvent>) -> impl IntoView {
                             {place}
                         </span>
                     })}
+                    {event.source.clone().map(|source| view! {
+                        <span class="cal-row__meta">
+                            <Glyph icon=Icon::Lock size=11 />
+                            {source.account} " · read-only"
+                        </span>
+                    })}
                     {state.map(|state| view! { <span class="cal-row__meta">{state}</span> })}
                 </span>
             </button>
@@ -384,9 +438,14 @@ fn week_view(shown: Shown, days: &[i64], events: &[CalendarEvent]) -> impl IntoV
                     {state(&event).map(|state| view! {
                         <span class="cal-card__note">{state}</span>
                     })}
-                    {event.location.clone().map(|place| view! {
-                        <span class="cal-card__note">{place}</span>
-                    })}
+                    {match &event.source {
+                        Some(_) => Some(view! {
+                            <span class="cal-card__note">"Google · read-only"</span>
+                        }.into_any()),
+                        None => event.location.clone().map(|place| view! {
+                            <span class="cal-card__note">{place}</span>
+                        }.into_any()),
+                    }}
                 </button>
             }
         });
@@ -443,6 +502,10 @@ fn month_view(
                     })}
                     <span class="cal-chip__title">{event.title.clone()}</span>
                     {state(&event).map(|state| view! { <span class="cal-sr">{state}</span> })}
+                    {event.source.as_ref().map(|_| view! {
+                        <span class="cal-chip__lock"><Glyph icon=Icon::Lock size=11 /></span>
+                        <span class="cal-sr">"Google · read-only"</span>
+                    })}
                 </button>
             }
         });

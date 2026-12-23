@@ -3481,6 +3481,7 @@ name = "nuvora-sync"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
+ "jiff",
  "nuvora-auth",
  "nuvora-calendar",
  "nuvora-conformance",

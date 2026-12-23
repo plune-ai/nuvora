@@ -101,6 +101,8 @@ struct Arguments {
     app_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -374,6 +376,25 @@ pub async fn events(from: i64, to: i64) -> Answer<Vec<CalendarEvent>> {
     call("list_events", arguments).await
 }
 
+/// Nothing, while there is no access.
+pub async fn google_events(account: i64, from: i64, to: i64) -> Answer<Option<Vec<CalendarEvent>>> {
+    let arguments = Arguments {
+        account_id: Some(account),
+        from: Some(from),
+        to: Some(to),
+        ..Arguments::default()
+    };
+    call("google_events", arguments).await
+}
+
+pub async fn open_event(link: String) -> Answer<()> {
+    let arguments = Arguments {
+        link: Some(link),
+        ..Arguments::default()
+    };
+    call("open_event", arguments).await
+}
+
 pub async fn save_event(event: CalendarEvent) -> Answer<()> {
     let arguments = Arguments {
         event: Some(event),
@@ -553,13 +574,14 @@ pub async fn pick_attachments() -> Answer<Vec<PickedFile>> {
     call("pick_attachments", Arguments::default()).await
 }
 
-/// Ask for access to Google Drive in the browser. False when the person refuses.
-pub async fn connect_drive(account: i64) -> Answer<bool> {
+/// Ask in the browser for access to `drive` or `calendar`. False when the person refuses.
+pub async fn connect_google(account: i64, name: &str) -> Answer<bool> {
     let arguments = Arguments {
         account_id: Some(account),
+        name: Some(name.into()),
         ..Arguments::default()
     };
-    call("connect_drive", arguments).await
+    call("connect_google", arguments).await
 }
 
 /// Nothing, while there is no access.

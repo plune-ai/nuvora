@@ -7,7 +7,7 @@ use crate::{
     modal::Dialog,
 };
 use leptos::{prelude::*, task::spawn_local};
-use nuvora_core::view::{CalendarEvent, Rsvp};
+use nuvora_core::view::{CalendarEvent, EventSource, Rsvp};
 
 const ANSWERS: [(Rsvp, &str); 3] = [
     (Rsvp::Accepted, "Going"),
@@ -165,6 +165,59 @@ pub fn Details(
                             {if series { "Set a reminder" } else { "Edit event" }}
                         </button>
                     })}
+                </footer>
+            </div>
+        </Dialog>
+    }
+}
+
+/// An event that Nuvora only shows.
+#[component]
+pub fn Elsewhere(
+    event: CalendarEvent,
+    source: EventSource,
+    #[prop(into)] leave: Callback<()>,
+) -> impl IntoView {
+    let error = RwSignal::new(None::<String>);
+    let when = format::event_when(&event, js_sys::Date::now() as i64);
+    let open = source.link.map(|link| {
+        let open = move |_| {
+            let link = link.clone();
+            spawn_local(async move {
+                match host::open_event(link).await {
+                    Ok(()) => leave.run(()),
+                    Err(why) => error.set(Some(why)),
+                }
+            });
+        };
+        view! {
+            <button type="button" class="cal-btn cal-btn--link" on:click=open>
+                "Open in Google Calendar"
+            </button>
+        }
+    });
+    view! {
+        <Dialog label="Event details" class="cal-overlay" leave>
+            <div class="cal-modal cal-elsewhere">
+                <header class="cal-elsewhere__head">
+                    <span class="cal-elsewhere__icon"><Glyph icon=Icon::Lock size=18 /></span>
+                    <span class="cal-elsewhere__titles">
+                        <span class="cal-elsewhere__title">{event.title}</span>
+                        <span class="cal-elsewhere__when">{when}</span>
+                    </span>
+                </header>
+                <p class="cal-elsewhere__text">
+                    "This event comes from " {source.account} " on Google. Nuvora shows it, but \
+                     changes have to be made where it lives."
+                </p>
+                {move || error.get().map(|why| view! {
+                    <p class="cal-error" role="alert">{why}</p>
+                })}
+                <footer class="cal-elsewhere__foot">
+                    <button type="button" class="cal-btn" on:click=move |_| leave.run(())>
+                        "Close"
+                    </button>
+                    {open}
                 </footer>
             </div>
         </Dialog>
