@@ -2,7 +2,7 @@
 
 use crate::{
     Engine, Failure, Result,
-    google::{Problem, Service, allowed, refused},
+    online::{Problem, Service, allowed, refused},
 };
 use nuvora_auth::Grant;
 use nuvora_core::view::{DriveFile, PickedFile};
@@ -97,7 +97,7 @@ impl Engine {
             .each_ref()
             .map(|(name, value)| (*name, value.as_str()));
         let found: std::result::Result<Files, _> =
-            self.google_json(&DRIVE, &email, &FILES, &query).await;
+            self.online_json(&DRIVE, &email, &FILES, &query).await;
         let found = allowed(&DRIVE, found)?;
         Ok(found.map(|found| found.files.into_iter().map(DriveFile::from).collect()))
     }
@@ -116,7 +116,7 @@ impl Engine {
         let [a, b, c] = FILES;
         let about = [("fields", FIELDS)];
         let file: File = self
-            .google_json(&DRIVE, email, &[a, b, c, id], &about)
+            .online_json(&DRIVE, email, &[a, b, c, id], &about)
             .await?;
         let export = exported(&file.mime_type);
         let file = DriveFile::from(file);
@@ -126,11 +126,11 @@ impl Engine {
         let bytes = match export {
             Some((mime_type, _)) => {
                 let query = [("mimeType", mime_type)];
-                self.google_bytes(&DRIVE, email, &[a, b, c, id, "export"], &query)
+                self.online_bytes(&DRIVE, email, &[a, b, c, id, "export"], &query)
                     .await?
             }
             None => {
-                self.google_bytes(&DRIVE, email, &[a, b, c, id], &[("alt", "media")])
+                self.online_bytes(&DRIVE, email, &[a, b, c, id], &[("alt", "media")])
                     .await?
             }
         };

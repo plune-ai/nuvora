@@ -1,28 +1,26 @@
-//! Events from Google Calendar. They are shown and never stored: Google has the original.
+//! Events from Google Calendar.
 
 use crate::{
-    Engine, Result,
+    Engine,
     calendar::{answer, title},
-    google::{Service, allowed},
+    online::{Problem, Service},
+    online_calendar::{Found, PAGES},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use nuvora_auth::Grant;
-use nuvora_core::view::{CalendarEvent, EventSource};
+use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar};
 use serde::Deserialize;
-use std::collections::HashSet;
 
-const CALENDAR: Service = Service {
-    grant: Grant::Calendar,
+pub(crate) const CALENDAR: Service = Service {
+    grant: Grant::GoogleCalendar,
     name: "Google Calendar",
     missing: "This account has no Google Calendar.",
     limit: 32 * 1024 * 1024,
     too_large: "Google Calendar sent too much.",
 };
 const PATH: [&str; 5] = ["calendar", "v3", "calendars", "primary", "events"];
-const FIELDS: &str = "nextPageToken,items(id,iCalUID,status,summary,description,location,htmlLink,\
+const FIELDS: &str = "nextPageToken,items(id,iCalUID,status,summary,location,htmlLink,\
                       organizer(displayName,email),attendees(self,responseStatus),start,end)";
-/// A page may be short, or empty, with more behind it. This many pages are not one view.
-const PAGES: usize = 20;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +38,6 @@ struct Item {
     uid: Option<String>,
     status: Option<String>,
     summary: Option<String>,
-    description: Option<String>,
     location: Option<String>,
     html_link: Option<String>,
     organizer: Option<Organizer>,
@@ -86,7 +83,7 @@ impl Edge {
     }
 }
 
-fn filled(text: Option<String>) -> Option<String> {
+pub(crate) fn filled(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
 }
 
@@ -101,7 +98,6 @@ fn shown(item: Item, account: i64, email: &str, zone: &TimeZone) -> Option<Calen
     Some(CalendarEvent {
         account_id: account,
         title: title(&item.summary),
-        description: filled(item.description),
         location: filled(item.location),
         start,
         end: end.max(start),
@@ -110,37 +106,33 @@ fn shown(item: Item, account: i64, email: &str, zone: &TimeZone) -> Option<Calen
         organizer,
         answer: answer(me.and_then(|me| me.response_status.as_deref())),
         source: Some(EventSource {
+            calendar: OnlineCalendar::Google,
             key: item.id,
             account: email.to_owned(),
-            link: item.html_link.filter(|link| EventSource::is_page(link)),
+            link: item
+                .html_link
+                .filter(|link| OnlineCalendar::Google.has_page(link)),
         }),
         ..CalendarEvent::default()
     })
 }
 
 impl Engine {
-    /// The events of the account's own calendar at Google between two moments, soonest first.
-    /// Those that this calendar has from an invitation in the mail are left out. `None` while
-    /// the person has not given access.
-    pub async fn google_events(
+    /// The events of the account's own calendar between two moments (RFC 3339).
+    pub(crate) async fn google_events(
         &self,
         account: i64,
-        from: i64,
-        to: i64,
-    ) -> Result<Option<Vec<CalendarEvent>>> {
-        let email = self.account(account)?.email;
-        let time = |at| {
-            Timestamp::from_millisecond(at)
-                .unwrap_or_default()
-                .to_string()
-        };
-        let (from_text, to_text) = (time(from), time(to));
-        let mut items = Vec::new();
+        email: &str,
+        from: &str,
+        to: &str,
+    ) -> std::result::Result<Vec<Found>, Problem> {
+        let zone = TimeZone::system();
+        let mut found = Vec::new();
         let mut token = String::new();
         for _ in 0..PAGES {
             let mut query = vec![
-                ("timeMin", from_text.as_str()),
-                ("timeMax", &to_text),
+                ("timeMin", from),
+                ("timeMax", to),
                 // Google works out the dates of an event that repeats.
                 ("singleEvents", "true"),
                 ("orderBy", "startTime"),
@@ -150,35 +142,17 @@ impl Engine {
             if !token.is_empty() {
                 query.push(("pageToken", &token));
             }
-            let page = self.google_json(&CALENDAR, &email, &PATH, &query).await;
-            let Some::<Page>(page) = allowed(&CALENDAR, page)? else {
-                return Ok(None);
-            };
-            items.extend(page.items);
+            let page: Page = self.online_json(&CALENDAR, email, &PATH, &query).await?;
+            found.extend(page.items.into_iter().filter_map(|mut item| {
+                let uid = item.uid.take();
+                Some((uid, shown(item, account, email, &zone)?))
+            }));
             match page.next_page_token {
                 Some(next) => token = next,
                 None => break,
             }
         }
-        let known = self.store(|store| store.events(from, to))?;
-        let known: Vec<_> = known
-            .iter()
-            .filter_map(|record| Some((record.uid.as_deref()?, record)))
-            .flat_map(|(uid, record)| {
-                let dates = crate::calendar::dates(record, &email, from, to);
-                dates
-                    .into_iter()
-                    .map(move |event| (uid.to_owned(), event.start))
-            })
-            .collect();
-        let known: HashSet<_> = known.into_iter().collect();
-        let zone = TimeZone::system();
-        let events = items.into_iter().filter_map(|mut item| {
-            let uid = item.uid.take().unwrap_or_default();
-            let event = shown(item, account, &email, &zone)?;
-            (!known.contains(&(uid, event.start))).then_some(event)
-        });
-        Ok(Some(events.collect()))
+        Ok(found)
     }
 }
 

@@ -4,9 +4,11 @@
 
 mod calendar;
 mod drive;
-mod google;
 mod google_calendar;
 mod import;
+mod microsoft_calendar;
+mod online;
+mod online_calendar;
 mod outbox;
 mod pop3;
 mod reader;

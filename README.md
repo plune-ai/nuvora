@@ -11,8 +11,8 @@ which is [Leptos](https://leptos.dev) compiled to WebAssembly.
 
 It works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending now
 or later, drafts, labels, snooze, folders, rules, contacts, signatures, printing, import and backup.
-The calendar keeps events and answers invitations. It shows the events of a Google calendar, but
-changes nothing there, and does not know other online calendars yet.
+The calendar keeps events and answers invitations. It shows the events of a Google or
+Microsoft 365 calendar, but changes nothing there. CalDAV is not there yet.
 Notifications tell about new mail while the window is not in front. The icon in the tray shows the
 window and quits the app.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.

@@ -7,7 +7,7 @@ use crate::{
     modal::Dialog,
 };
 use leptos::{prelude::*, task::spawn_local};
-use nuvora_core::view::{CalendarEvent, EventSource, Rsvp};
+use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar, Rsvp};
 
 const ANSWERS: [(Rsvp, &str); 3] = [
     (Rsvp::Accepted, "Going"),
@@ -192,7 +192,10 @@ pub fn Elsewhere(
         };
         view! {
             <button type="button" class="cal-btn cal-btn--link" on:click=open>
-                "Open in Google Calendar"
+                {match source.calendar {
+                    OnlineCalendar::Google => "Open in Google Calendar",
+                    OnlineCalendar::Microsoft => "Open in Outlook",
+                }}
             </button>
         }
     });
@@ -207,7 +210,7 @@ pub fn Elsewhere(
                     </span>
                 </header>
                 <p class="cal-elsewhere__text">
-                    "This event comes from " {source.account} " on Google. Nuvora shows it, but \
+                    "This event comes from " {source.account} " on " {source.calendar.name()} ". Nuvora shows it, but \
                      changes have to be made where it lives."
                 </p>
                 {move || error.get().map(|why| view! {

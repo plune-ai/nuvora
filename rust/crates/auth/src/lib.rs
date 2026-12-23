@@ -7,6 +7,7 @@ mod secrets;
 
 pub use grant::Grant;
 pub use oauth::{Endpoints, Provider, SignedIn};
+pub use reqwest::Response;
 pub use secrets::{Keyring, Secret, SecretStore};
 
 use nuvora_core::Credentials;

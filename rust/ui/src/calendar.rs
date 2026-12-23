@@ -4,12 +4,12 @@ use crate::{
     app::Mail,
     event::{Details, Editor, Elsewhere},
     format::{self, Local, MONTHS_FULL, WEEKDAYS, day},
-    google::{Google, Notes},
     host::{self, Scope},
     icons::{Glyph, Icon},
+    online::{Notes, Online},
 };
 use leptos::prelude::*;
-use nuvora_core::view::{CalendarEvent, Rsvp};
+use nuvora_core::view::{CalendarEvent, OnlineCalendar, Rsvp};
 
 /// What a day of the month shows before it says how many more there are.
 const CHIPS: usize = 3;
@@ -116,7 +116,7 @@ impl Shown {
             ("allday", event.all_day),
             ("cancelled", event.cancelled),
             ("past", format::is_past(event, self.now)),
-            ("google", event.source.is_some()),
+            ("online", event.source.is_some()),
         ];
         for (mark, on) in marks {
             if on {
@@ -153,12 +153,12 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         let days = days(mode.get(), anchor.get());
         (days[0], day(days[days.len() - 1], 1))
     });
-    let google = Google::new(mail, range);
-    // The events of this computer do not wait for Google.
+    let online = Online::new(mail, range);
+    // The events of this computer do not wait for the others.
     let loaded = move || {
         let (mode, anchor, now, days, events) = stored.get()?;
         let events = events.map(|mut events| {
-            events.extend(google.events((days[0], day(days[days.len() - 1], 1))));
+            events.extend(online.events((days[0], day(days[days.len() - 1], 1))));
             events.sort_by_key(|event| event.start);
             events
         });
@@ -196,7 +196,12 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         let shown = Shown { now, details };
         let open_day = Callback::new(show_day);
         let none = events.is_empty();
-        let from_google = events.iter().any(|event| event.source.is_some());
+        let of = |calendar| {
+            let mut sources = events.iter().filter_map(|event| event.source.as_ref());
+            sources.any(|source| source.calendar == calendar)
+        };
+        let mut elsewhere = vec![OnlineCalendar::Google, OnlineCalendar::Microsoft];
+        elsewhere.retain(|calendar| of(*calendar));
         let body = match mode {
             Mode::Day => day_view(shown, on_day(&events, anchor)).into_any(),
             Mode::Week => week_view(shown, &days, &events).into_any(),
@@ -210,20 +215,22 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                 </div>
             })}
             <div class="cal-legend">
-                {from_google.then(|| view! {
+                {(!elsewhere.is_empty()).then(|| view! {
                     <span class="cal-legend__item">
                         <span class="cal-legend__edge" aria-hidden="true"></span>
                         "On this device · editable"
                     </span>
+                })}
+                {elsewhere.into_iter().map(|calendar| view! {
                     <span class="cal-legend__item">
                         <span
-                            class="cal-legend__edge cal-legend__edge--google"
+                            class="cal-legend__edge cal-legend__edge--online"
                             aria-hidden="true"
                         ></span>
                         <Glyph icon=Icon::Lock size=11 />
-                        "Google · read-only"
+                        {calendar.name()} " · read-only"
                     </span>
-                })}
+                }).collect_view()}
                 <span>"Dimmed = past · struck through = cancelled"</span>
             </div>
         }
@@ -312,7 +319,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                     <Glyph icon=Icon::Close size=15 />
                 </button>
             </header>
-            <div class="cal-body">{views} <Notes google /></div>
+            <div class="cal-body">{views} <Notes online /></div>
         </main>
         {move || shown_event().map(|event| match event.source.clone() {
             Some(source) => view! {
@@ -439,8 +446,10 @@ fn week_view(shown: Shown, days: &[i64], events: &[CalendarEvent]) -> impl IntoV
                         <span class="cal-card__note">{state}</span>
                     })}
                     {match &event.source {
-                        Some(_) => Some(view! {
-                            <span class="cal-card__note">"Google · read-only"</span>
+                        Some(source) => Some(view! {
+                            <span class="cal-card__note">
+                                {source.calendar.name()} " · read-only"
+                            </span>
                         }.into_any()),
                         None => event.location.clone().map(|place| view! {
                             <span class="cal-card__note">{place}</span>
@@ -502,9 +511,9 @@ fn month_view(
                     })}
                     <span class="cal-chip__title">{event.title.clone()}</span>
                     {state(&event).map(|state| view! { <span class="cal-sr">{state}</span> })}
-                    {event.source.as_ref().map(|_| view! {
+                    {event.source.as_ref().map(|source| view! {
                         <span class="cal-chip__lock"><Glyph icon=Icon::Lock size=11 /></span>
-                        <span class="cal-sr">"Google · read-only"</span>
+                        <span class="cal-sr">{source.calendar.name()} " · read-only"</span>
                     })}
                 </button>
             }
