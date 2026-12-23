@@ -39,7 +39,28 @@ jobs:
       - run: cargo fmt --all --check
       # The desktop crate embeds the built interface; the `desktop` job covers it.
       - run: cargo clippy --locked --workspace --exclude nuvora-desktop --all-targets --all-features -- -D warnings
-      - run: cargo test --locked --workspace --exclude nuvora-desktop --all-features
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9
+      - run: cargo nextest run --locked --workspace --exclude nuvora-desktop --all-features --profile ci
+      # The results go to Plune after a merge, not from a pull request. Without the secret the
+      # step is skipped, and a failed upload does not make the tests red.
+      - id: plune
+        if: always() && github.event_name == 'push'
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PLUNE_TOKEN }}
+        run: echo "ready=${TOKEN:+yes}" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.plune.outputs.ready == 'yes'
+        continue-on-error: true
+        uses: plune-ai/report-action@v1
+        with:
+          token: ${{ secrets.PLUNE_TOKEN }}
+          report: rust/target/nextest/ci/junit.xml
+          run-title: Nuvora core on ${{ matrix.os }}
+          env: ${{ matrix.os }}
+          labels: nuvora,core
+          create: true
 
   desktop:
     name: desktop smoke (${{ matrix.os }})
