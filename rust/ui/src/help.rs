@@ -56,7 +56,8 @@ pub fn HelpWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
     });
     view! {
         <Modal title="Help" class="help-modal" leave>
-            <div class="compose__form help-modal__body">{sections.collect_view()}</div>
+            // Nothing inside takes the focus, so the text itself does: arrow keys scroll it.
+            <div class="compose__form help-modal__body" tabindex="0">{sections.collect_view()}</div>
         </Modal>
     }
 }
