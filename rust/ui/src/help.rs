@@ -26,7 +26,7 @@ const HELP: [(&str, &[&str]); 5] = [
         &[
             "An invitation in a message has a card below the text. Your answer goes to the organizer.",
             "Reminders appear while Nuvora is running.",
-            "Events are kept on this computer. They are not sent to an online calendar yet.",
+            "A new event stays on this computer, or goes to the online calendar you choose.",
         ],
     ),
     (
