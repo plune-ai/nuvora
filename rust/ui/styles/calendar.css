@@ -727,6 +727,15 @@ button.cal-row--online:hover {
   background: var(--nv-border-strong);
 }
 
+.cal-legend__action {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  cursor: pointer;
+}
+
 .cal-notes {
   display: flex;
   flex: 0 0 auto;
@@ -905,6 +914,13 @@ dialog.cal-overlay::backdrop {
   font-weight: 600;
 }
 
+.cal-field__hint {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .cal-grid {
   display: grid;
   gap: 12px;
@@ -937,6 +953,14 @@ dialog.cal-overlay::backdrop {
 .cal-modal .cal-select:disabled {
   background: var(--nv-sunken);
   color: var(--nv-text-muted);
+}
+
+.cal-modal .cal-input:read-only {
+  color: var(--nv-text-muted);
+}
+
+.cal-modal .cal-input[aria-invalid='true'] {
+  border-color: var(--nv-danger-ink);
 }
 
 .cal-modal .cal-input::placeholder {
@@ -1177,6 +1201,11 @@ dialog.cal-overlay::backdrop {
   color: var(--nv-danger-ink);
   font-size: 13px;
   word-break: break-word;
+}
+
+.cal-error svg {
+  margin-right: 8px;
+  vertical-align: -2px;
 }
 
 /* Below roughly 820px of pane the seven columns stop being calm: the header stacks

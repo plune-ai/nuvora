@@ -6,7 +6,7 @@ use crate::{
     format::{self, Local, MONTHS_FULL, WEEKDAYS, day},
     host::{self, Scope},
     icons::{Glyph, Icon},
-    online::{Notes, Online},
+    online::{AddServer, Notes, Online, Servers},
 };
 use leptos::prelude::*;
 use nuvora_core::view::{CalendarEvent, OnlineCalendar, Rsvp};
@@ -215,7 +215,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                 </div>
             })}
             <div class="cal-legend">
-                {(!elsewhere.is_empty()).then(|| view! {
+                {(!elsewhere.is_empty() || of(OnlineCalendar::CalDav)).then(|| view! {
                     <span class="cal-legend__item">
                         <span class="cal-legend__edge" aria-hidden="true"></span>
                         "On this device · editable"
@@ -231,6 +231,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                         {calendar.name()} " · read-only"
                     </span>
                 }).collect_view()}
+                <Servers online />
                 <span>"Dimmed = past · struck through = cancelled"</span>
             </div>
         }
@@ -342,6 +343,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         {move || editing.get().map(|event| view! {
             <Editor mail event leave=move |()| editing.set(None) />
         })}
+        {move || online.adding.get().map(|server| view! { <AddServer online server /> })}
     }
 }
 

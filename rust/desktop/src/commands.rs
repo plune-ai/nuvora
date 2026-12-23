@@ -9,8 +9,8 @@ use nuvora_auth::{Grant, Provider, Secret};
 use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
-        AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, Contact, DriveFile,
-        FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
+        AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, CalendarServer, Contact,
+        DriveFile, FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
         MailAccount, ManualAccount, MessageBody, OnlineCalendar, PickedFile, Removed, ReplyContext,
         Rsvp, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature,
         Template, UnsentSend,
@@ -1015,6 +1015,39 @@ pub async fn online_events(
     to: i64,
 ) -> Result<Option<Vec<CalendarEvent>>> {
     let events = mail.engine.online_events(account_id, from, to);
+    events.await.map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn calendar_servers(mail: State<'_, Mail>) -> Result<Vec<CalendarServer>> {
+    let servers = mail.engine.store(|store| store.calendar_servers());
+    servers.map_err(text)
+}
+
+#[tauri::command]
+pub async fn add_calendar_server(
+    mail: State<'_, Mail>,
+    address: String,
+    user: String,
+    password: String,
+) -> Result<()> {
+    let added = mail.engine.add_calendar_server(&address, &user, &password);
+    added.await.map(drop).map_err(text)
+}
+
+#[tauri::command]
+pub async fn remove_calendar_server(mail: State<'_, Mail>, id: i64) -> Result<()> {
+    mail.engine.remove_calendar_server(id).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn server_events(
+    mail: State<'_, Mail>,
+    id: i64,
+    from: i64,
+    to: i64,
+) -> Result<Vec<CalendarEvent>> {
+    let events = mail.engine.server_events(id, from, to);
     events.await.map_err(text)
 }
 

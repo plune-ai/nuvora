@@ -60,6 +60,11 @@ impl Engine {
         password: &str,
     ) -> Result<CalendarServer> {
         let (address, user) = (address.trim(), user.trim());
+        // A person may leave out what goes without saying.
+        let address = &match address.contains("://") {
+            true => address.to_owned(),
+            false => format!("https://{address}"),
+        };
         let found = Server::new(address, user, password)?.calendars().await?;
         let mut server = CalendarServer {
             address: address.into(),

@@ -3,10 +3,10 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, Contact, DriveFile,
-        FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody,
-        PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature,
-        Template, UnsentSend, WebApp,
+        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, CalendarServer, Contact,
+        DriveFile, FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount,
+        MessageBody, PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings,
+        Signature, Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -69,6 +69,10 @@ struct Arguments {
     email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provider: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -389,6 +393,38 @@ pub async fn online_events(account: i64, from: i64, to: i64) -> Answer<Option<Ve
         ..Arguments::default()
     };
     call("online_events", arguments).await
+}
+
+pub async fn calendar_servers() -> Answer<Vec<CalendarServer>> {
+    call("calendar_servers", Arguments::default()).await
+}
+
+pub async fn add_calendar_server(address: String, user: String, password: String) -> Answer<()> {
+    let arguments = Arguments {
+        address: Some(address),
+        user: Some(user),
+        password: Some(password),
+        ..Arguments::default()
+    };
+    call("add_calendar_server", arguments).await
+}
+
+pub async fn remove_calendar_server(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("remove_calendar_server", arguments).await
+}
+
+pub async fn server_events(id: i64, from: i64, to: i64) -> Answer<Vec<CalendarEvent>> {
+    let arguments = Arguments {
+        id: Some(id),
+        from: Some(from),
+        to: Some(to),
+        ..Arguments::default()
+    };
+    call("server_events", arguments).await
 }
 
 pub async fn open_event(link: String) -> Answer<()> {
