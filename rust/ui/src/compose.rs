@@ -2,6 +2,7 @@
 //! list of messages that are not delivered.
 
 use crate::{
+    accounts::Window,
     app::{Mail, soon},
     contacts::Recipients,
     draft::{Draft, Reply, Signed},
@@ -10,11 +11,13 @@ use crate::{
     host,
     icons::{Glyph, Icon},
     modal::{Modal, focused},
+    select::{Choice, ContextMenu, Menu},
+    templates::{insert, point_at},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::{
     ComposedMessage,
-    view::{PickedFile, SendState, Signature, UnsentSend},
+    view::{PickedFile, SendState, Signature, Template, UnsentSend},
 };
 
 /// How long a sent message can be taken back.
@@ -100,7 +103,10 @@ impl Mail {
             let files = host::draft_files(message).await?;
             let stored = host::reply_context(message).await?;
             let stored = stored.ok_or("This draft no longer exists.")?;
-            self.compose(self.unsigned(Draft::resume(message, stored, files)));
+            let mut draft = self.unsigned(Draft::resume(message, stored, files));
+            self.templates
+                .with_untracked(|known| draft.expect_fields(known));
+            self.compose(draft);
             Ok(())
         });
     }
@@ -160,6 +166,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
             leaving.set(true);
         }
     };
+    let unfilled = Memo::new(move |_| draft.with(Draft::unfilled));
     // What a person can do with the finished message.
     let finish = move |how: Busy, at: Option<i64>| {
         if busy.get_untracked() != Busy::No {
@@ -175,6 +182,13 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
         let (None, Some(account)) = (problem, written.account) else {
             return;
         };
+        if let (Busy::Sending, Some(blank)) = (how, written.unfilled().first()) {
+            // The note already says why. Here is where.
+            if let Some(text) = text.get_untracked() {
+                point_at(&text, blank);
+            }
+            return;
+        }
         busy.set(how);
         spawn_local(async move {
             let done = match (how, at) {
@@ -213,6 +227,37 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                 Err(why) => error.set(Some(why)),
             }
         });
+    };
+
+    let templates = RwSignal::new(None::<Menu>);
+    let footer = NodeRef::<html::Footer>::new();
+    let put = move |template: &Template| {
+        let Some(text) = text.get_untracked() else {
+            return;
+        };
+        let account = draft.with_untracked(|draft| draft.account);
+        let me = mail.accounts.with_untracked(|accounts| {
+            let mut accounts = accounts.iter().flatten();
+            let account = accounts.find(|known| Some(known.id) == account)?;
+            let name = account.display_name.as_deref().map(str::trim);
+            name.filter(|name| !name.is_empty()).map(str::to_owned)
+        });
+        draft.update(|draft| {
+            let known = mail.contacts.read_untracked();
+            let filled = draft.fill(template, me.as_deref(), &known);
+            draft.body = insert(&text, &filled);
+        });
+    };
+    let offer = move |_| {
+        let known = mail.templates.get_untracked().into_iter();
+        let mut choices: Vec<_> = known
+            .map(|known| Choice::new(known.name.clone(), move || put(&known)))
+            .collect();
+        let edit = move || mail.window.set(Window::Templates);
+        choices.push(Choice::new("Edit templates…", edit).apart());
+        if let Some(footer) = footer.get_untracked() {
+            templates.set(Some(Menu::above(&footer, choices)));
+        }
     };
 
     // The list of senders does not change while a message is written.
@@ -290,7 +335,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                         <input
                             type="text"
                             class="compose__input"
-                            value=first.subject
+                            prop:value=move || draft.with(|draft| draft.subject.clone())
                             disabled=still
                             on:input:target=move |event| {
                                 let subject = event.target().value();
@@ -313,6 +358,12 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                     ></textarea>
                     <SignaturePick mail draft still />
                     {files}
+                    {move || Some(unfilled.get()).filter(|left| !left.is_empty()).map(|left| view! {
+                        <p class="settings-modal__note" role="status">
+                            <Glyph icon=Icon::Alert size=16 />
+                            {format!("Fill in {} before sending.", left.join(", "))}
+                        </p>
+                    })}
                     {first.note.map(|note| view! {
                         <p class="compose__error" role="note">{note}</p>
                     })}
@@ -322,7 +373,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                     <Show
                         when=move || leaving.get()
                         fallback=move || view! {
-                            <footer class="compose__footer">
+                            <footer class="compose__footer" node_ref=footer>
                                 <button
                                     type="button"
                                     class="compose__attach"
@@ -330,6 +381,15 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                                     on:click=attach
                                 >
                                     "Attach…"
+                                </button>
+                                <button
+                                    type="button"
+                                    class="compose__attach"
+                                    aria-haspopup="menu"
+                                    disabled=still
+                                    on:click=offer
+                                >
+                                    "Template…"
                                 </button>
                                 <Show when=move || drive.get().is_some()>
                                     <button
@@ -424,6 +484,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                         </footer>
                     </Show>
                 </form>
+                {move || templates.get().map(|menu| view! { <ContextMenu menu open=templates /> })}
                 {move || drive.get().filter(|_| picking.get()).map(|account| view! {
                     <DrivePicker account draft leave=move |()| picking.set(false) />
                 })}

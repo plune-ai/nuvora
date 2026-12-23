@@ -30,6 +30,7 @@ mod setup;
 mod sidebar;
 mod signatures;
 mod speed;
+mod templates;
 mod theme;
 
 fn main() {

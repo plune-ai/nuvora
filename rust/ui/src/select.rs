@@ -317,7 +317,8 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
 #[derive(Clone)]
 pub struct Choice {
     label: String,
-    danger: bool,
+    /// The class of a line that looks different.
+    look: &'static str,
     run: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -325,14 +326,22 @@ impl Choice {
     pub fn new(label: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             label: label.into(),
-            danger: false,
+            look: "",
             run: Arc::new(run),
         }
     }
 
     pub fn danger(self) -> Self {
         Self {
-            danger: true,
+            look: "inbox-ctxmenu__item--danger",
+            ..self
+        }
+    }
+
+    /// Not one of the things to choose from, but a way to somewhere else.
+    pub fn apart(self) -> Self {
+        Self {
+            look: "inbox-ctxmenu__item--apart",
             ..self
         }
     }
@@ -343,8 +352,12 @@ impl Choice {
 pub struct Menu {
     x: i32,
     y: i32,
+    width: i32,
     choices: Vec<Choice>,
 }
+
+/// The height of a line.
+const LINE: i32 = 32;
 
 impl Menu {
     /// In place of the browser's own menu. The menu key sends the same event as the mouse.
@@ -353,16 +366,30 @@ impl Menu {
         Self {
             x: event.client_x(),
             y: event.client_y(),
+            width: 200,
+            choices,
+        }
+    }
+
+    /// Over an element and as wide as it is.
+    pub fn above(element: &web_sys::Element, choices: Vec<Choice>) -> Self {
+        let place = element.get_bounding_client_rect();
+        Self {
+            x: place.left() as i32,
+            y: place.top() as i32 - height(&choices),
+            width: place.width() as i32,
             choices,
         }
     }
 }
 
+fn height(choices: &[Choice]) -> i32 {
+    LINE * i32::try_from(choices.len()).unwrap_or(0) + 8
+}
+
 /// A native popover: `Escape` and a click elsewhere close it, and the focus goes back.
 #[component]
 pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
-    const WIDTH: i32 = 200;
-    const LINE: i32 = 32;
     let popover = NodeRef::<html::Div>::new();
     popover.on_load(|popover| {
         soon(move || {
@@ -373,9 +400,10 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
     let edge = |size: Result<wasm_bindgen::JsValue, _>| {
         size.ok().and_then(|size| size.as_f64()).unwrap_or(0.0) as i32
     };
-    let height = LINE * i32::try_from(menu.choices.len()).unwrap_or(0) + 8;
-    let left = menu.x.min(edge(window().inner_width()) - WIDTH).max(0);
-    let top = menu.y.min(edge(window().inner_height()) - height).max(0);
+    let width = menu.width;
+    let left = menu.x.min(edge(window().inner_width()) - width).max(0);
+    let top = edge(window().inner_height()) - height(&menu.choices);
+    let top = menu.y.min(top).max(0);
     let close = move || {
         if let Some(popover) = popover.get_untracked() {
             let _ = popover.hide_popover();
@@ -386,7 +414,7 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
             class="inbox-ctxmenu"
             role="menu"
             popover="auto"
-            style=format!("inset: auto; left: {left}px; top: {top}px; width: {WIDTH}px")
+            style=format!("inset: auto; left: {left}px; top: {top}px; width: {width}px")
             node_ref=popover
             on:toggle=move |_| {
                 let gone = popover.get_untracked().is_some_and(|popover| {
@@ -427,8 +455,7 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
                             type="button"
                             role="menuitem"
                             tabindex="-1"
-                            class="inbox-ctxmenu__item"
-                            class=("inbox-ctxmenu__item--danger", choice.danger)
+                            class=format!("inbox-ctxmenu__item {}", choice.look)
                             on:click=move |_| {
                                 close();
                                 (choice.run)();

@@ -16,7 +16,8 @@ pub fn focused(element: web_sys::Element) {
 #[component]
 pub fn Dialog(
     /// What a screen reader calls it.
-    label: &'static str,
+    #[prop(into)]
+    label: Signal<&'static str>,
     #[prop(default = "compose-overlay")] class: &'static str,
     /// Nothing can be closed now.
     #[prop(into, default = Signal::stored(false))]
@@ -56,7 +57,7 @@ pub fn Dialog(
 
 #[component]
 pub fn Modal(
-    title: &'static str,
+    #[prop(into)] title: Signal<&'static str>,
     /// Classes of the box besides `compose`.
     #[prop(default = "")]
     class: &'static str,

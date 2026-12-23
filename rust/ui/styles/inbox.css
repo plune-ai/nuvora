@@ -1715,6 +1715,15 @@ dialog.compose-overlay::backdrop {
   border-top: 1px solid var(--nv-border);
 }
 
+/* The form has its own padding. In a second line the button to send stays on the right. */
+.compose__form .compose__footer {
+  padding: 12px 0 0;
+}
+
+.compose__form .compose__footer .compose__send {
+  margin-left: auto;
+}
+
 .compose__spacer {
   flex: 1 1 auto;
 }
@@ -1975,11 +1984,17 @@ dialog.compose-overlay::backdrop {
   border-radius: var(--nv-radius-md);
   background: var(--nv-surface);
   box-shadow: var(--nv-shadow-md);
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .inbox-ctxmenu__item {
   display: block;
   width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 7px 12px;
   border: none;
   border-radius: var(--nv-radius-xs);
@@ -1997,6 +2012,12 @@ dialog.compose-overlay::backdrop {
 
 .inbox-ctxmenu__item--danger {
   color: var(--nv-danger-ink);
+}
+
+.inbox-ctxmenu__item--apart {
+  border-top: 1px solid var(--nv-border);
+  border-radius: 0;
+  color: var(--nv-action);
 }
 
 /* ---- Full-text search (#33) ------------------------------------------- */
@@ -2376,6 +2397,89 @@ dialog.compose-overlay::backdrop {
   margin: 0;
   font-size: 13px;
   color: var(--nv-text);
+}
+
+.templates {
+  width: min(560px, 100%);
+}
+
+.templates__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px 20px;
+}
+
+.templates__new {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.templates .rules__item .rules__item-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.templates__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: none;
+  padding-bottom: 0;
+}
+
+.templates__editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.templates__editor .compose__input,
+.templates__editor .compose__body {
+  flex: none;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.templates__editor .compose__footer {
+  margin: 0 -20px;
+}
+
+.templates__hint {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+label + .templates__hint {
+  margin-top: -6px;
+}
+
+.templates__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.templates__field {
+  padding: 4px 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.templates__field:hover {
+  background: var(--nv-hover);
 }
 
 .settings-modal {
