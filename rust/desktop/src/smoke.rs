@@ -18,6 +18,7 @@ use tauri::{Manager, utils::config::BackgroundThrottlingPolicy};
 
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
+const STEP: &str = "SMOKE STEP ";
 
 #[derive(Default)]
 struct Memory(Mutex<HashMap<String, Secret>>);
@@ -126,6 +127,11 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                 .initialization_script(script)
                 // The page reports through its title: a test needs no command of its own.
                 .on_document_title_changed(move |window, title| {
+                    // A run that hangs is stopped from outside; this says where it was.
+                    if let Some(step) = title.strip_prefix(STEP) {
+                        let _ = std::fs::write(&report, format!("Last step: {step}"));
+                        return;
+                    }
                     let result = match title.strip_prefix(FAIL) {
                         Some(reason) => Err(reason.to_owned()),
                         None if title == PASS => servers.as_ref().map_or(Ok(()), delivered),
