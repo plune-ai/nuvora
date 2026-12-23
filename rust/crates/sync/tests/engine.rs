@@ -1411,3 +1411,162 @@ async fn an_address_book_online_comes_whole_and_leaves_with_its_access() {
         assert!(world.secrets.load(&email).unwrap().is_some());
     }
 }
+
+/// A CalDAV server of one person whose password is `secret`: two calendars and a list of tasks.
+async fn caldav() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            // A request ends with its XML.
+            while !request.ends_with(b"</propfind>") && !request.ends_with(b"</C:calendar-query>") {
+                socket.read_buf(&mut request).await.unwrap();
+            }
+            let request = String::from_utf8(request).unwrap();
+            let target: Vec<_> = request.split(' ').take(2).collect();
+            let depth = request.contains("depth: 1\r\n");
+            let resource = |href: &str, inside: &str| {
+                format!(
+                    "<D:response><D:href>{href}</D:href><D:propstat><D:prop>{inside}</D:prop>\
+                     <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                )
+            };
+            let calendar = |href: &str, name: &str, kind: &str| {
+                let inside = format!(
+                    "<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>\
+                     <D:displayname>{name}</D:displayname><C:supported-calendar-component-set>\
+                     <C:comp name=\"{kind}\"/></C:supported-calendar-component-set>"
+                );
+                resource(href, &inside)
+            };
+            let event = |uid: &str, hour: u8| {
+                let file = format!(
+                    "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{uid} &amp; co\r\n\
+                     DTSTART:20300604T{hour:02}0000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                );
+                resource(
+                    "/e.ics",
+                    &format!("<C:calendar-data>{file}</C:calendar-data>"),
+                )
+            };
+            // `me:secret`
+            let (status, more, body) = if !request.contains("Basic bWU6c2VjcmV0\r\n") {
+                (
+                    401,
+                    "WWW-Authenticate: Basic realm=\"x\"\r\n",
+                    String::new(),
+                )
+            } else {
+                match (target[0], target[1], depth) {
+                    ("PROPFIND", "/.well-known/caldav", false) => {
+                        (301, "Location: /dav/\r\n", String::new())
+                    }
+                    ("PROPFIND", "/dav/", false) => {
+                        let who = "<D:current-user-principal><D:href>/me/</D:href>\
+                                   </D:current-user-principal>";
+                        (207, "", resource("/dav/", who))
+                    }
+                    ("PROPFIND", "/me/", false) => {
+                        let home = "<C:calendar-home-set><D:href>/me/home/</D:href>\
+                                    </C:calendar-home-set>";
+                        (207, "", resource("/me/", home))
+                    }
+                    ("PROPFIND", "/me/home/", true) => {
+                        let all = [
+                            resource(
+                                "/me/home/",
+                                "<D:resourcetype><D:collection/></D:resourcetype>",
+                            ),
+                            calendar("/me/home/work/", "Work", "VEVENT"),
+                            calendar("/me/home/own/", "Own", "VEVENT"),
+                            calendar("/me/home/tasks/", "Tasks", "VTODO"),
+                        ];
+                        (207, "", all.concat())
+                    }
+                    ("REPORT", "/me/home/work/", true)
+                        if request.contains("start=\"20300601T000000Z\"") =>
+                    {
+                        (207, "", event("plan", 9) + &event("known", 10))
+                    }
+                    ("REPORT", "/me/home/own/", true) => (207, "", String::new()),
+                    _ => (404, "", String::new()),
+                }
+            };
+            let body = format!(
+                "<D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">{body}\
+                 </D:multistatus>"
+            );
+            let answer = format!(
+                "HTTP/1.1 {status} X\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn a_calendar_server_is_found_shown_and_forgotten_with_its_password() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let account = world.add(&engine, "me@example.test").await;
+    let url = caldav().await;
+    let wrong = engine.add_calendar_server(&url, "me", "other").await;
+    let wrong = wrong.unwrap_err().to_string();
+    assert_eq!(wrong, "The server refused the user name or the password.");
+    assert!(
+        engine
+            .store(|store| store.calendar_servers())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(world.secrets.0.lock().unwrap().len(), 1);
+
+    let server = engine
+        .add_calendar_server(&url, "me", "secret")
+        .await
+        .unwrap();
+    let again = engine
+        .add_calendar_server(&url, "me", "secret")
+        .await
+        .unwrap();
+    assert_eq!(server, again);
+    let names: Vec<_> = server
+        .calendars
+        .iter()
+        .map(|one| one.name.as_str())
+        .collect();
+    assert_eq!(names, ["Work", "Own"]);
+
+    let known = EventRecord {
+        account_id: account,
+        uid: Some("known".into()),
+        title: "Known".into(),
+        start: at(3, 10),
+        end: at(3, 10),
+        status: "confirmed".into(),
+        attendees: "[]".into(),
+        ..EventRecord::default()
+    };
+    engine.store(|store| store.save_event(&known)).unwrap();
+    let events = engine.server_events(server.id, at(0, 0), at(30, 0)).await;
+    let events = events.unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        (events[0].title.as_str(), events[0].start),
+        ("plan & co", at(3, 9))
+    );
+    assert!(events[0].id.is_none() && !events[0].can_answer);
+
+    engine.remove_calendar_server(server.id).await.unwrap();
+    assert!(
+        engine
+            .store(|store| store.calendar_servers())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(world.secrets.0.lock().unwrap().len(), 1);
+}

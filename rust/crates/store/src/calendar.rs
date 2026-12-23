@@ -1,6 +1,7 @@
 //! Events on this computer. What a series means is worked out elsewhere; here it is text.
 
 use crate::{MailStore, StoreError};
+use nuvora_core::view::CalendarServer;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 /// A row of the calendar.
@@ -163,6 +164,39 @@ impl MailStore {
         ))?;
         let rows = stmt.query_map([now], record)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// CalDAV servers.
+    pub fn calendar_servers(&self) -> Result<Vec<CalendarServer>, StoreError> {
+        let query = "SELECT id, address, user, calendars FROM calendar_servers ORDER BY id";
+        let mut stmt = self.db.prepare(query)?;
+        let rows = stmt.query_map([], |row| {
+            let calendars: String = row.get(3)?;
+            Ok(CalendarServer {
+                id: row.get(0)?,
+                address: row.get(1)?,
+                user: row.get(2)?,
+                calendars: serde_json::from_str(&calendars).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn save_calendar_server(&self, server: &CalendarServer) -> Result<i64, StoreError> {
+        let calendars = serde_json::to_string(&server.calendars).unwrap_or_else(|_| "[]".into());
+        Ok(self.db.query_row(
+            "INSERT INTO calendar_servers(address, user, calendars) VALUES (?1, ?2, ?3)
+             ON CONFLICT(address, user) DO UPDATE SET calendars = excluded.calendars
+             RETURNING id",
+            params![server.address, server.user, calendars],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn delete_calendar_server(&self, id: i64) -> Result<(), StoreError> {
+        let query = "DELETE FROM calendar_servers WHERE id = ?1";
+        self.db.execute(query, [id])?;
+        Ok(())
     }
 
     /// Whose mail a message is.

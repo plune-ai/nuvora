@@ -13,6 +13,7 @@ workspace = true
 getrandom.workspace = true
 jiff.workspace = true
 nuvora-auth.workspace = true
+nuvora-caldav.workspace = true
 nuvora-calendar.workspace = true
 nuvora-core.workspace = true
 nuvora-imap.workspace = true
