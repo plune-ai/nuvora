@@ -4,7 +4,7 @@ mod ical;
 mod rule;
 mod zone;
 
-pub use ical::{Calendar, Reply, parse};
+pub use ical::{Calendar, NewEvent, Reply, parse};
 
 use jiff::{ToSpan, civil::DateTime, tz::TimeZone};
 use nuvora_core::{Address, view::Rsvp};

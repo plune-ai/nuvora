@@ -8,6 +8,7 @@ mod drive;
 mod google_calendar;
 mod import;
 mod microsoft_calendar;
+mod new_event;
 mod online;
 mod online_calendar;
 mod online_contacts;

@@ -341,7 +341,7 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
             .into_any(),
         })}
         {move || editing.get().map(|event| view! {
-            <Editor mail event leave=move |()| editing.set(None) />
+            <Editor mail online event leave=move |()| editing.set(None) />
         })}
         {move || online.adding.get().map(|server| view! { <AddServer online server /> })}
     }

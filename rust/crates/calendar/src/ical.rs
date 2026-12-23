@@ -419,6 +419,63 @@ impl Reply<'_> {
     }
 }
 
+/// An event of one date, as a file for a calendar.
+pub struct NewEvent<'a> {
+    pub uid: &'a str,
+    pub title: &'a str,
+    pub description: Option<&'a str>,
+    pub location: Option<&'a str>,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    /// In minutes.
+    pub remind_before: Option<i64>,
+    pub now: i64,
+}
+
+impl NewEvent<'_> {
+    pub fn write(&self) -> String {
+        let at = |at| match self.all_day {
+            true => day(civil(at, &TimeZone::system()).unwrap_or_default().date()),
+            false => utc(at),
+        };
+        let mut lines = vec![
+            "BEGIN:VCALENDAR".into(),
+            "VERSION:2.0".into(),
+            "PRODID:-//Nuvora//Calendar//EN".into(),
+            "BEGIN:VEVENT".into(),
+            format!("UID:{}", self.uid),
+            format!("DTSTAMP{}", utc(self.now)),
+            format!("DTSTART{}", at(self.start)),
+            format!("DTEND{}", at(self.end)),
+            format!("SUMMARY:{}", escape(self.title)),
+        ];
+        let more = [
+            ("DESCRIPTION", self.description),
+            ("LOCATION", self.location),
+        ];
+        let more = more
+            .into_iter()
+            .filter_map(|(name, text)| Some((name, text?)));
+        lines.extend(more.map(|(name, text)| format!("{name}:{}", escape(text))));
+        if let Some(minutes) = self.remind_before {
+            lines.extend([
+                "BEGIN:VALARM".into(),
+                "ACTION:DISPLAY".into(),
+                format!("DESCRIPTION:{}", escape(self.title)),
+                format!("TRIGGER:-PT{minutes}M"),
+                "END:VALARM".into(),
+            ]);
+        }
+        lines.extend(["END:VEVENT".into(), "END:VCALENDAR".into()]);
+        let mut file = String::new();
+        for line in &lines {
+            fold(&mut file, line);
+        }
+        file
+    }
+}
+
 fn utc(at: i64) -> String {
     let at = civil(at, &TimeZone::UTC).unwrap_or_default();
     format!(":{}", at.strftime("%Y%m%dT%H%M%SZ"))

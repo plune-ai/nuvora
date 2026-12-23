@@ -25,7 +25,10 @@ impl Service {
         serde_json::from_slice(bytes).map_err(unknown)
     }
 
-    async fn finish(&self, mut answer: Response) -> std::result::Result<Vec<u8>, Problem> {
+    pub(crate) async fn finish(
+        &self,
+        mut answer: Response,
+    ) -> std::result::Result<Vec<u8>, Problem> {
         let status = answer.status();
         if status.is_server_error() || status.as_u16() == 429 {
             return Err(self.offline().into());
@@ -137,6 +140,17 @@ impl Engine {
     ) -> std::result::Result<T, Problem> {
         let answer = self.0.auth.get_next(email, service.grant, link).await?;
         service.parse(&service.finish(answer).await?)
+    }
+
+    pub(crate) async fn online_send(
+        &self,
+        service: &Service,
+        email: &str,
+        path: &[&str],
+        body: &serde_json::Value,
+    ) -> std::result::Result<Response, Problem> {
+        let body = body.to_string();
+        Ok(self.0.auth.post(email, service.grant, path, body).await?)
     }
 
     pub(crate) async fn online_bytes(

@@ -1035,6 +1035,37 @@ pub async fn add_calendar_server(
     added.await.map(drop).map_err(text)
 }
 
+/// Ask in the browser whether new events may go to the calendar of an account.
+#[tauri::command]
+pub async fn allow_calendar_changes(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
+    let open = |url: &str| open::that_detached(url);
+    let allowed = mail.engine.allow_calendar_changes(account_id, open).await;
+    allowed.map_err(text)
+}
+
+/// False, while the person has not allowed it.
+#[tauri::command]
+pub async fn create_online_event(
+    mail: State<'_, Mail>,
+    event: CalendarEvent,
+    name: String,
+) -> Result<bool> {
+    let created = mail.engine.create_online_event(&event, &name);
+    created.await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn create_server_event(
+    mail: State<'_, Mail>,
+    id: i64,
+    link: String,
+    event: CalendarEvent,
+    name: String,
+) -> Result<()> {
+    let created = mail.engine.create_server_event(id, &link, &event, &name);
+    created.await.map_err(text)
+}
+
 #[tauri::command]
 pub async fn remove_calendar_server(mail: State<'_, Mail>, id: i64) -> Result<()> {
     mail.engine.remove_calendar_server(id).await.map_err(text)

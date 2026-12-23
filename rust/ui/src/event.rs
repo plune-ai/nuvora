@@ -5,6 +5,7 @@ use crate::{
     format, host,
     icons::{Glyph, Icon},
     modal::Dialog,
+    online::{Online, Place},
 };
 use leptos::{prelude::*, task::spawn_local};
 use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar, Rsvp};
@@ -245,9 +246,16 @@ fn filled(text: String) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+/// A name that no other event has. It is no secret.
+fn new_name() -> String {
+    let part = || (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
+    format!("{:08x}{:08x}{:08x}{:08x}", part(), part(), part(), part())
+}
+
 #[component]
 pub fn Editor(
     mail: Mail,
+    online: Online,
     event: CalendarEvent,
     #[prop(into)] leave: Callback<()>,
 ) -> impl IntoView {
@@ -256,7 +264,16 @@ pub fn Editor(
     let title = RwSignal::new(event.title.clone());
     let location = RwSignal::new(event.location.clone().unwrap_or_default());
     let notes = RwSignal::new(event.description.clone().unwrap_or_default());
-    let account = RwSignal::new(event.account_id);
+    let known = mail.accounts.get_untracked().unwrap_or_default();
+    let own: Vec<_> = known
+        .iter()
+        .map(|account| Place::Here(account.id, account.email.clone()))
+        .collect();
+    let first_place = own
+        .iter()
+        .find(|place| matches!(place, Place::Here(id, _) if *id == event.account_id));
+    let place = RwSignal::new(first_place.cloned());
+    let name = StoredValue::new(new_name());
     let all_day = RwSignal::new(event.all_day);
     let (first, from) = split(event.start);
     // Whole days end at the midnight after them; a person thinks of the last day.
@@ -273,7 +290,10 @@ pub fn Editor(
     let before = event.remind_at.map(|at| (event.start - at) / MINUTE);
     let reminder = RwSignal::new(before);
     let busy = RwSignal::new(false);
+    // The page that asks for access is open in the browser.
+    let waiting = RwSignal::new(None::<OnlineCalendar>);
     let error = RwSignal::new(None::<String>);
+    let account = event.account_id;
     let stored = StoredValue::new(event);
 
     // The last day goes along with the first one.
@@ -305,7 +325,6 @@ pub fn Editor(
             event.title = filled(title.get_untracked()).ok_or("The event needs a title.")?;
             event.location = filled(location.get_untracked());
             event.description = filled(notes.get_untracked());
-            event.account_id = account.get_untracked();
             event.all_day = whole;
             event.start = start;
             event.end = if whole { format::day(end, 1) } else { end };
@@ -328,26 +347,94 @@ pub fn Editor(
         };
         busy.set(true);
         error.set(None);
+        let place = place.get_untracked().filter(|_| new);
         spawn_local(async move {
-            let saved = host::save_event(event).await;
+            let saved = match place {
+                None => host::save_event(event).await,
+                Some(Place::Here(account_id, _)) => {
+                    host::save_event(CalendarEvent {
+                        account_id,
+                        ..event
+                    })
+                    .await
+                }
+                Some(Place::Server(server, calendar, ..)) => {
+                    host::create_server_event(server, calendar, event, name.get_value()).await
+                }
+                Some(Place::Account(account_id, calendar, _)) => {
+                    let event = CalendarEvent {
+                        account_id,
+                        ..event
+                    };
+                    let name = name.get_value();
+                    let mut done = host::create_online_event(event.clone(), name.clone()).await;
+                    if done == Ok(false) {
+                        waiting.set(Some(calendar));
+                        done = host::allow_calendar_changes(account_id).await;
+                        // The person may have stopped waiting, or left.
+                        if waiting.try_get_untracked().flatten().is_none() {
+                            return;
+                        }
+                        waiting.set(None);
+                        if done == Ok(true) {
+                            done = host::create_online_event(event, name).await;
+                        }
+                    }
+                    done.and_then(|done| match done {
+                        true => Ok(()),
+                        false => Err("Nuvora is not allowed to change this calendar.".into()),
+                    })
+                }
+            };
             busy.set(false);
             match saved {
                 Ok(()) => {
                     mail.events.notify();
+                    online.refresh();
                     leave.run(());
                 }
                 Err(why) => error.set(Some(why)),
             }
         });
     };
-    let accounts = mail.accounts.get_untracked().unwrap_or_default();
-    let accounts = accounts.into_iter().map(move |known| {
-        view! {
-            <option value=known.id selected=account.get_untracked() == known.id>
-                {format::account_name(&known)}
-            </option>
+    let cancel = Callback::new(move |()| match waiting.get_untracked() {
+        Some(_) => {
+            waiting.set(None);
+            busy.set(false);
         }
+        None => leave.run(()),
     });
+    let stuck = Memo::new(move |_| busy.get() && waiting.get().is_none());
+    let account_name = known
+        .iter()
+        .find(|known| known.id == account)
+        .map(format::account_name);
+    let row = move |one: Place| {
+        let (title, detail) = (one.name(), one.detail());
+        let (this, wanted) = (one.clone(), one);
+        view! {
+            <label class="cal-place">
+                <input
+                    type="radio"
+                    name="place"
+                    prop:checked=move || place.with(|place| place.as_ref() == Some(&this))
+                    disabled=busy
+                    on:change=move |_| place.set(Some(wanted.clone()))
+                />
+                <span class="cal-place__name">{title}</span>
+                <span class="cal-place__detail">{detail}</span>
+            </label>
+        }
+    };
+    let elsewhere = Memo::new(move |_| online.places());
+    let asks = move || {
+        elsewhere.with(|places| {
+            places
+                .iter()
+                .any(|place| matches!(place, Place::Account(..)))
+        })
+    };
+    let here = move || place.with(|place| matches!(place, Some(Place::Here(..))));
     // A reminder that came from elsewhere may be any time before.
     let other = before.filter(|before| REMINDERS.iter().all(|(known, _)| known != before));
     let reminders = REMINDERS
@@ -364,7 +451,7 @@ pub fn Editor(
     let fixed = move || series;
     let no_time = move || series || all_day.get();
     view! {
-        <Dialog label="Event editor" class="cal-overlay" busy leave>
+        <Dialog label="Event editor" class="cal-overlay" busy=stuck leave=cancel>
             <div class="cal-modal">
                 <Head
                     title=match (new, series) {
@@ -372,7 +459,7 @@ pub fn Editor(
                         (false, true) => "Reminder",
                         (false, false) => "Edit event",
                     }
-                    leave
+                    leave=cancel
                 />
                 <form class="cal-modal__form" on:submit=save>
                     <div class="cal-modal__body">
@@ -393,21 +480,28 @@ pub fn Editor(
                                 on:input:target=move |event| title.set(event.target().value())
                             />
                         </label>
+                        {new.then(|| view! {
+                            <fieldset class="cal-field cal-places">
+                                <legend class="cal-field__label">"Calendar"</legend>
+                                <div class="cal-places__list">
+                                    {own.into_iter().map(row).collect_view()}
+                                    {move || elsewhere.get().into_iter().map(row).collect_view()}
+                                </div>
+                                {move || asks().then(|| view! {
+                                    <span class="cal-field__hint">
+                                        "An event at Google or Microsoft asks for permission to \
+                                         change that calendar once."
+                                    </span>
+                                })}
+                            </fieldset>
+                        })}
                         <div class="cal-grid cal-grid--halves">
-                            <label class="cal-field">
-                                <span class="cal-field__label">"Account"</span>
-                                <select
-                                    class="cal-select calendar__account"
-                                    disabled=!new
-                                    on:change:target=move |event| {
-                                        if let Ok(id) = event.target().value().parse() {
-                                            account.set(id);
-                                        }
-                                    }
-                                >
-                                    {accounts.collect_view()}
-                                </select>
-                            </label>
+                            {account_name.filter(|_| !new).map(|name| view! {
+                                <label class="cal-field">
+                                    <span class="cal-field__label">"Account"</span>
+                                    <input class="cal-input" value=name disabled=true />
+                                </label>
+                            })}
                             <div class="cal-field">
                                 <span class="cal-field__label">"All day"</span>
                                 <label class="cal-switch">
@@ -505,27 +599,31 @@ pub fn Editor(
                                 on:input:target=move |event| notes.set(event.target().value())
                             ></textarea>
                         </label>
-                        {move || error.get().map(|why| view! {
-                            <p class="cal-error" role="alert">{why}</p>
-                        })}
                     </div>
+                    // Not inside the part that scrolls, where nobody would see it.
+                    {move || error.get().map(|why| view! {
+                        <p class="cal-error cal-modal__alert" role="alert">{why}</p>
+                    })}
                     <footer class="cal-modal__foot cal-editor__footer">
-                        {new.then(|| view! {
+                        {move || (new && here()).then(|| view! {
                             <span class="cal-modal__note">"Saved to this device."</span>
                         })}
                         <button
                             type="button"
                             class="cal-btn"
-                            disabled=busy
-                            on:click=move |_| leave.run(())
+                            disabled=stuck
+                            on:click=move |_| cancel.run(())
                         >
                             "Cancel"
                         </button>
                         <button type="submit" class="cal-btn cal-btn--primary" disabled=busy>
-                            {move || match (busy.get(), new) {
-                                (true, _) => "Saving…",
-                                (false, true) => "Create event",
-                                (false, false) => "Save changes",
+                            {move || match (waiting.get(), busy.get(), new) {
+                                (Some(calendar), ..) => {
+                                    format!("Waiting for {}…", calendar.name())
+                                }
+                                (None, true, _) => "Saving…".into(),
+                                (None, false, true) => "Create event".into(),
+                                (None, false, false) => "Save changes".into(),
                             }}
                         </button>
                     </footer>

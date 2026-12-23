@@ -1,9 +1,9 @@
-//! Reads calendars from a CalDAV server (RFC 4791). Every request carries the password, and the
+//! Reads calendars from a CalDAV server (RFC 4791), and puts new events there. Every request carries the password, and the
 //! server itself says where the next one goes, so each address is checked first.
 
 use reqwest::{
     Client, Method, StatusCode, Url,
-    header::{CONTENT_TYPE, HeaderMap, LOCATION, WWW_AUTHENTICATE},
+    header::{CONTENT_TYPE, HeaderMap, IF_NONE_MATCH, LOCATION, WWW_AUTHENTICATE},
 };
 use roxmltree::{Document, Node};
 use std::{fmt, time::Duration};
@@ -28,6 +28,8 @@ pub enum Error {
     /// The server sends the password to a server that has nothing to do with it.
     Elsewhere,
     NoCalendars,
+    /// The person may look at this calendar, but not change it.
+    ReadOnly,
     TooLarge,
     /// The server has cut its answer short.
     Incomplete,
@@ -45,6 +47,7 @@ impl fmt::Display for Error {
                 "The server points to another server. Nuvora did not send the password there."
             }
             Self::NoCalendars => "There are no calendars at this address.",
+            Self::ReadOnly => "The server does not let you change this calendar.",
             Self::TooLarge => "The calendar server sent too much.",
             Self::Incomplete => "The calendar server did not send everything.",
             Self::Protocol => "The calendar server sent an unknown answer.",
@@ -332,6 +335,34 @@ impl Server {
             Some(data.text()?.to_owned())
         });
         Ok(files.collect())
+    }
+
+    /// Keep an iCalendar file with one event as `name` in a calendar. A file of that name that is
+    /// there already is left alone: it is this one, from an attempt whose answer was lost.
+    pub async fn create(&self, calendar: &str, name: &str, file: &str) -> Result<(), Error> {
+        let mut url = self.follow(&self.address, calendar)?;
+        url.path_segments_mut()
+            .map_err(|()| Error::Protocol)?
+            .pop_if_empty()
+            .push(&format!("{name}.ics"));
+        let request = self
+            .http
+            .put(url)
+            .basic_auth(&self.user, Some(&self.password))
+            .header(CONTENT_TYPE, "text/calendar; charset=utf-8")
+            .header(IF_NONE_MATCH, "*")
+            .timeout(TIMEOUT)
+            .body(file.to_owned());
+        let answer = request.send().await.map_err(|_| Error::Network)?;
+        match answer.status() {
+            status if status.is_success() => Ok(()),
+            StatusCode::PRECONDITION_FAILED => Ok(()),
+            StatusCode::UNAUTHORIZED => Err(Error::Auth),
+            StatusCode::FORBIDDEN => Err(Error::ReadOnly),
+            StatusCode::TOO_MANY_REQUESTS => Err(Error::Network),
+            status if status.is_server_error() => Err(Error::Network),
+            _ => Err(Error::Protocol),
+        }
     }
 }
 

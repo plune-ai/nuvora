@@ -101,9 +101,8 @@ impl Engine {
         Ok(servers.into_iter().find(|server| server.id == id))
     }
 
-    /// The events between two moments, without those that this calendar has from an invitation in
-    /// the mail.
-    pub async fn server_events(&self, id: i64, from: i64, to: i64) -> Result<Vec<CalendarEvent>> {
+    /// A server with its calendars, ready to be asked.
+    pub(crate) async fn open_calendar_server(&self, id: i64) -> Result<(CalendarServer, Server)> {
         let Some(known) = self.calendar_server(id)? else {
             return Err(Failure::Refused("This server is no longer here.".into()));
         };
@@ -112,6 +111,13 @@ impl Engine {
             return Err(Error::Auth.into());
         };
         let server = Server::new(&known.address, &known.user, &password)?;
+        Ok((known, server))
+    }
+
+    /// The events between two moments, without those that this calendar has from an invitation in
+    /// the mail.
+    pub async fn server_events(&self, id: i64, from: i64, to: i64) -> Result<Vec<CalendarEvent>> {
+        let (known, server) = self.open_calendar_server(id).await?;
         let (start, end) = (moment(from), moment(to));
         let mut found = Vec::new();
         for calendar in &known.calendars {

@@ -3,7 +3,7 @@
 
 use crate::{Auth, Endpoints, Error, Provider, SignedIn, oauth};
 use nuvora_core::Credentials;
-use reqwest::{Response, StatusCode, Url};
+use reqwest::{Response, StatusCode, Url, header::CONTENT_TYPE};
 use std::time::Duration;
 
 /// Long enough for a large attachment on a slow line.
@@ -21,21 +21,32 @@ pub enum Grant {
     GoogleContacts,
     /// Read the address book in Outlook.
     MicrosoftContacts,
+    /// Put events into the calendars that the person owns at Google.
+    GoogleCalendarChanges,
+    /// Put events into the calendars in Outlook.
+    MicrosoftCalendarChanges,
 }
 
 impl Grant {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Drive,
         Self::GoogleCalendar,
         Self::MicrosoftCalendar,
         Self::GoogleContacts,
         Self::MicrosoftContacts,
+        Self::GoogleCalendarChanges,
+        Self::MicrosoftCalendarChanges,
     ];
 
     fn provider(self) -> Provider {
         match self {
-            Self::Drive | Self::GoogleCalendar | Self::GoogleContacts => Provider::Google,
-            Self::MicrosoftCalendar | Self::MicrosoftContacts => Provider::Microsoft,
+            Self::Drive
+            | Self::GoogleCalendar
+            | Self::GoogleContacts
+            | Self::GoogleCalendarChanges => Provider::Google,
+            Self::MicrosoftCalendar | Self::MicrosoftContacts | Self::MicrosoftCalendarChanges => {
+                Provider::Microsoft
+            }
         }
     }
 
@@ -46,6 +57,8 @@ impl Grant {
             Self::MicrosoftCalendar => "https://graph.microsoft.com/Calendars.ReadBasic",
             Self::GoogleContacts => "https://www.googleapis.com/auth/contacts.readonly",
             Self::MicrosoftContacts => "https://graph.microsoft.com/Contacts.Read",
+            Self::GoogleCalendarChanges => "https://www.googleapis.com/auth/calendar.events.owned",
+            Self::MicrosoftCalendarChanges => "https://graph.microsoft.com/Calendars.ReadWrite",
         }
     }
 
@@ -57,6 +70,8 @@ impl Grant {
             Self::MicrosoftCalendar => format!("{account}#outlook-calendar"),
             Self::GoogleContacts => format!("{account}#contacts"),
             Self::MicrosoftContacts => format!("{account}#outlook-contacts"),
+            Self::GoogleCalendarChanges => format!("{account}#calendar-changes"),
+            Self::MicrosoftCalendarChanges => format!("{account}#outlook-calendar-changes"),
         }
     }
 }
@@ -139,12 +154,29 @@ impl Auth {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<Response, Error> {
+        let mut url = self.address(grant, path)?;
+        url.query_pairs_mut().extend_pairs(query);
+        self.ask(account, grant, url, None).await
+    }
+
+    /// Send JSON to it. It may arrive although no answer comes back.
+    pub async fn post(
+        &self,
+        account: &str,
+        grant: Grant,
+        path: &[&str],
+        body: String,
+    ) -> Result<Response, Error> {
+        let url = self.address(grant, path)?;
+        self.ask(account, grant, url, Some(body)).await
+    }
+
+    fn address(&self, grant: Grant, path: &[&str]) -> Result<Url, Error> {
         let mut url = self.api(grant)?;
         url.path_segments_mut()
             .map_err(|()| Error::Protocol)?
             .extend(path);
-        url.query_pairs_mut().extend_pairs(query);
-        self.read(account, grant, url).await
+        Ok(url)
     }
 
     /// The same for an address that the API itself has given for the rest of an answer. It gets
@@ -159,7 +191,7 @@ impl Auth {
         if url.origin() != self.api(grant)?.origin() {
             return Err(Error::Protocol);
         }
-        self.read(account, grant, url).await
+        self.ask(account, grant, url, None).await
     }
 
     fn api(&self, grant: Grant) -> Result<Url, Error> {
@@ -167,17 +199,27 @@ impl Auth {
         grant.server(&api).ok_or(Error::Protocol)
     }
 
-    async fn read(&self, account: &str, grant: Grant, url: Url) -> Result<Response, Error> {
+    async fn ask(
+        &self,
+        account: &str,
+        grant: Grant,
+        url: Url,
+        body: Option<String>,
+    ) -> Result<Response, Error> {
         let key = grant.key(account);
         let ask = async |credentials: &Credentials| match credentials {
-            Credentials::XOAuth2 { access_token, .. } => self
-                .http
-                .get(url.clone())
-                .bearer_auth(access_token)
-                .timeout(DOWNLOAD_TIMEOUT)
-                .send()
-                .await
-                .map_err(|_| Error::Network),
+            Credentials::XOAuth2 { access_token, .. } => {
+                let request = match &body {
+                    Some(body) => self
+                        .http
+                        .post(url.clone())
+                        .header(CONTENT_TYPE, "application/json")
+                        .body(body.clone()),
+                    None => self.http.get(url.clone()),
+                };
+                let request = request.bearer_auth(access_token).timeout(DOWNLOAD_TIMEOUT);
+                request.send().await.map_err(|_| Error::Network)
+            }
             Credentials::Password { .. } => Err(Error::NeedsSignIn),
         };
         let credentials = self.credentials(&key).await?;

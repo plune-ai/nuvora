@@ -18,7 +18,7 @@ pub(crate) const CALENDAR: Service = Service {
     limit: 32 * 1024 * 1024,
     too_large: "Google Calendar sent too much.",
 };
-const PATH: [&str; 5] = ["calendar", "v3", "calendars", "primary", "events"];
+pub(crate) const PATH: [&str; 5] = ["calendar", "v3", "calendars", "primary", "events"];
 const FIELDS: &str = "nextPageToken,items(id,iCalUID,status,summary,location,htmlLink,\
                       organizer(displayName,email),attendees(self,responseStatus),start,end)";
 
