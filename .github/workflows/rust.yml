@@ -1,0 +1,114 @@
+name: Rust
+
+# A pull request into a release branch gets the short checks on Linux. The release branch itself
+# and the pull request into main get every platform.
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  core:
+    name: core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo fmt --all --check
+      # The desktop crate embeds the built interface; the `desktop` job covers it.
+      - run: cargo clippy --locked --workspace --exclude nuvora-desktop --all-targets --all-features -- -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9
+      - run: cargo nextest run --locked --workspace --exclude nuvora-desktop --all-features --profile ci
+      # The results go to Plune after a merge, not from a pull request. Without the secret the
+      # step is skipped, and a failed upload does not make the tests red.
+      - id: plune
+        if: always() && github.event_name == 'push'
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PLUNE_TOKEN }}
+        run: echo "ready=${TOKEN:+yes}" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.plune.outputs.ready == 'yes'
+        continue-on-error: true
+        uses: plune-ai/report-action@v1
+        with:
+          token: ${{ secrets.PLUNE_TOKEN }}
+          report: rust/target/nextest/ci/junit.xml
+          run-title: Nuvora core on ${{ matrix.os }}
+          env: ${{ matrix.os }}
+          labels: nuvora,core
+          create: true
+          # The default of the action is an older one that sends to the beta of Plune.
+          cli-version: 0.53.5
+
+  desktop:
+    name: desktop smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb
+      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # The desktop crate embeds the interface, so it is built first.
+      - run: cargo xtask ui
+        working-directory: rust
+      - run: cargo clippy --locked --manifest-path rust/Cargo.toml -p nuvora-desktop --all-targets --all-features -- -D warnings
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- cargo xtask smoke
+        working-directory: rust
+      - if: runner.os != 'Linux'
+        run: cargo xtask smoke
+        working-directory: rust
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: rust/Cargo.toml
+          arguments: --all-features
+      - name: Scan the history for secrets
+        env:
+          VERSION: 8.30.1
+        run: |
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_checksums.txt" | grep linux_x64 | sha256sum --check
+          tar xzf "gitleaks_${VERSION}_linux_x64.tar.gz" gitleaks
+          ./gitleaks git --redact --no-banner .

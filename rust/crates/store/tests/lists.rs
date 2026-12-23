@@ -1,0 +1,281 @@
+//! What the sidebar and the lists show.
+
+use nuvora_core::{Address, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig};
+use nuvora_store::{
+    AuthType, FolderState, InboxRow, Lane, MailStore, NewAccount, Operation, SearchFilters,
+};
+
+const DAY: i64 = 86_400_000;
+
+fn account(store: &MailStore, email: &str) -> i64 {
+    let server = ServerConfig {
+        host: "mail.example.test".into(),
+        port: 993,
+        implicit_tls: true,
+    };
+    store
+        .add_account(&NewAccount {
+            email: email.into(),
+            display_name: None,
+            provider: "gmail".into(),
+            auth: AuthType::Password,
+            incoming: server.clone(),
+            smtp: server,
+        })
+        .unwrap()
+}
+
+fn mail(uid: u32, subject: &str, change: impl FnOnce(&mut Envelope)) -> Envelope {
+    let mut envelope = Envelope {
+        uid,
+        headers: Headers {
+            message_id: Some(format!("<{subject}@x>")),
+            subject: Some(subject.into()),
+            from: vec![Address {
+                name: None,
+                address: "ann@example.test".into(),
+            }],
+            date: Some(DAY + i64::from(uid)),
+            ..Headers::default()
+        },
+        ..Envelope::default()
+    };
+    change(&mut envelope);
+    envelope
+}
+
+fn fill(
+    store: &mut MailStore,
+    account: i64,
+    name: &str,
+    role: Option<FolderRole>,
+    page: &[Envelope],
+) -> Vec<i64> {
+    let mailbox = Mailbox {
+        name: name.into(),
+        role,
+    };
+    let state = FolderState {
+        uid_validity: 7,
+        uid_next: 100,
+        highest_modseq: Some(1),
+    };
+    let folder = store.begin_folder_sweep(account, &mailbox, state).unwrap();
+    let ids = store.save_page(&folder, page, 1).unwrap();
+    store.finish_folder_sweep(folder.id).unwrap();
+    ids
+}
+
+fn subjects(rows: &[InboxRow]) -> Vec<&str> {
+    rows.iter()
+        .filter_map(|row| row.subject.as_deref())
+        .collect()
+}
+
+#[test]
+fn every_lane_shows_its_own_mail_and_counts_it() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "Me@example.test");
+    let other = account(&store, "other@example.test");
+    let to_me = |envelope: &mut Envelope| {
+        envelope.headers.to.push(Address {
+            name: None,
+            address: "me@Example.test".into(),
+        });
+    };
+    let inbox = fill(
+        &mut store,
+        mine,
+        "INBOX",
+        None,
+        &[
+            mail(1, "old", |m| m.headers.date = Some(5)),
+            mail(2, "hello", to_me),
+            mail(3, "news", |m| m.headers.list_id = Some("list".into())),
+            mail(4, "Your ORDER is ready", |m| m.flags.seen = true),
+            mail(5, "Boarding pass", |_| {}),
+            mail(6, "later", |_| {}),
+            mail(7, "answer", |m| {
+                m.headers.in_reply_to = Some("<question@x>".into());
+            }),
+        ],
+    );
+    let seen = |envelope: &mut Envelope| {
+        envelope.flags = Flags {
+            seen: true,
+            ..Flags::default()
+        };
+    };
+    let sent = [mail(1, "question", seen), mail(2, "unanswered", seen)];
+    fill(&mut store, mine, "Sent", Some(FolderRole::Sent), &sent);
+    let drafts = [mail(1, "draft", seen)];
+    fill(
+        &mut store,
+        mine,
+        "Drafts",
+        Some(FolderRole::Drafts),
+        &drafts,
+    );
+    fill(
+        &mut store,
+        other,
+        "INBOX",
+        None,
+        &[mail(1, "elsewhere", |_| {})],
+    );
+    store.rebuild_threads(mine).unwrap();
+    assert!(store.set_snooze(inbox[5], Some(9 * DAY)).unwrap());
+
+    let lane = |lane| store.list_lane(lane, Some(mine), DAY).unwrap();
+    for (name, expected) in [
+        (
+            Lane::Today,
+            &[
+                "answer",
+                "Boarding pass",
+                "Your ORDER is ready",
+                "news",
+                "hello",
+            ][..],
+        ),
+        (Lane::Waiting, &["unanswered"]),
+        (Lane::Sent, &["unanswered", "question"]),
+        (Lane::Drafts, &["draft"]),
+        (Lane::Snoozed, &["later"]),
+        (Lane::Mentions, &["hello"]),
+        (Lane::Attachments, &[]),
+        (Lane::Newsletters, &["news"]),
+        (Lane::Purchases, &["Your ORDER is ready"]),
+        (Lane::Travel, &["Boarding pass"]),
+    ] {
+        assert_eq!(subjects(&lane(name)), expected, "{name:?}");
+    }
+    assert_eq!(lane(Lane::Inbox).len(), 6);
+
+    let counts = store.lane_counts(DAY).unwrap();
+    assert_eq!(counts.len(), Lane::ALL.len());
+    // Unread mail, in every account; the read order confirmation does not count.
+    assert_eq!((counts[&Lane::Inbox], counts[&Lane::Purchases]), (6, 0));
+    // Outgoing mail is always read, so all of it counts.
+    assert_eq!((counts[&Lane::Sent], counts[&Lane::Waiting]), (2, 1));
+
+    let accounts = store.list_accounts().unwrap();
+    assert_eq!((accounts[0].unread, accounts[1].unread), (5, 1));
+    assert_eq!(accounts[0].folders.len(), 3);
+}
+
+#[test]
+fn today_begins_at_a_local_midnight_less_than_a_day_ago() {
+    let store = MailStore::in_memory().unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let age = now - store.today_start().unwrap();
+    // A day with a clock change has 25 hours.
+    assert!((0..25 * 3_600_000 + 1000).contains(&age), "{age}");
+}
+
+#[test]
+fn snoozed_mail_leaves_the_inbox_and_comes_back_once() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let ids = fill(
+        &mut store,
+        mine,
+        "INBOX",
+        None,
+        &[mail(1, "a", |_| {}), mail(2, "b", |_| {})],
+    );
+    assert!(store.set_snooze(ids[0], Some(500)).unwrap());
+    assert_eq!(subjects(&store.list_inbox(None).unwrap()), ["b"]);
+    assert!(store.wake_snoozed(499).unwrap().is_empty());
+    assert_eq!(store.wake_snoozed(500).unwrap(), [ids[0]]);
+    assert!(store.wake_snoozed(500).unwrap().is_empty());
+    assert_eq!(store.list_inbox(None).unwrap().len(), 2);
+    assert!(!store.set_snooze(ids[0], None).unwrap(), "nothing to undo");
+}
+
+#[test]
+fn a_label_change_is_local_at_once_and_queued_for_the_server() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let work = |m: &mut Envelope| m.labels = Some(vec!["Work".into(), "\\Inbox".into()]);
+    let ids = fill(&mut store, mine, "INBOX", None, &[mail(1, "a", work)]);
+    assert_eq!(store.set_label(ids[0], " Work ", true).unwrap(), None);
+    assert_eq!(store.set_label(ids[0], "\\Trash", true).unwrap(), None);
+    let labels = store.set_label(ids[0], "Bills", true).unwrap().unwrap();
+    assert_eq!(labels, ["Bills", "Work"]);
+    let labels = store.set_label(ids[0], "Work", false).unwrap().unwrap();
+    assert_eq!(labels, ["Bills"]);
+
+    let catalog = &store.list_accounts().unwrap()[0].labels;
+    let bills = catalog.iter().find(|label| label.name == "Bills").unwrap();
+    assert_eq!(store.list_label(bills.id).unwrap()[0].id, ids[0]);
+    let queue = store.pending_operations(mine).unwrap();
+    assert_eq!(queue.len(), 2);
+    assert_eq!(
+        queue[0].operation,
+        Operation::Label {
+            folder: "INBOX".into(),
+            uid: 1,
+            add: vec!["Bills".into()],
+            remove: vec![],
+            uid_validity: Some(7),
+        }
+    );
+}
+
+#[test]
+fn attachment_search_follows_the_message_filters() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let other = account(&store, "other@example.test");
+    let file = |name: &str, kind: &str| {
+        let part = nuvora_core::AttachmentPart {
+            filename: Some(name.into()),
+            mime_type: Some(kind.into()),
+            ..Default::default()
+        };
+        move |m: &mut Envelope| m.attachments.push(part)
+    };
+    let text = mail(1, "a", file("design.txt", "text/plain"));
+    let pdf = mail(1, "b", file("studio-design.pdf", "application/pdf"));
+    fill(&mut store, mine, "INBOX", None, &[text]);
+    fill(&mut store, other, "INBOX", None, &[pdf]);
+    let find = |query: &str, account_id| {
+        let filters = SearchFilters {
+            account_id,
+            ..SearchFilters::default()
+        };
+        let hits = store.search_attachments(query, &filters).unwrap();
+        assert!(hits.iter().all(|hit| !hit.has_file));
+        hits.into_iter().map(|hit| hit.filename).collect::<Vec<_>>()
+    };
+    assert_eq!(find("des", None).len(), 2);
+    assert_eq!(find("pdf", None), ["studio-design.pdf"]);
+    assert_eq!(find("des", Some(mine)), ["design.txt"]);
+    assert!(find("pdf", Some(mine)).is_empty());
+}
+
+#[test]
+fn only_unread_mail_in_the_inbox_is_news() {
+    let mut store = MailStore::in_memory().unwrap();
+    let me = account(&store, "me@example.test");
+    let read = |envelope: &mut Envelope| envelope.flags.seen = true;
+    let page = [
+        mail(1, "old", |_| {}),
+        mail(2, "news", |_| {}),
+        mail(3, "read elsewhere", read),
+        mail(4, "newest", |_| {}),
+    ];
+    let mut arrived = fill(&mut store, me, "INBOX", None, &page).split_off(1);
+    let copy = [mail(1, "my own", |_| {})];
+    let (sent, junk) = (Some(FolderRole::Sent), Some(FolderRole::Junk));
+    arrived.extend(fill(&mut store, me, "Sent", sent, &copy));
+    arrived.extend(fill(&mut store, me, "Spam", junk, &copy));
+
+    let news = store.unread_in_inbox(&arrived).unwrap();
+    assert_eq!(subjects(&news), ["newest", "news"]);
+    assert!(store.unread_in_inbox(&[]).unwrap().is_empty());
+}

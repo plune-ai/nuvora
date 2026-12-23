@@ -1,0 +1,218 @@
+/*
+ * Invitation card (#50) — the .ics card and its RSVP row inside the reading pane.
+ *
+ * Split out of inbox.css. Drawn by `invite.rs`.
+ * Colour, radius and motion come from `assets/tokens.css`; nothing here spells a hex out.
+ *
+ * Hierarchy (docs/Nuvora-design/03 Invitation Card RSVP.dc.html): the card sits below the
+ * message body and above the file list, and it is deliberately quieter than both the body
+ * it belongs to and the pane it sits on — a recessed panel with a 1px border and a step
+ * down in value, never a shadow. Shadow is for modals and menus.
+ */
+
+.invite-cards {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.invite-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-bg);
+}
+
+/* ---- Head: glyph tile, eyebrow, title, the when/where/who lines ---- */
+
+.invite-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.invite-card__glyph {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  color: var(--nv-action);
+}
+
+/*
+ * Already on the calendar: the green of trust. Darkened toward the theme's own ink so it
+ * clears contrast on its tint in both themes — `--nv-text` is near-black in light and
+ * near-white in dark, so the same mix moves each one the safe way.
+ */
+.invite-card--on-calendar .invite-card__glyph {
+  border-color: transparent;
+  background: var(--nv-privacy-bg);
+  color: color-mix(in srgb, var(--nv-privacy) 70%, var(--nv-text));
+}
+
+.invite-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.invite-card__eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nv-text-muted);
+}
+
+.invite-card--on-calendar .invite-card__eyebrow {
+  color: var(--nv-privacy-ink);
+}
+
+.invite-card__title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--nv-text);
+  overflow-wrap: anywhere;
+}
+
+.invite-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--nv-text-muted);
+}
+
+.invite-card__row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.invite-card__row svg {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+}
+
+/* ---- Answer block ---- */
+
+.invite-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.invite-card__status {
+  font-size: 13px;
+  color: var(--nv-text);
+}
+
+.invite-card__note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nv-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.invite-card__error {
+  font-size: 13px;
+  color: var(--nv-danger-ink);
+}
+
+.invite-card__answers {
+  display: flex;
+  gap: 8px;
+}
+
+/* Three equal quiet pills. Decline is not red: declining a meeting is an outcome. */
+.invite-card__btn {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease),
+    color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.invite-card__btn:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+/*
+ * The chosen answer, and the sole "Add to calendar" call to action: the one saturated
+ * accent in this region. The active answer also carries a check glyph in the markup, so
+ * the state survives greyscale.
+ *
+ * No hover colour on a filled pill on purpose — `--nv-action-hover` is a lighter blue and
+ * would drop the white label under 4.5:1 in light theme. The state is already chosen;
+ * it does not need to light up.
+ */
+.invite-card__btn--active,
+.invite-card__btn--primary {
+  border-color: transparent;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.invite-card__btn--active:hover:not(:disabled),
+.invite-card__btn--primary:hover:not(:disabled) {
+  background: var(--nv-action-solid);
+}
+
+/* The lone button in the "not addressed to you" card sizes to its label. */
+.invite-card__btn--wide {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  padding: 0 18px;
+}
+
+/*
+ * Disabled covers two different things: a press in flight (dim the quiet buttons, and
+ * nothing else — no spinner, no progress, the card never implies work it did not start)
+ * and the settled "Added" pill, which is not dimmed but quietly filled.
+ */
+.invite-card__btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.invite-card__btn--active:disabled,
+.invite-card__btn--primary:disabled,
+.invite-card__btn--done:disabled {
+  opacity: 1;
+}
+
+.invite-card__btn--done:disabled {
+  border-color: var(--nv-border-strong);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+}

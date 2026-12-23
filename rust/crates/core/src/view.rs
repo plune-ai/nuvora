@@ -1,0 +1,674 @@
+//! What the host answers and the interface shows. Both sides compile these types, so a change
+//! on one side cannot silently break the other.
+
+use crate::{Address, ComposedMessage};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub thread_id: Option<i64>,
+    pub subject: Option<String>,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub date: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
+    pub snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snooze_until: Option<i64>,
+    pub labels: Vec<String>,
+    /// Only in search results: the text around the match, with `<mark>` and `</mark>` around the
+    /// found words. Everything else in it is the sender's text, so it is never HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<String>,
+}
+
+/// An account as the sidebar shows it; no server settings or credentials.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailAccount {
+    pub id: i64,
+    pub email: String,
+    pub provider: String,
+    pub display_name: Option<String>,
+    pub unread: i64,
+    pub folders: Vec<MailFolder>,
+    pub labels: Vec<MailLabel>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MailFolder {
+    pub id: i64,
+    pub name: String,
+    pub unread: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MailLabel {
+    pub id: i64,
+    pub name: String,
+}
+
+/// The smart lanes of the sidebar, in its order.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    Inbox,
+    Today,
+    /// Sent by you, with no answer in the conversation yet.
+    Waiting,
+    Sent,
+    Drafts,
+    Snoozed,
+    /// Addressed to you directly, not through a list.
+    Mentions,
+    Attachments,
+    Newsletters,
+    Purchases,
+    Travel,
+}
+
+impl Lane {
+    pub const ALL: [Self; 11] = [
+        Self::Inbox,
+        Self::Today,
+        Self::Waiting,
+        Self::Sent,
+        Self::Drafts,
+        Self::Snoozed,
+        Self::Mentions,
+        Self::Attachments,
+        Self::Newsletters,
+        Self::Purchases,
+        Self::Travel,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LocalFlags {
+    pub seen: bool,
+    pub flagged: bool,
+}
+
+/// A request to change flags; `None` leaves the flag alone.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FlagChanges {
+    pub seen: Option<bool>,
+    pub flagged: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentMeta {
+    pub id: i64,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<i64>,
+}
+
+/// What a search leaves out. An empty field leaves out nothing.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SearchFilters {
+    pub account_id: Option<i64>,
+    pub folder_id: Option<i64>,
+    pub date_from: Option<i64>,
+    pub date_to: Option<i64>,
+    pub has_attachments: bool,
+}
+
+/// A file found by its name or type, and the message it came with.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentSearchHit {
+    pub id: i64,
+    pub message_id: i64,
+    pub filename: String,
+    pub mime_type: Option<String>,
+    pub size: Option<i64>,
+    /// The file is on this computer.
+    pub has_file: bool,
+    pub account_id: i64,
+    pub subject: Option<String>,
+    pub from_name: Option<String>,
+    pub from_address: Option<String>,
+    pub date: Option<i64>,
+}
+
+/// The content of a file as a `data:` address, the only one the window may show it from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPreview {
+    pub mime_type: String,
+    pub data_url: String,
+}
+
+/// `mail:write`: a link in a message asks to write to somebody.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Letter {
+    pub to: String,
+    pub subject: Option<String>,
+}
+
+/// Somebody the mail knows, or somebody a person has added.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contact {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    /// In lower case.
+    pub email: String,
+    pub name: Option<String>,
+    pub groups: Vec<String>,
+    /// Also in the address book that the account has at its provider.
+    pub online: bool,
+    /// How much they have written, and when they did last.
+    pub messages: i64,
+    pub last_seen: Option<i64>,
+}
+
+/// How far the synchronization of an account is.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub account_id: i64,
+    /// `None` when the pass is over.
+    pub folder: Option<String>,
+    pub folder_index: usize,
+    pub folder_count: usize,
+    /// Messages of this folder stored so far.
+    pub stored: usize,
+    pub done: bool,
+}
+
+/// What a person has chosen in Settings.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// Closing the window leaves the app in the tray.
+    pub keep_running: bool,
+    /// Tell about new mail.
+    pub notify: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            keep_running: false,
+            notify: true,
+        }
+    }
+}
+
+/// A web app that opens beside the mail.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebApp {
+    /// `None` until it is stored.
+    pub id: Option<String>,
+    pub name: String,
+    pub url: String,
+    /// The name of a line icon for the known apps, a letter or an emoji for the others.
+    pub icon: String,
+    pub enabled: bool,
+    /// It comes with Nuvora: it can be switched off, but not changed or deleted.
+    pub built_in: bool,
+}
+
+/// How much an open app says is unread.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUnread {
+    pub app_id: String,
+    pub count: i64,
+}
+
+/// "When a message matches these conditions, do these things to it." All conditions must hold.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    /// `None` for every account.
+    pub account_id: Option<i64>,
+    pub name: String,
+    pub enabled: bool,
+    pub conditions: Vec<RuleCondition>,
+    pub actions: Vec<RuleAction>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RuleCondition {
+    pub field: RuleField,
+    pub op: RuleOperator,
+    pub value: RuleValue,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleField {
+    From,
+    To,
+    Subject,
+    HasAttachment,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleOperator {
+    Contains,
+    Equals,
+    /// For yes and no.
+    Is,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RuleValue {
+    Flag(bool),
+    Text(String),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RuleAction {
+    MarkRead,
+    Label {
+        name: String,
+    },
+    Move {
+        folder_id: i64,
+    },
+    /// To Trash, as a person's own Delete.
+    Delete,
+}
+
+/// A person's answer to an invitation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rsvp {
+    Accepted,
+    Tentative,
+    Declined,
+}
+
+/// One event in the calendar, or one date of an event that repeats. Times are epoch
+/// milliseconds. An event for whole days starts at a local midnight and ends at the midnight
+/// after its last day.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEvent {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    pub title: String,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    pub cancelled: bool,
+    /// The name or the address of who invited.
+    pub organizer: Option<String>,
+    /// Somebody else organizes it and can be sent an answer.
+    pub can_answer: bool,
+    pub answer: Option<Rsvp>,
+    pub remind_at: Option<i64>,
+    /// How often it repeats, in words.
+    pub repeats: Option<String>,
+    /// Set for an event that lives somewhere else and is only shown here.
+    pub source: Option<EventSource>,
+}
+
+/// Where an account may have a calendar of its own.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnlineCalendar {
+    Google,
+    Microsoft,
+    /// A server that a person has added. It belongs to no account.
+    CalDav,
+}
+
+impl OnlineCalendar {
+    /// By the kind of the account.
+    pub fn of(provider: &str) -> Option<Self> {
+        match provider {
+            "gmail" => Some(Self::Google),
+            "outlook" => Some(Self::Microsoft),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::Microsoft => "Microsoft",
+            Self::CalDav => "CalDAV",
+        }
+    }
+
+    /// Whether an address may be opened as the page of an event there.
+    pub fn has_page(self, link: &str) -> bool {
+        let known: &[&str] = match self {
+            Self::Google => &[
+                "https://www.google.com/calendar/",
+                "https://calendar.google.com/",
+            ],
+            Self::Microsoft => &[
+                "https://outlook.office365.com/",
+                "https://outlook.office.com/",
+                "https://outlook.live.com/",
+            ],
+            Self::CalDav => &[],
+        };
+        known.iter().any(|known| link.starts_with(known))
+    }
+}
+
+/// A CalDAV server with the calendars that a person has there.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CalendarServer {
+    /// 0 until it is stored.
+    pub id: i64,
+    pub address: String,
+    pub user: String,
+    pub calendars: Vec<ServerCalendar>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ServerCalendar {
+    pub name: String,
+    pub url: String,
+}
+
+/// Where an event that cannot be changed here comes from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct EventSource {
+    pub calendar: OnlineCalendar,
+    /// What tells it from the others there.
+    pub key: String,
+    /// The address of the account.
+    pub account: String,
+    /// Its page.
+    pub link: Option<String>,
+}
+
+/// What an invitation in a message asks for.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InvitationKind {
+    /// An answer.
+    Answer,
+    /// Nothing: it is an event to keep.
+    Event,
+    /// The account of the message organizes it.
+    Own,
+    /// The organizer has cancelled it.
+    Cancelled,
+}
+
+/// An invitation, read from a file in a message.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub kind: InvitationKind,
+    /// As the file says it; `id` is set when the calendar has it.
+    pub event: CalendarEvent,
+    /// Where an answer goes.
+    pub organizer_address: Option<String>,
+    /// The calendar has the event, but not what this message says about it.
+    pub news: bool,
+    /// The calendar has a newer version of it.
+    pub outdated: bool,
+    /// It changes one date of an event that repeats.
+    pub one_date: bool,
+    /// It repeats in a way that is not known here, so only its first date is taken.
+    pub first_only: bool,
+}
+
+/// What came out of files from other programs.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Imported {
+    pub messages: usize,
+    pub contacts: usize,
+    pub events: usize,
+    /// Here already.
+    pub known: usize,
+    /// Neither mail nor a contact, or damaged.
+    pub unreadable: usize,
+}
+
+/// What the rules did.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RuleRun {
+    pub messages: usize,
+    pub actions: usize,
+}
+
+/// What a person puts under a message. A signed message has both forms.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Signature {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    pub name: String,
+    pub html: String,
+    pub text: String,
+    /// New messages of the account start with it.
+    pub is_default: bool,
+}
+
+/// A text that a person writes once and puts into messages. `{fields}` in it are filled in then.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Template {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub name: String,
+    /// For a message that has no subject yet.
+    pub subject: String,
+    pub text: String,
+}
+
+/// Pictures that only tell the sender that the message was opened.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Trackers {
+    pub pixels: usize,
+    /// Whose they are, each once.
+    pub hosts: BTreeSet<String>,
+}
+
+/// A message as the reading pane shows it. The HTML is sanitized by the host.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageBody {
+    pub id: i64,
+    pub body_html: Option<String>,
+    pub body_text: Option<String>,
+    pub fetched: bool,
+    pub body_unavailable: bool,
+    pub attachments: Vec<AttachmentMeta>,
+    pub trackers: Trackers,
+}
+
+// Events
+
+/// `mail:flags`
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlagsChanged {
+    pub message_id: i64,
+    #[serde(flatten)]
+    pub flags: LocalFlags,
+}
+
+/// `mail:labels`: the labels a message has now.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelsChanged {
+    pub message_id: i64,
+    pub labels: Vec<String>,
+}
+
+/// `mail:removed`: the message left the list it was in.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    pub message_id: i64,
+    /// Put off, not gone: only the inbox leaves it out.
+    pub snoozed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionState {
+    #[default]
+    Idle,
+    Syncing,
+    Error,
+}
+
+/// `sync:connection`: all accounts together.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Connection {
+    pub state: ConnectionState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub problems: Vec<AccountProblem>,
+}
+
+/// Why an account does not work now.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountProblem {
+    pub account_id: i64,
+    pub text: String,
+}
+
+/// A mail server as a person sets it up.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Server {
+    pub host: String,
+    pub port: u16,
+    /// TLS from the first byte; otherwise STARTTLS.
+    pub secure: bool,
+}
+
+/// The servers found for an address.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Autoconfig {
+    pub found: bool,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imap: Option<Server>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp: Option<Server>,
+    pub oauth_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+/// An account set up by hand. No `Debug`: it holds a password.
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualAccount {
+    pub email: String,
+    pub display_name: Option<String>,
+    pub username: String,
+    pub password: String,
+    pub imap: Server,
+    pub smtp: Server,
+    /// `pop3`, or IMAP.
+    #[serde(default)]
+    pub protocol: Option<String>,
+}
+
+/// `outbox:changed`: messages that are not delivered.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Outbox {
+    pub queued: i64,
+    pub sending: i64,
+    pub failed: i64,
+}
+
+/// What the composer needs to answer a message, or to go on with a draft.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyContext {
+    pub account_id: i64,
+    pub account_email: String,
+    pub from: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub subject: Option<String>,
+    pub date: Option<i64>,
+    pub message_id: Option<String>,
+    pub references: Option<String>,
+    pub body_text: Option<String>,
+    /// The server did not answer: Cc, Bcc and Reply-To are unknown.
+    #[serde(default)]
+    pub partial: bool,
+}
+
+/// A file on this computer that may be attached.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PickedFile {
+    pub path: String,
+    pub filename: String,
+    pub size: Option<i64>,
+}
+
+/// A file in Google Drive.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFile {
+    pub id: String,
+    pub name: String,
+    pub size: Option<i64>,
+    /// The ending of the file that a Google document becomes.
+    pub saved_as: Option<String>,
+    pub attachable: bool,
+}
+
+/// Where a message that is not delivered stands.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SendState {
+    /// It leaves at `send_at`.
+    Scheduled,
+    /// It leaves as soon as the server can be reached.
+    Waiting,
+    /// It is being handed over now.
+    Sending,
+    /// It was not sent, and will not be without a person.
+    Failed,
+    /// The connection broke at the worst moment: it may have been delivered.
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsentSend {
+    pub id: i64,
+    pub account_id: i64,
+    pub send_at: i64,
+    pub state: SendState,
+    /// Why the last attempt did not work.
+    pub error: Option<String>,
+    pub message: ComposedMessage,
+}

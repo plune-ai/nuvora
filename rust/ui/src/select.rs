@@ -1,0 +1,511 @@
+//! Several messages at once: choosing them, and what can be done to them.
+
+use crate::{
+    app::{Mail, soon},
+    format::{self, Local},
+    host,
+    icons::{Glyph, Icon},
+};
+use leptos::{html, prelude::*};
+use nuvora_core::view::{FlagChanges, MailFolder};
+use std::{collections::BTreeSet, sync::Arc};
+use wasm_bindgen::JsCast;
+
+/// Marks a message on its way to a folder, so that a folder ignores any other thing dropped.
+pub const DRAGGED: &str = "application/x-nuvora-message";
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Selection {
+    ids: BTreeSet<i64>,
+    /// Where a range starts: the row chosen last without `Shift`.
+    anchor: Option<i64>,
+}
+
+impl Selection {
+    pub fn ids(&self) -> Vec<i64> {
+        self.ids.iter().copied().collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    pub fn contains(&self, id: i64) -> bool {
+        self.ids.contains(&id)
+    }
+
+    fn toggle(&mut self, id: i64) {
+        if !self.ids.remove(&id) {
+            self.ids.insert(id);
+        }
+        self.anchor = Some(id);
+    }
+
+    /// Add every row between the anchor and `id`, in the order on screen.
+    fn extend(&mut self, id: i64, shown: &[i64]) {
+        let place = |id| shown.iter().position(|shown| *shown == id);
+        match (self.anchor.and_then(place), place(id)) {
+            (Some(from), Some(to)) => self.ids.extend(&shown[from.min(to)..=from.max(to)]),
+            _ => {
+                self.ids.insert(id);
+                self.anchor = Some(id);
+            }
+        }
+    }
+
+    /// Forget rows that are not in the list any more. `true` when there were any.
+    pub fn retain(&mut self, shown: impl Fn(i64) -> bool) -> bool {
+        let before = self.ids.len();
+        self.ids.retain(|id| shown(*id));
+        self.anchor = self.anchor.filter(|id| shown(*id));
+        self.ids.len() != before
+    }
+
+    /// What an action on the row `id` is about: the whole selection when the row is in it.
+    fn targets(&self, id: i64) -> Vec<i64> {
+        match self.contains(id) {
+            true => self.ids(),
+            false => vec![id],
+        }
+    }
+}
+
+/// What can be done to a message from the list.
+#[derive(Clone, Copy)]
+pub enum Action {
+    Flags(FlagChanges),
+    /// `archive` or `trash`.
+    Move(&'static str),
+    Folder(i64),
+    /// Until a moment, or not any more.
+    Snooze(Option<i64>),
+}
+
+pub const READ: Action = Action::Flags(FlagChanges {
+    seen: Some(true),
+    flagged: None,
+});
+pub const UNREAD: Action = Action::Flags(FlagChanges {
+    seen: Some(false),
+    flagged: None,
+});
+
+impl Mail {
+    pub fn choose(self, id: i64, range: bool) {
+        let shown = self
+            .rows
+            .with_untracked(|rows| rows.iter().map(|row| row.id).collect::<Vec<_>>());
+        self.selection.update(|selection| match range {
+            true => selection.extend(id, &shown),
+            false => selection.toggle(id),
+        });
+    }
+
+    pub fn targets(self, id: i64) -> Vec<i64> {
+        self.selection.with_untracked(|chosen| chosen.targets(id))
+    }
+
+    /// Do it to every message. One refusal does not stop the others.
+    pub fn apply(self, action: Action, ids: Vec<i64>) {
+        self.run(async move {
+            let (all, mut refused, mut reason) = (ids.len(), 0, String::new());
+            for id in ids {
+                let answer = match action {
+                    Action::Flags(changes) => host::set_flags(id, changes).await,
+                    Action::Move(target) => host::move_to(id, target).await,
+                    Action::Folder(folder) => host::move_to_folder(id, folder).await,
+                    Action::Snooze(until) => host::snooze(id, until).await,
+                };
+                if let Err(error) = answer {
+                    refused += 1;
+                    reason = error;
+                }
+            }
+            match refused {
+                0 => Ok(()),
+                _ if all == 1 => Err(reason),
+                _ => Err(format!("{refused} of {all} messages: {reason}")),
+            }
+        });
+    }
+
+    fn folders(self, account: i64) -> Vec<MailFolder> {
+        self.accounts.with(|accounts| {
+            let mut accounts = accounts.iter().flatten();
+            let account = accounts.find(|known| known.id == account);
+            account
+                .map(|account| account.folders.clone())
+                .unwrap_or_default()
+        })
+    }
+}
+
+/// The folders of one account. The host cannot move mail between accounts yet.
+#[component]
+fn Folders(mail: Mail, account: i64, placeholder: &'static str) -> impl IntoView {
+    view! {
+        <option value="" disabled selected>
+            {placeholder}
+        </option>
+        <For each=move || mail.folders(account) key=|folder| (folder.id, folder.name.clone()) let:folder>
+            <option value=folder.id.to_string()>{folder.name.clone()}</option>
+        </For>
+    }
+}
+
+/// The chosen folder. The list goes back to its first line: it is an action, not a state.
+fn chosen(event: &web_sys::Event) -> Option<i64> {
+    let list: web_sys::HtmlSelectElement = event.target()?.dyn_into().ok()?;
+    let folder = list.value().parse().ok();
+    list.set_value("");
+    folder
+}
+
+#[component]
+pub fn MoveTo(mail: Mail, id: i64, account: i64) -> impl IntoView {
+    view! {
+        <span class="msg-row__moveto">
+            <Glyph icon=Icon::Folder size=14 />
+            <select
+                class="msg-row__moveto-select"
+                aria-label="Move to folder"
+                title="Move to folder"
+                on:change=move |event| {
+                    if let Some(folder) = chosen(&event) {
+                        mail.apply(Action::Folder(folder), vec![id]);
+                    }
+                }
+            >
+                <Folders mail account placeholder="Move to folder" />
+            </select>
+        </span>
+    }
+}
+
+/// After a bar is gone with the button that had the focus.
+fn focus_list() {
+    soon(|| {
+        let page = document();
+        if page.active_element() == page.body().map(Into::into) {
+            focus(page.query_selector(".msg-list").ok().flatten());
+        }
+    });
+}
+
+/// The time to come back, when none of the offered ones fits.
+#[component]
+pub fn SnoozeBar(mail: Mail, ids: Vec<i64>) -> impl IntoView {
+    const HOUR: i64 = 3_600_000;
+    let field = NodeRef::<html::Input>::new();
+    field.on_load(|field| soon(move || focus(Some(field.into()))));
+    on_cleanup(focus_list);
+    let now = js_sys::Date::now() as i64;
+    let label = match ids.len() {
+        1 => "Snooze until".to_owned(),
+        many => format!("Snooze {many} messages until"),
+    };
+    let close = move || mail.snoozing.set(Vec::new());
+    view! {
+        <form
+            class="inbox-snoozebar"
+            on:submit=move |event| {
+                event.prevent_default();
+                let value = field.get_untracked().map(|field| field.value());
+                // The host refuses a moment that has passed while the bar was open.
+                if let Some(at) = value.and_then(|value| format::from_local_input(&value)) {
+                    mail.apply(Action::Snooze(Some(at)), ids.clone());
+                    close();
+                }
+            }
+            on:keydown=move |event| {
+                if event.key() == "Escape" {
+                    close();
+                }
+            }
+        >
+            <label class="inbox-snoozebar__label">
+                {label}
+                <input
+                    type="datetime-local"
+                    required
+                    min=format::local_input(Local::at(now))
+                    value=format::local_input(Local::at(now + HOUR))
+                    node_ref=field
+                />
+            </label>
+            <button type="submit" class="inbox-bulkbar__btn">
+                "Snooze"
+            </button>
+            <button type="button" class="inbox-bulkbar__clear" on:click=move |_| close()>
+                "Cancel"
+            </button>
+        </form>
+    }
+}
+
+/// The bar over the list, while something is chosen.
+#[component]
+pub fn BulkBar(mail: Mail) -> impl IntoView {
+    let count = Memo::new(move |_| mail.selection.with(|selection| selection.ids.len()));
+    // The account of all chosen messages, when it is one.
+    let account = Memo::new(move |_| {
+        mail.selection.with(|selection| {
+            mail.rows.with(|rows| {
+                let mut chosen = rows.iter().filter(|row| selection.contains(row.id));
+                let account = chosen.next()?.account_id;
+                chosen
+                    .all(|row| row.account_id == account)
+                    .then_some(account)
+            })
+        })
+    });
+    let apply = move |action| {
+        let ids = mail.selection.with_untracked(|chosen| chosen.ids.clone());
+        mail.apply(action, ids.into_iter().collect());
+    };
+    on_cleanup(focus_list);
+    view! {
+        <div class="inbox-bulkbar" role="toolbar" aria-label="Bulk actions">
+            <span class="inbox-bulkbar__count" role="status">
+                {move || format!("{} selected", count.get())}
+            </span>
+            <button type="button" class="inbox-bulkbar__btn" on:click=move |_| apply(READ)>
+                "Mark read"
+            </button>
+            <button type="button" class="inbox-bulkbar__btn" on:click=move |_| apply(UNREAD)>
+                "Mark unread"
+            </button>
+            <button
+                type="button"
+                class="inbox-bulkbar__btn"
+                on:click=move |_| apply(Action::Move("archive"))
+            >
+                "Archive"
+            </button>
+            <button
+                type="button"
+                class="inbox-bulkbar__btn inbox-bulkbar__btn--danger"
+                on:click=move |_| apply(Action::Move("trash"))
+            >
+                "Delete"
+            </button>
+            {move || account.get().map(|account| view! {
+                <select
+                    class="inbox-bulkbar__move"
+                    aria-label="Move selected to folder"
+                    on:change=move |event| {
+                        if let Some(folder) = chosen(&event) {
+                            apply(Action::Folder(folder));
+                        }
+                    }
+                >
+                    <Folders mail account placeholder="Move to…" />
+                </select>
+            })}
+            <button
+                type="button"
+                class="inbox-bulkbar__clear"
+                on:click=move |_| mail.selection.set(Selection::default())
+            >
+                "Clear"
+            </button>
+        </div>
+    }
+}
+
+/// One line of a menu. It outlives the row that opened it.
+#[derive(Clone)]
+pub struct Choice {
+    label: String,
+    /// The class of a line that looks different.
+    look: &'static str,
+    run: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Choice {
+    pub fn new(label: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            label: label.into(),
+            look: "",
+            run: Arc::new(run),
+        }
+    }
+
+    pub fn danger(self) -> Self {
+        Self {
+            look: "inbox-ctxmenu__item--danger",
+            ..self
+        }
+    }
+
+    /// Not one of the things to choose from, but a way to somewhere else.
+    pub fn apart(self) -> Self {
+        Self {
+            look: "inbox-ctxmenu__item--apart",
+            ..self
+        }
+    }
+}
+
+/// A menu at a point of the window.
+#[derive(Clone)]
+pub struct Menu {
+    x: i32,
+    y: i32,
+    width: i32,
+    choices: Vec<Choice>,
+}
+
+/// The height of a line.
+const LINE: i32 = 32;
+
+impl Menu {
+    /// In place of the browser's own menu. The menu key sends the same event as the mouse.
+    pub fn at(event: &web_sys::MouseEvent, choices: Vec<Choice>) -> Self {
+        event.prevent_default();
+        Self {
+            x: event.client_x(),
+            y: event.client_y(),
+            width: 200,
+            choices,
+        }
+    }
+
+    /// Over an element and as wide as it is.
+    pub fn above(element: &web_sys::Element, choices: Vec<Choice>) -> Self {
+        let place = element.get_bounding_client_rect();
+        Self {
+            x: place.left() as i32,
+            y: place.top() as i32 - height(&choices),
+            width: place.width() as i32,
+            choices,
+        }
+    }
+}
+
+fn height(choices: &[Choice]) -> i32 {
+    LINE * i32::try_from(choices.len()).unwrap_or(0) + 8
+}
+
+/// A native popover: `Escape` and a click elsewhere close it, and the focus goes back.
+#[component]
+pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
+    let popover = NodeRef::<html::Div>::new();
+    popover.on_load(|popover| {
+        soon(move || {
+            let _ = popover.show_popover();
+            focus(popover.first_element_child());
+        });
+    });
+    let edge = |size: Result<wasm_bindgen::JsValue, _>| {
+        size.ok().and_then(|size| size.as_f64()).unwrap_or(0.0) as i32
+    };
+    let width = menu.width;
+    let left = menu.x.min(edge(window().inner_width()) - width).max(0);
+    let top = edge(window().inner_height()) - height(&menu.choices);
+    let top = menu.y.min(top).max(0);
+    let close = move || {
+        if let Some(popover) = popover.get_untracked() {
+            let _ = popover.hide_popover();
+        }
+    };
+    view! {
+        <div
+            class="inbox-ctxmenu"
+            role="menu"
+            popover="auto"
+            style=format!("inset: auto; left: {left}px; top: {top}px; width: {width}px")
+            node_ref=popover
+            on:toggle=move |_| {
+                let gone = popover.get_untracked().is_some_and(|popover| {
+                    popover.is_connected() && !popover.matches(":popover-open").unwrap_or(true)
+                });
+                if gone {
+                    open.set(None);
+                }
+            }
+            on:keydown=move |event| {
+                let Some(popover) = popover.get_untracked() else { return };
+                let now = document().active_element();
+                let next = match event.key().as_str() {
+                    "ArrowDown" => now
+                        .and_then(|now| now.next_element_sibling())
+                        .or_else(|| popover.first_element_child()),
+                    "ArrowUp" => now
+                        .and_then(|now| now.previous_element_sibling())
+                        .or_else(|| popover.last_element_child()),
+                    "Home" => popover.first_element_child(),
+                    "End" => popover.last_element_child(),
+                    "Tab" => {
+                        event.prevent_default();
+                        return close();
+                    }
+                    _ => return,
+                };
+                event.prevent_default();
+                focus(next);
+            }
+        >
+            {menu
+                .choices
+                .into_iter()
+                .map(|choice| {
+                    view! {
+                        <button
+                            type="button"
+                            role="menuitem"
+                            tabindex="-1"
+                            class=format!("inbox-ctxmenu__item {}", choice.look)
+                            on:click=move |_| {
+                                close();
+                                (choice.run)();
+                            }
+                        >
+                            {choice.label}
+                        </button>
+                    }
+                })
+                .collect_view()}
+        </div>
+    }
+}
+
+fn focus(element: Option<web_sys::Element>) {
+    if let Some(element) = element {
+        let _ = element.unchecked_into::<web_sys::HtmlElement>().focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_follows_the_order_on_screen_and_keeps_its_start() {
+        let shown = [50, 40, 30, 20, 10];
+        let mut selection = Selection::default();
+        selection.extend(40, &shown);
+        assert_eq!(selection.ids(), [40]);
+        selection.extend(20, &shown);
+        assert_eq!(selection.ids(), [20, 30, 40]);
+        selection.extend(50, &shown);
+        assert_eq!(selection.ids(), [20, 30, 40, 50]);
+        selection.toggle(30);
+        assert_eq!(selection.ids(), [20, 40, 50]);
+    }
+
+    #[test]
+    fn an_action_never_reaches_a_message_that_left_the_list() {
+        let mut selection = Selection::default();
+        selection.toggle(1);
+        selection.toggle(2);
+        assert!(selection.retain(|id| id != 2));
+        assert!(!selection.retain(|_| true));
+        assert_eq!(selection.targets(1), [1]);
+        assert_eq!(selection.targets(2), [2]);
+        // The start of the range left too, so the next one starts anew.
+        selection.extend(3, &[1, 3]);
+        assert_eq!(selection.ids(), [1, 3]);
+        assert_eq!(selection.targets(3), [1, 3]);
+    }
+}

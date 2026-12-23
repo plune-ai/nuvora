@@ -1,0 +1,1331 @@
+/*
+ * Calendar panel (#50) — the shared header, the day / week / month views, and the
+ * event modals, drawn from `docs/Nuvora-design/02 Calendar Panel.dc.html`.
+ *
+ * Colour, radius, elevation and motion come from `assets/tokens.css`; nothing here
+ * spells out a hex. Cards are a 1px border and no shadow — shadow is the modals' only.
+ *
+ * On specificity: this file and `inbox.css` both reach the editor modal, and their load
+ * order is the module graph's, not something to bet on. Every rule that has to beat a
+ * borrowed `inbox.css` class (`.cal-editor__footer`, `.calendar__account`) is written
+ * with two class selectors so it wins whichever sheet lands first.
+ */
+
+/* Text only a screen reader needs: the source of a read-only chip, which the lock draws. */
+.cal-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- The panel and its one header ---- */
+
+.cal-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--nv-surface);
+}
+
+.cal-panel__header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  row-gap: 8px;
+  min-height: 60px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.cal-panel__spacer {
+  flex: 1 1 auto;
+}
+
+/* Segmented view switcher: 10px shell, 8px segments, the active one lifted onto surface. */
+.cal-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+}
+
+.cal-seg__btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--nv-radius-sm);
+  background: transparent;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--nv-duration-fast) var(--nv-ease),
+    color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-seg__btn:hover {
+  color: var(--nv-text);
+}
+
+.cal-seg__btn--active,
+.cal-seg__btn--active:hover {
+  background: var(--nv-surface);
+  box-shadow: var(--nv-shadow-sm);
+  color: var(--nv-text);
+  font-weight: 600;
+}
+
+.cal-range {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cal-nav__btn,
+.cal-nav__today {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-nav__btn {
+  width: 28px;
+  padding: 0;
+}
+
+.cal-nav__today {
+  padding: 0 12px;
+  color: var(--nv-text);
+  font-weight: 500;
+}
+
+.cal-nav__btn:hover,
+.cal-nav__today:hover {
+  background: var(--nv-hover);
+}
+
+/* Pill primary CTA — the one saturated accent in the header region. */
+.cal-new {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-new:hover:not(:disabled) {
+  background: var(--nv-action-hover);
+}
+
+.cal-new:disabled {
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+.cal-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: transparent;
+  color: var(--nv-text-muted);
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-close:hover {
+  background: var(--nv-hover);
+}
+
+/* ---- The view area ---- */
+
+.cal-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cal-state {
+  margin: 0;
+  padding: 32px 20px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.cal-state--error {
+  color: var(--nv-danger-ink);
+}
+
+.cal-state button {
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Empty states: calm, short, no illustration. */
+.cal-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+}
+
+.cal-empty__icon {
+  display: flex;
+  color: var(--nv-text-faint);
+}
+
+.cal-empty__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cal-empty__hint {
+  max-width: 44ch;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* ---- Week view: seven day columns ---- */
+
+.cal-week {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cal-week__col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--nv-border);
+}
+
+.cal-week__col:last-child {
+  border-right: none;
+}
+
+.cal-week__col--today {
+  background: var(--nv-sunken);
+}
+
+.cal-week__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.cal-week__dow {
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cal-week__col--today .cal-week__dow {
+  color: var(--nv-action);
+}
+
+.cal-week__num {
+  color: var(--nv-text-muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.cal-week__col--today .cal-week__num {
+  color: var(--nv-text);
+  font-weight: 700;
+}
+
+.cal-week__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.cal-week__none {
+  padding: 4px 2px;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+/* One event, as a week column lists it. */
+.cal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--nv-border);
+  border-left: 3px solid var(--nv-action);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  transition: border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+button.cal-card {
+  cursor: pointer;
+}
+
+button.cal-card:hover {
+  border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
+}
+
+.cal-card--online,
+button.cal-card--online:hover {
+  border-left-color: var(--nv-border-strong);
+}
+
+.cal-card--allday {
+  border-color: color-mix(in srgb, var(--nv-action) 22%, var(--nv-border));
+  background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
+}
+
+.cal-card--allday.cal-card--online {
+  border-color: var(--nv-border);
+  /* After the shorthand, which would otherwise reset the edge of .cal-card--online. */
+  border-left-color: var(--nv-border-strong);
+  background: var(--nv-sunken);
+}
+
+.cal-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-card--allday .cal-card__meta {
+  color: var(--nv-text);
+  font-weight: 600;
+}
+
+.cal-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dimmed by colour: opacity would take the small text under 4.5:1. */
+.cal-card--past .cal-card__title,
+.cal-card--allday.cal-card--past .cal-card__meta {
+  color: var(--nv-text-muted);
+}
+
+.cal-card--cancelled .cal-card__title {
+  text-decoration: line-through;
+}
+
+/* One line, truncated as one: the glyph stays inline so the ellipsis governs the
+   whole note. A flex row would leave the text node unable to ellipsize. */
+.cal-card__note {
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-card__note svg {
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+/* ---- Month view: a fixed 6×7 grid ---- */
+
+.cal-month {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cal-month__dows {
+  display: grid;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+}
+
+.cal-month__dow {
+  padding: 9px 12px;
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A row is tall enough for a day number, three chips and the overflow link — a cell's
+   worst case. Anything shorter squeezes the chips into each other or clips the count,
+   so below roughly 860px of pane the grid scrolls; above it the rows stretch to fill. */
+.cal-month__grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(126px, 1fr);
+  min-height: 0;
+}
+
+.cal-month__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-right: 1px solid var(--nv-border);
+  border-bottom: 1px solid var(--nv-border);
+  overflow: hidden;
+}
+
+.cal-month__cell:nth-child(7n) {
+  border-right: none;
+}
+
+.cal-month__cell:nth-last-child(-n + 7) {
+  border-bottom: none;
+}
+
+/* Leading and trailing days: still readable, plainly not this month. */
+.cal-month__cell--outside,
+.cal-month__cell--today {
+  background: var(--nv-sunken);
+}
+
+.cal-month__day {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--nv-radius-pill);
+  background: transparent;
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-month__day:hover {
+  background: var(--nv-hover);
+}
+
+.cal-month__cell--outside .cal-month__day {
+  color: var(--nv-text-muted);
+}
+
+.cal-month__cell--today .cal-month__day,
+.cal-month__cell--today .cal-month__day:hover {
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.cal-chip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 19px;
+  padding: 0 6px;
+  border: none;
+  border-left: 3px solid var(--nv-action);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-sunken);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+button.cal-chip {
+  cursor: pointer;
+}
+
+.cal-chip--online {
+  border-left-color: var(--nv-border-strong);
+}
+
+.cal-chip--allday {
+  background: color-mix(in srgb, var(--nv-action) 10%, var(--nv-surface));
+  font-weight: 600;
+}
+
+.cal-chip--allday.cal-chip--online {
+  background: var(--nv-sunken);
+  font-weight: 400;
+}
+
+/* On a tinted cell the chip steps up instead of down — it must stay a chip.
+   This rule has to win over every .cal-chip--* variant above: both --outside and --today
+   cells are --nv-sunken, so an all-day online chip (also --nv-sunken) would otherwise be
+   painted the colour of the cell it sits on and vanish. It ties with
+   .cal-chip--allday.cal-chip--online at (0,2,0), so it must stay LAST — nothing that sets
+   a chip background may be added below it. */
+.cal-month__cell--outside .cal-chip,
+.cal-month__cell--today .cal-chip {
+  background: var(--nv-surface);
+}
+
+.cal-chip--past {
+  opacity: 0.6;
+}
+
+.cal-chip__time {
+  flex: 0 0 auto;
+  color: var(--nv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-chip__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-chip--cancelled .cal-chip__title {
+  text-decoration: line-through;
+}
+
+.cal-chip__lock {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--nv-text-muted);
+}
+
+.cal-month__more {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cal-month__more:hover {
+  color: var(--nv-text);
+}
+
+/* ---- Day view: one column of rows ---- */
+
+.cal-day {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+
+.cal-row {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--nv-border);
+  border-left: 3px solid var(--nv-action);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  text-align: left;
+  transition: border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+button.cal-row {
+  cursor: pointer;
+}
+
+button.cal-row:hover {
+  border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
+}
+
+.cal-row--online,
+button.cal-row--online:hover {
+  border-left-color: var(--nv-border-strong);
+}
+
+.cal-row--allday {
+  border-color: color-mix(in srgb, var(--nv-action) 22%, var(--nv-border));
+  background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
+}
+
+.cal-row--allday.cal-row--online {
+  border-color: var(--nv-border);
+  /* After the shorthand, which would otherwise reset the edge of .cal-row--online. */
+  border-left-color: var(--nv-border-strong);
+  background: var(--nv-sunken);
+}
+
+.cal-row--past {
+  opacity: 0.6;
+}
+
+.cal-row__when {
+  display: flex;
+  flex: 0 0 74px;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-row__start {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cal-row__end {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.cal-row__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cal-row__titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cal-row__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cal-row--cancelled .cal-row__title {
+  text-decoration: line-through;
+}
+
+.cal-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Legend and account notes ---- */
+
+.cal-legend {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--nv-border);
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.cal-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cal-legend__edge {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--nv-action);
+}
+
+.cal-legend__edge--online {
+  background: var(--nv-border-strong);
+}
+
+.cal-legend__action {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cal-notes {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  /* The state of the connection floats at the right and must not cover a button. */
+  padding: 10px 140px 10px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.cal-note {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.cal-note--error {
+  color: var(--nv-danger-ink);
+}
+
+.cal-note__actions {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
+.cal-note button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cal-note button:disabled {
+  color: var(--nv-text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* ---- The event modals: editor, and a local event's details ---- */
+
+.cal-overlay {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--nv-scrim);
+}
+
+/* The Leptos one is a native modal dialog: undo the browser's own box around it. */
+dialog.cal-overlay {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+
+dialog.cal-overlay:not([open]) {
+  display: none;
+}
+
+dialog.cal-overlay::backdrop {
+  background: transparent;
+}
+
+.cal-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  max-height: 88vh;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-xl);
+  background: var(--nv-raised);
+  box-shadow: var(--nv-shadow-lg);
+  overflow: hidden;
+}
+
+.cal-modal__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 24px 0;
+}
+
+.cal-modal__icon {
+  display: flex;
+  color: var(--nv-action);
+}
+
+.cal-modal__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.cal-modal__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: transparent;
+  color: var(--nv-text-muted);
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-modal__close:hover {
+  background: var(--nv-hover);
+}
+
+/* The form owns the modal's remaining height so its footer can sit below the scroll. */
+.cal-modal__form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cal-modal__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 18px 24px 22px;
+  overflow-y: auto;
+}
+
+/* Also carries `.cal-editor__footer` from inbox.css, which the backup and import
+   modals share; the pair below is what this modal actually draws. */
+.cal-modal .cal-modal__foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.cal-modal__alert {
+  padding: 10px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.cal-modal__note {
+  flex: 1 1 auto;
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+}
+
+/* ---- Editor fields ---- */
+
+.cal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cal-field__label {
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cal-field__hint {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Where a new event goes. */
+.cal-places {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.cal-places > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.cal-places__list {
+  max-height: 160px;
+  padding: 6px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  overflow-y: auto;
+}
+
+.cal-place {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--nv-radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* The row shows the choice; the input stays for the keyboard and screen readers. */
+.cal-place input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cal-place:hover {
+  background: var(--nv-hover);
+}
+
+.cal-place:has(:checked) {
+  background: color-mix(in srgb, var(--nv-action) 14%, transparent);
+}
+
+.cal-place:has(:checked) .cal-place__name {
+  font-weight: 600;
+}
+
+.cal-place:has(:focus-visible) {
+  outline: 2px solid var(--nv-action);
+  outline-offset: -2px;
+}
+
+.cal-place__name,
+.cal-place__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-place__name {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.cal-place__detail {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.cal-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.cal-grid--halves {
+  grid-template-columns: 1fr 1fr;
+}
+
+.cal-modal .cal-input,
+.cal-modal .cal-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13.5px;
+  transition: border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-modal .cal-input:focus,
+.cal-modal .cal-select:focus {
+  border-color: var(--nv-action);
+}
+
+.cal-modal .cal-input:disabled,
+.cal-modal .cal-select:disabled {
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+}
+
+.cal-modal .cal-input:read-only {
+  color: var(--nv-text-muted);
+}
+
+.cal-modal .cal-input[aria-invalid='true'] {
+  border-color: var(--nv-danger-ink);
+}
+
+.cal-modal .cal-input::placeholder {
+  color: var(--nv-text-faint);
+}
+
+.cal-modal textarea.cal-input {
+  height: auto;
+  min-height: 64px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Native checkbox, tinted — the platform already ships the accessible toggle. */
+.cal-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+}
+
+.cal-switch input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--nv-action-solid);
+  cursor: pointer;
+}
+
+.cal-switch__state {
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+/* ---- Modal buttons ---- */
+
+.cal-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-btn:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+.cal-btn--primary {
+  border-color: transparent;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+}
+
+.cal-btn--primary:hover:not(:disabled) {
+  background: var(--nv-action-hover);
+}
+
+.cal-btn--danger {
+  margin-right: auto;
+  border-color: color-mix(in srgb, var(--nv-danger) 35%, var(--nv-border));
+  color: var(--nv-danger-ink);
+}
+
+.cal-btn--danger:hover:not(:disabled) {
+  background: var(--nv-danger-bg);
+}
+
+.cal-btn:disabled {
+  border-color: transparent;
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+.cal-btn--link {
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--nv-action);
+  font-weight: 600;
+}
+
+.cal-btn--link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+/* ---- An event that lives at Google ---- */
+
+.cal-elsewhere {
+  gap: 16px;
+  width: min(400px, 100%);
+  padding: 24px;
+}
+
+.cal-elsewhere__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cal-elsewhere__icon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-sunken);
+}
+
+.cal-elsewhere__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-elsewhere__title {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cal-elsewhere__when,
+.cal-elsewhere__text {
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.cal-elsewhere__text {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.cal-elsewhere__foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* ---- A local event's details ---- */
+
+.cal-detail__when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cal-detail__state {
+  color: var(--nv-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.cal-detail__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.cal-detail__text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cal-detail__line svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.cal-rsvp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cal-rsvp__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color var(--nv-duration-fast) var(--nv-ease),
+    border-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.cal-rsvp__btn:hover:not(:disabled) {
+  background: var(--nv-hover);
+}
+
+/* The answer that stands carries a check as well as the tint — colour says nothing alone. */
+.cal-rsvp__btn--active {
+  border-color: var(--nv-action);
+  background: color-mix(in srgb, var(--nv-action) 10%, var(--nv-surface));
+  color: var(--nv-action);
+  font-weight: 600;
+}
+
+.cal-rsvp__btn:disabled {
+  cursor: default;
+}
+
+.cal-rsvp__hint {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.cal-error {
+  margin: 0;
+  color: var(--nv-danger-ink);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.cal-error svg {
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+
+/* Below roughly 820px of pane the seven columns stop being calm: the header stacks
+   its navigation under the switcher and the day column loses its side padding. */
+@media (max-width: 900px) {
+  .cal-panel__header {
+    gap: 10px;
+  }
+
+  .cal-day {
+    padding: 12px;
+  }
+
+  .cal-week__head,
+  .cal-week__list {
+    padding: 8px;
+  }
+}
+
+/* Seven columns do not fit: the days of the week go one under another. */
+@media (max-width: 700px) {
+  .cal-week {
+    display: block;
+  }
+
+  .cal-week__col {
+    border-right: none;
+    border-bottom: 1px solid var(--nv-border);
+  }
+
+  .cal-week__head {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    padding: 10px 20px 0;
+    border-bottom: none;
+  }
+
+  .cal-week__list {
+    padding: 8px 20px 12px;
+  }
+}

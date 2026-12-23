@@ -1,0 +1,19 @@
+[package]
+name = "nuvora-conformance"
+description = "In-process mail servers for tests: real sockets and real TLS, no network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nuvora-core.workspace = true
+nuvora-net.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true

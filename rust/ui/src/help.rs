@@ -1,0 +1,63 @@
+//! Short answers, without leaving the app.
+
+use crate::modal::Modal;
+use leptos::prelude::*;
+
+const HELP: [(&str, &[&str]); 5] = [
+    (
+        "Accounts",
+        &[
+            "Add account… connects another mailbox: Google, Microsoft, or any IMAP or POP3 server.",
+            "When a sign-in has expired, Accounts offers to sign in again. Your mail stays where it is.",
+            "Mail that is written without a connection waits in the Outbox and goes out later.",
+        ],
+    ),
+    (
+        "Mail",
+        &[
+            "Snooze hides a message until the time you choose.",
+            "Right-click a message or a folder for more: labels, moving, blocking a sender, renaming.",
+            "Rules sort new mail as it arrives.",
+            "Shortcuts lists the keys, and you can change them.",
+        ],
+    ),
+    (
+        "Calendar",
+        &[
+            "An invitation in a message has a card below the text. Your answer goes to the organizer.",
+            "Reminders appear while Nuvora is running.",
+            "A new event stays on this computer, or goes to the online calendar you choose.",
+        ],
+    ),
+    (
+        "Apps",
+        &["A web app opens in its own window. It sees neither your mail nor the other apps."],
+    ),
+    (
+        "Privacy",
+        &[
+            "Remote images stay blocked until you allow them, and tracking pixels are named.",
+            "Your mail is stored on this computer, and passwords in the keychain of the system.",
+            "Backup… copies your mail to a folder you choose. Passwords are not in it.",
+        ],
+    ),
+];
+
+#[component]
+pub fn HelpWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+    let sections = HELP.map(|(title, answers)| {
+        let answers = answers.iter().map(|answer| view! { <li>{*answer}</li> });
+        view! {
+            <section class="help-modal__section">
+                <h3 class="help-modal__title">{title}</h3>
+                <ul class="help-modal__list">{answers.collect_view()}</ul>
+            </section>
+        }
+    });
+    view! {
+        <Modal title="Help" class="help-modal" leave>
+            // Nothing inside takes the focus, so the text itself does: arrow keys scroll it.
+            <div class="compose__form help-modal__body" tabindex="0">{sections.collect_view()}</div>
+        </Modal>
+    }
+}

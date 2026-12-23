@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://getnuvora.app/sitemap.xml

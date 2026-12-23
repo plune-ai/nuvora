@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Roadmap of Nuvora</title>
+    <meta name="description" content="What is done in Nuvora, what we work on now, and what comes later." />
+    <link rel="canonical" href="https://getnuvora.app/roadmap/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Roadmap of Nuvora" />
+    <meta
+      property="og:description"
+      content="What is done in Nuvora, what we work on now, and what comes later."
+    />
+    <meta property="og:url" content="https://getnuvora.app/roadmap/" />
+    <meta property="og:image" content="https://getnuvora.app/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <div class="sheet">
+      <header>
+        <div class="w">
+          <a class="logo" href="/"
+            ><svg width="32" height="32" viewBox="0 0 40 40">
+              <rect x="2" y="2" width="27" height="27" rx="6" fill="none" stroke="#0FBD79" stroke-width="3" />
+              <rect
+                x="11"
+                y="11"
+                width="27"
+                height="27"
+                rx="6"
+                fill="none"
+                stroke="#275EE4"
+                stroke-width="3"
+              /></svg
+            >Nuvora</a
+          >
+          <nav aria-label="Main">
+            <a href="/#features">Features</a><a href="/privacy/">Privacy</a><a href="/#desktop">Desktop</a
+            ><a aria-current="page" class="on" href="/roadmap/">Roadmap</a
+            ><a href="https://artstroy.net/articles/nuvora_open_email_client_with_ai/">Diary</a>
+          </nav>
+          <div class="act">
+            <a href="https://github.com/plune-ai/nuvora">GitHub</a>
+            <div class="dl">
+              <a class="pill" href="https://github.com/plune-ai/nuvora/releases/latest">Download Nuvora</a
+              >macOS · Windows · Linux
+            </div>
+          </div>
+        </div>
+      </header>
+      <main id="main">
+        <div class="w in">
+          <h1>What we’re building.</h1>
+          <p class="lead">
+            Nuvora ships in layers. There are no dates here: a layer is done when its checks pass.
+          </p>
+        </div>
+        <div class="w four">
+          <div class="box">
+            <div class="s ts">Done</div>
+            <h2 class="t">Desktop client in Rust</h2>
+            <ul>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >IMAP, POP3 and SMTP
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Unified inbox and smart lanes
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Local search, offline mail, Outbox
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Calendar and invitations
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Contacts, rules, templates
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Backup, import, printing
+              </li>
+              <li>
+                <span class="ts"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M20 6 9 17l-5-5" /></svg></span
+                >Light and dark theme
+              </li>
+            </ul>
+          </div>
+          <div class="box now">
+            <div class="s tb">In progress</div>
+            <h2 class="t">Version 0.1</h2>
+            <ul>
+              <li>
+                <span class="tb"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="1" />
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Installers for three systems
+              </li>
+              <li>
+                <span class="tb"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="1" />
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Real Google and Microsoft accounts
+              </li>
+              <li>
+                <span class="tb"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="1" />
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Google’s and Microsoft’s verification
+              </li>
+              <li>
+                <span class="tb"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="1" />
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Public test results in Plune
+              </li>
+            </ul>
+          </div>
+          <div class="box">
+            <div class="s tv">Next</div>
+            <h2 class="t">AI that asks first</h2>
+            <ul>
+              <li>
+                <span class="tv"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Summaries and draft answers
+              </li>
+              <li>
+                <span class="tv"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Your own key or a local model
+              </li>
+              <li>
+                <span class="tv"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >A server for local agents
+              </li>
+              <li>
+                <span class="tv"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >A log of actions, with undo
+              </li>
+              <li>
+                <span class="tv"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >An off switch for all of it
+              </li>
+            </ul>
+          </div>
+          <div class="box">
+            <div class="s tm">Later</div>
+            <h2 class="t">Version 1.0 and comfort</h2>
+            <ul>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Signed installers and updates
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Ukrainian and other languages
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Spelling and follow-up reminders
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >Yahoo Mail and Exchange
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" /></svg></span
+                >To study: a phone companion
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="w half" style="padding-bottom: 28px">
+          <div class="box pg">
+            <div>
+              <h2>Something is missing?</h2>
+              <p style="margin-top: 8px; max-width: 420px">
+                Every layer is a set of open tasks on GitHub. Add yours, or tell us which one matters to you.
+              </p>
+              <div class="stamp">
+                <a class="btn main" href="https://github.com/plune-ai/nuvora/issues">Open the tasks</a>
+              </div>
+            </div>
+            <img class="lock" style="width: 190px" src="/loop.webp" alt="" />
+          </div>
+          <div class="box">
+            <h2>Not checked yet</h2>
+            <ul style="margin-top: 8px">
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+                    <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+                    <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+                    <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+                    <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+                    <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+                    <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+                    <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" /></svg></span
+                >Real Google and Microsoft accounts
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+                    <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+                    <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+                    <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+                    <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+                    <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+                    <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+                    <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" /></svg></span
+                >Work with a real screen reader
+              </li>
+              <li>
+                <span class="tm"
+                  ><svg
+                    class="i"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+                    <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+                    <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+                    <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+                    <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+                    <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+                    <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+                    <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" /></svg></span
+                >Printing and notifications on macOS and Linux
+              </li>
+            </ul>
+          </div>
+        </div>
+      </main>
+      <footer>
+        <div class="w">
+          <a class="logo" href="/"
+            ><svg width="22" height="22" viewBox="0 0 40 40">
+              <rect x="2" y="2" width="27" height="27" rx="6" fill="none" stroke="#0FBD79" stroke-width="3" />
+              <rect
+                x="11"
+                y="11"
+                width="27"
+                height="27"
+                rx="6"
+                fill="none"
+                stroke="#275EE4"
+                stroke-width="3"
+              /></svg
+            >Nuvora</a
+          ><span class="say">Built for focus. Designed for privacy. Yours to keep.</span
+          ><a href="/guide/">Guide</a><a href="/roadmap/">Roadmap</a
+          ><a href="https://artstroy.net/articles/nuvora_open_email_client_with_ai/">Diary</a
+          ><a href="https://github.com/plune-ai/nuvora">GitHub</a><a href="/privacy/">Privacy</a
+          ><a href="https://github.com/plune-ai/nuvora/blob/main/LICENSE">License</a>
+          <div class="th" hidden>
+            <button type="button" data-set="light" aria-label="Light theme">
+              <svg
+                class="i"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg></button
+            ><button type="button" data-set="dark" aria-label="Dark theme">
+              <svg
+                class="i"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

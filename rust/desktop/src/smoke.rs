@@ -1,0 +1,181 @@
+//! The smoke run: the real window, engine and profile against mail servers in this process.
+//!
+//! `drive.js` works the interface as a person would. The first launch adds an account, reads,
+//! answers, files and drafts. The second one has no servers at all and proves that everything
+//! is still on disk. See `cargo xtask smoke`.
+
+use crate::Setup;
+use nuvora_auth::{Error as AuthError, Secret, SecretStore};
+use nuvora_conformance::{FakeImap, FakePop3, FakeSmtp};
+use nuvora_net::Tls;
+use std::{
+    collections::HashMap,
+    error::Error,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{Manager, utils::config::BackgroundThrottlingPolicy};
+
+const PASS: &str = "SMOKE PASS";
+const FAIL: &str = "SMOKE FAIL ";
+const STEP: &str = "SMOKE STEP ";
+
+#[derive(Default)]
+struct Memory(Mutex<HashMap<String, Secret>>);
+
+impl Memory {
+    fn secrets(&self) -> std::sync::MutexGuard<'_, HashMap<String, Secret>> {
+        self.0.lock().unwrap_or_else(|lock| lock.into_inner())
+    }
+}
+
+impl SecretStore for Memory {
+    fn load(&self, account: &str) -> Result<Option<Secret>, AuthError> {
+        Ok(self.secrets().get(account).cloned())
+    }
+    fn save(&self, account: &str, secret: &Secret) -> Result<(), AuthError> {
+        self.secrets().insert(account.into(), secret.clone());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> Result<(), AuthError> {
+        self.secrets().remove(account);
+        Ok(())
+    }
+}
+
+struct Servers {
+    imap: FakeImap,
+    smtp: FakeSmtp,
+    pop3: FakePop3,
+}
+
+fn mail(subject: &str, headers: &str, body: &str) -> String {
+    format!(
+        "From: Ann Example <ann@example.test>\r\nTo: me@example.test\r\n\
+         Date: Mon, 21 Dec 2026 10:00:00 +0000\r\nSubject: {subject}\r\n\
+         Message-ID: <{}@example.test>\r\n{headers}\r\n{body}",
+        subject.replace(' ', "-")
+    )
+}
+
+async fn servers() -> Servers {
+    let imap = FakeImap::start().await;
+    let smtp = FakeSmtp::beside(&imap).await;
+    let pop3 = FakePop3::beside(&imap).await;
+    let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
+    // Every day, so that it is on screen in whatever week this runs.
+    let old = "--b\r\nContent-Type: text/plain\r\n\r\nFetched over POP3.\r\n\
+               --b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\n\
+               BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:stand-up\r\n\
+               SUMMARY:Stand-up\r\nORGANIZER:mailto:ann@example.test\r\n\
+               DTSTART;TZID=Europe/Kyiv:20260101T120000\r\n\
+               DTEND;TZID=Europe/Kyiv:20260101T121500\r\nRRULE:FREQ=DAILY\r\n\
+               END:VEVENT\r\nEND:VCALENDAR\r\n--b--\r\n";
+    let old = mail("Old mailbox", mixed, old);
+    pop3.state().deliver("old-1", old);
+    {
+        let mut state = imap.state();
+        state.add_folder("Sent", "\\Sent");
+        state.add_folder("Drafts", "\\Drafts");
+        state.add_folder("Archive", "\\Archive");
+        let html = "<p>Please review the layout.</p><script>document.title='x'</script>\
+                    <img src='https://t.example.test/open.gif' width=1 height=1>";
+        let html_type = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n";
+        state.deliver("INBOX", mail("Design review", html_type, html));
+        let notes = "--b\r\nContent-Type: text/plain\r\n\r\nThe notes are here.\r\n\
+                     --b\r\nContent-Type: text/plain; name=plan.txt\r\n\
+                     Content-Disposition: attachment; filename=plan.txt\r\n\r\n\
+                     Ship the search.\r\n--b--\r\n";
+        state.deliver("INBOX", mail("Roadmap notes", mixed, notes));
+        let notes = state.folder("INBOX").messages.last_mut();
+        notes.expect("just delivered").structure = Some(
+            r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 19 1 NIL NIL NIL NIL)("TEXT" "PLAIN" ("NAME" "plan.txt") NIL NIL "7BIT" 16 1 NIL ("ATTACHMENT" ("FILENAME" "plan.txt")) NIL NIL) "MIXED" ("BOUNDARY" "b") NIL NIL NIL)"#.into(),
+        );
+    }
+    Servers { imap, smtp, pop3 }
+}
+
+pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
+    let path = |name| std::env::var_os(name).map(PathBuf::from).ok_or(name);
+    let profile = path("NUVORA_SMOKE_PROFILE")?;
+    let report = path("NUVORA_SMOKE_REPORT")?;
+    let first = !profile.join("mail.sqlite").exists();
+    let servers = first.then(|| tauri::async_runtime::block_on(servers()));
+    let (tls, ports) = match &servers {
+        Some(servers) => (
+            servers.imap.tls.clone(),
+            format!(
+                "[{}, {}, {}]",
+                servers.imap.server.port, servers.smtp.server.port, servers.pop3.server.port
+            ),
+        ),
+        None => (Tls::system()?, "null".into()),
+    };
+    let script = format!(
+        "window.__SMOKE_PORTS__ = {ports};\n{}",
+        include_str!("../smoke/drive.js")
+    );
+    Ok(Setup {
+        profile,
+        tls,
+        secrets: Arc::<Memory>::default(),
+        window: Box::new(move |window| {
+            window
+                .visible(false)
+                // macOS suspends the timers of a page whose window is not on screen.
+                .background_throttling(BackgroundThrottlingPolicy::Disabled)
+                .initialization_script(script)
+                // The page reports through its title: a test needs no command of its own.
+                .on_document_title_changed(move |window, title| {
+                    // A run that hangs is stopped from outside; this says where it was.
+                    if let Some(step) = title.strip_prefix(STEP) {
+                        let _ = std::fs::write(&report, format!("Last step: {step}"));
+                        return;
+                    }
+                    let result = match title.strip_prefix(FAIL) {
+                        Some(reason) => Err(reason.to_owned()),
+                        None if title == PASS => servers.as_ref().map_or(Ok(()), delivered),
+                        None => return,
+                    };
+                    let code = i32::from(result.is_err());
+                    let text = result.err().unwrap_or_else(|| "PASS".into());
+                    let _ = std::fs::write(&report, text);
+                    let app = window.app_handle().clone();
+                    // Not from inside the window's own callback.
+                    std::thread::spawn(move || app.exit(code));
+                })
+        }),
+    })
+}
+
+/// What the servers must hold after the first launch.
+fn delivered(servers: &Servers) -> Result<(), String> {
+    // The message, and the answer to the invitation.
+    let expected = 2;
+    let accepted = || servers.smtp.state().accepted.len();
+    for _ in 0..100 {
+        if accepted() < expected {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    let accepted = accepted();
+    if accepted != expected {
+        return Err(format!(
+            "{accepted} messages were sent instead of {expected}"
+        ));
+    }
+    if servers.pop3.state().messages.len() != 1 {
+        return Err("the POP3 server lost its copy".into());
+    }
+    let mut imap = servers.imap.state();
+    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 1), ("Drafts", 1)] {
+        let found = imap.uids(folder).len();
+        if found != count {
+            return Err(format!("{folder} holds {found} messages on the server"));
+        }
+    }
+    if !imap.folder("INBOX").messages[0].flags.contains("\\Seen") {
+        return Err("the opened message is unread on the server".into());
+    }
+    Ok(())
+}

@@ -1,0 +1,22 @@
+[package]
+name = "nuvora-imap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-imap.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+nuvora-core.workspace = true
+nuvora-mime.workspace = true
+nuvora-net.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+nuvora-conformance.workspace = true

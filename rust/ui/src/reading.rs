@@ -1,0 +1,419 @@
+//! A conversation, newest message first. One message is open at a time.
+
+use crate::{
+    app::Mail,
+    compose::QuickReply,
+    draft::Reply,
+    format::{self, Local},
+    host,
+    icons::{Glyph, Icon},
+    invite::{InviteCard, calendar_file},
+    list::Chips,
+    privacy,
+    speed::{self, SpeedReader, Word},
+};
+use leptos::{prelude::*, task::spawn_local};
+use nuvora_core::view::{AttachmentMeta, InboxRow, MessageBody};
+
+#[component]
+pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
+    let thread = LocalResource::new(move || host::thread(message));
+    let close = move |_| mail.open.set(None);
+    move || match thread.get() {
+        None => view! {
+            <section class="thread-view thread-view--state" role="status">
+                <span class="inbox-state__spinner" aria-hidden="true"></span>
+                <span>"Loading conversation…"</span>
+            </section>
+        }
+        .into_any(),
+        Some(Err(error)) => view! {
+            <section class="thread-view thread-view--state" role="alert">
+                <span>"Couldn’t open this conversation."</span>
+                <span class="inbox-state__detail">{error}</span>
+                <button type="button" class="inbox-state__retry" on:click=close>"Close"</button>
+            </section>
+        }
+        .into_any(),
+        Some(Ok(messages)) => {
+            let subject = messages.first().and_then(|first| first.subject.clone());
+            let count = (messages.len() > 1).then_some(messages.len());
+            let open = RwSignal::new(messages.first().map(|first| first.id));
+            let messages = messages
+                .into_iter()
+                .map(|row| view! { <Entry mail row open /> })
+                .collect_view();
+            view! {
+                <section class="thread-view" aria-label="Conversation">
+                    <header class="thread-view__header">
+                        <button
+                            type="button"
+                            class="thread-view__back"
+                            aria-label="Close conversation"
+                            on:click=close
+                        >
+                            <Glyph icon=Icon::Close size=15 />
+                        </button>
+                        <h2 class="thread-view__subject">{format::subject(&subject)}</h2>
+                        {count.map(|count| view! {
+                            <span class="thread-view__count">{count}</span>
+                        })}
+                    </header>
+                    <div class="thread-view__messages">{messages}</div>
+                </section>
+            }
+            .into_any()
+        }
+    }
+}
+
+#[component]
+fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoView {
+    let id = row.id;
+    let expanded = Memo::new(move |_| open.get() == Some(id));
+    let date = row.date.map(Local::at);
+    let time = move || date.map(|date| format::message_time(date, Local::at(mail.now.get())));
+    let snippet = row.snippet.clone();
+    let collapsed = move || {
+        let snippet = snippet.clone().filter(|_| !expanded.get());
+        snippet.map(|text| view! { <span class="thread-msg__snippet">{text}</span> })
+    };
+    let (account, labels) = (row.account_id, RwSignal::new(row.labels.clone()));
+    let from = StoredValue::new(row.from_address.clone());
+    // The conversation is read once; a change of labels comes by itself.
+    Effect::new(move |_| {
+        mail.labelled.with(|changed| {
+            if let Some(changed) = changed.as_ref().filter(|changed| changed.message_id == id) {
+                labels.set(changed.labels.clone());
+            }
+        });
+    });
+    let chips = move || {
+        let labels = labels.get();
+        (!labels.is_empty())
+            .then(|| view! { <span class="thread-msg__labels"><Chips labels /></span> })
+    };
+    view! {
+        <article class="thread-msg" class=("thread-msg--open", expanded)>
+            <button
+                type="button"
+                class="thread-msg__header"
+                aria-expanded=move || expanded.get().to_string()
+                on:click=move |_| open.update(|open| *open = (*open != Some(id)).then_some(id))
+            >
+                <span class="thread-msg__sender">{format::sender(&row)}</span>
+                <span class="thread-msg__time">{time}</span>
+                {collapsed}
+                {chips}
+            </button>
+            <Show when=move || expanded.get()>
+                <LabelEditor mail id account labels />
+                <Content mail id from=from.get_value() />
+            </Show>
+        </article>
+    }
+}
+
+/// The labels of a message, for an account that has labels.
+#[component]
+fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>) -> impl IntoView {
+    let addable = Memo::new(move |_| {
+        let known = mail.accounts.with(|accounts| {
+            let account = accounts.iter().flatten().find(|known| known.id == account);
+            account
+                .map(|account| account.labels.clone())
+                .unwrap_or_default()
+        });
+        let names = known.into_iter().map(|label| label.name);
+        labels.with(|labels| {
+            names
+                .filter(|name| !labels.contains(name))
+                .collect::<Vec<_>>()
+        })
+    });
+    let set = move |name: String, on| mail.run(host::set_label(id, name, on));
+    let chip = move |name: String| {
+        let (label, colour, shown) = (
+            format!("Remove label {name}"),
+            format::label_colour(&name),
+            name.clone(),
+        );
+        view! {
+            <span class="label-chip label-chip--editable" style=colour>
+                {shown}
+                <button
+                    type="button"
+                    class="label-chip__x"
+                    aria-label=label
+                    on:click=move |_| set(name.clone(), false)
+                >
+                    <Glyph icon=Icon::Close size=11 />
+                </button>
+            </span>
+        }
+    };
+    let any = Memo::new(move |_| !addable.with(Vec::is_empty) || !labels.with(Vec::is_empty));
+    view! {
+        <Show when=move || any.get()>
+            <div class="label-editor">
+                <For each=move || labels.get() key=String::clone let:name>
+                    {chip(name)}
+                </For>
+                <Show when=move || !addable.with(Vec::is_empty)>
+                    <select
+                        class="label-editor__add"
+                        aria-label="Add label"
+                        on:change:target=move |event| {
+                            let name = event.target().value();
+                            event.target().set_value("");
+                            set(name, true);
+                        }
+                    >
+                        <option value="" disabled selected>
+                            "+ Label"
+                        </option>
+                        <For each=move || addable.get() key=String::clone let:name>
+                            <option value=name.clone()>{name.clone()}</option>
+                        </For>
+                    </select>
+                </Show>
+            </div>
+        </Show>
+    }
+}
+
+#[component]
+fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
+    let body = LocalResource::new(move || host::body(id));
+    move || match body.get() {
+        None => view! {
+            <div class="thread-msg__content thread-msg__content--state" role="status">
+                <span class="inbox-state__spinner" aria-hidden="true"></span>
+                <span>"Loading message…"</span>
+            </div>
+        }
+        .into_any(),
+        Some(Err(error)) => view! {
+            <div class="thread-msg__content thread-msg__content--state" role="alert">
+                <span>"Couldn’t load this message."</span>
+                <span class="inbox-state__detail">{error}</span>
+            </div>
+        }
+        .into_any(),
+        Some(Ok(body)) => {
+            let notice = match &body {
+                body if body.body_unavailable => Some("This message has no text."),
+                body if !body.fetched => {
+                    Some("This message hasn’t been downloaded yet — reconnect to load it.")
+                }
+                _ => None,
+            };
+            // Printing shows the images that are on screen, and no others.
+            let trusted = from.as_deref().is_some_and(privacy::is_trusted);
+            let images = RwSignal::new(trusted || privacy::is_shown(id));
+            let words = speed::words(body.body_text.as_deref().unwrap_or_default());
+            let invitation = calendar_file(&body.attachments);
+            let files = body.attachments.clone();
+            let files = (!files.is_empty()).then(|| {
+                let files = files
+                    .into_iter()
+                    .map(|file| view! { <Attachment file /> })
+                    .collect_view();
+                view! { <ul class="attach-list">{files}</ul> }
+            });
+            view! {
+                <div class="thread-msg__content">
+                    <Actions mail id words images />
+                    <Frame body from=from.clone() images />
+                    {invitation.map(|file| view! { <InviteCard mail file /> })}
+                    {files}
+                    {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
+                </div>
+            }
+            .into_any()
+        }
+    }
+}
+
+#[component]
+fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> impl IntoView {
+    let (words, speeding) = (StoredValue::new(words), RwSignal::new(false));
+    let replying = RwSignal::new(false);
+    Effect::new(move |_| {
+        if mail.replying.get() == Some(id) {
+            mail.replying.set(None);
+            replying.set(true);
+        }
+    });
+    let action = move |name: &'static str, run: fn(Mail, i64)| {
+        view! {
+            <button type="button" class="thread-msg__action" on:click=move |_| run(mail, id)>
+                {name}
+            </button>
+        }
+    };
+    view! {
+        <div class="thread-msg__actions">
+            <button
+                type="button"
+                class="thread-msg__action"
+                aria-expanded=move || replying.get().to_string()
+                on:click=move |_| replying.set(true)
+            >
+                "Reply"
+            </button>
+            {action("Reply all", |mail, id| mail.answer(id, Reply::All, String::new()))}
+            {action("Forward", |mail, id| mail.answer(id, Reply::Forward, String::new()))}
+            {action("Export", |mail, id| mail.run(async move {
+                host::export(id).await.map(|_| ())
+            }))}
+            <button
+                type="button"
+                class="thread-msg__action"
+                on:click=move |_| mail.run(host::print(id, images.get_untracked()))
+            >
+                "Print"
+            </button>
+            <Show when=|| host::lone_message().is_none()>
+                <button
+                    type="button"
+                    class="thread-msg__action"
+                    on:click=move |_| mail.run(host::open_message(id))
+                >
+                    "Open in window"
+                </button>
+            </Show>
+            <Show when=move || !words.with_value(Vec::is_empty)>
+                <button
+                    type="button"
+                    class="thread-msg__action"
+                    on:click=move |_| speeding.set(true)
+                >
+                    "Speed read"
+                </button>
+            </Show>
+        </div>
+        <Show when=move || speeding.get()>
+            <SpeedReader words=words.get_value() leave=move |()| speeding.set(false) />
+        </Show>
+        <Show when=move || replying.get()>
+            <QuickReply mail message=id open=replying />
+        </Show>
+    }
+}
+
+/// The message itself, in a frame that can run nothing and reach nothing. A link asks for a new
+/// window, and the host opens it in the browser instead.
+#[component]
+fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> impl IntoView {
+    let id = body.id;
+    // A comma would add a second address to the stored list.
+    let from = from.filter(|from| !from.trim().is_empty() && !from.contains(','));
+    let trusted = RwSignal::new(from.as_deref().is_some_and(privacy::is_trusted));
+    let blocked = privacy::blocked(&body.trackers);
+    let remote = body
+        .body_html
+        .as_deref()
+        .is_some_and(format::has_remote_images);
+    let sender = StoredValue::new(from);
+    let document = move || {
+        let (html, text) = (body.body_html.as_deref(), body.body_text.as_deref());
+        format::message_document(html, text, images.get())
+    };
+    view! {
+        <div class="msg-body">
+            <Show when=move || remote && !images.get()>
+                <div class="msg-body__banner">
+                    <span>{blocked.clone()}</span>
+                    <button
+                        type="button"
+                        class="msg-body__show"
+                        on:click=move |_| {
+                            privacy::show(id);
+                            images.set(true);
+                        }
+                    >
+                        "Show images"
+                    </button>
+                    {sender.get_value().map(|from| view! {
+                        <button
+                            type="button"
+                            class="msg-body__show msg-body__show--trust"
+                            on:click={
+                                let from = from.clone();
+                                move |_| {
+                                    privacy::trust(&from, true);
+                                    trusted.set(true);
+                                    images.set(true);
+                                }
+                            }
+                        >
+                            "Always for " {from.clone()}
+                        </button>
+                    })}
+                </div>
+            </Show>
+            <Show when=move || remote && trusted.get()>
+                <div class="msg-body__banner">
+                    <span>"Images from this sender are always shown."</span>
+                    <button
+                        type="button"
+                        class="msg-body__show"
+                        on:click=move |_| {
+                            if let Some(from) = sender.get_value() {
+                                privacy::trust(&from, false);
+                            }
+                            trusted.set(false);
+                            images.set(false);
+                        }
+                    >
+                        "Stop"
+                    </button>
+                </div>
+            </Show>
+            <iframe
+                class="msg-body__frame"
+                title="Message content"
+                sandbox="allow-popups"
+                srcdoc=document
+            ></iframe>
+        </div>
+    }
+}
+
+#[component]
+fn Attachment(file: AttachmentMeta) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let save = move |_| {
+        busy.set(true);
+        spawn_local(async move {
+            error.set(host::download(file.id).await.err());
+            busy.set(false);
+        });
+    };
+    let name = file.filename.filter(|name| !name.is_empty());
+    let name = name.unwrap_or_else(|| "attachment".into());
+    let label = format!("Download {name}");
+    view! {
+        <li class="attach-list__item">
+            <span class="attach-list__icon" aria-hidden="true">
+                <Glyph icon=Icon::Paperclip size=14 />
+            </span>
+            <span class="attach-list__name">{name}</span>
+            {file.size.map(|size| view! {
+                <span class="attach-list__size">{format::bytes(size)}</span>
+            })}
+            <button
+                type="button"
+                class="attach-list__save"
+                aria-label=label
+                disabled=busy
+                on:click=save
+            >
+                {move || if busy.get() { "Saving…" } else { "Download" }}
+            </button>
+            {move || error.get().map(|text| view! { <span role="alert">{text}</span> })}
+        </li>
+    }
+}

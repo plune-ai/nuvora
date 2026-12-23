@@ -1,0 +1,2861 @@
+/*
+ * Unified inbox (#28). Colour, radius, elevation and motion come from the token set in
+ * `assets/tokens.css` (light + `data-theme='dark'`), which is why nothing here spells a
+ * hex out. A full-viewport `position: fixed` shell paints the app ground over the body.
+ */
+.inbox-app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  color: var(--nv-text);
+  background: var(--nv-window);
+  font-size: 14px;
+  user-select: none;
+}
+
+/* ---- Sidebar ---------------------------------------------------------- */
+/* Second layer of the surface stack: the window shows at the panel seams, the sidebar and the
+   message list sit on --nv-bg, the reading pane and its cards on --nv-surface. */
+.inbox-sidebar {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  overflow-y: auto;
+  background: var(--nv-bg);
+  border-right: 1px solid var(--nv-border);
+}
+
+.sidebar__title {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+/* Nav row: 34px on the 4px grid, control radius, a thin line icon and the label. */
+.sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--nv-radius-md);
+  background: transparent;
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.sidebar__item:hover {
+  background: var(--nv-hover);
+}
+
+/* The selected scope is the one place this column spends a saturated accent: a quiet tint under
+   a blue label, so the chosen row reads from across the window. */
+.sidebar__item--active {
+  background: var(--nv-selected);
+  color: var(--nv-action);
+  font-weight: 600;
+}
+
+/* Line icons in place of the old gradient swatches — the design system has no
+   gradients, and the canvas draws these rows with thin stroke glyphs. */
+.sidebar__icon {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+}
+
+.sidebar__item--active .sidebar__icon,
+.sidebar__folder--active .sidebar__icon {
+  color: currentcolor;
+}
+
+/* Account monogram: the per-account hue lives here, which is what lets every nav icon stay
+   neutral. The grounds are util.ACCOUNT_COLORS mid-tones, so the letter takes the on-accent ink.
+   Sized to the icon slot so account rows and feed rows share one label baseline. */
+.sidebar__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: var(--nv-on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Configuration and apps, held to the bottom edge behind the canvas's hairline. */
+.sidebar__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--nv-border);
+}
+
+/* No configuration handlers passed in — no rule to draw. */
+.sidebar__footer:empty {
+  display: none;
+}
+
+/* Still worn by the integration rows, whose glyph is supplied by the app catalog, not by icons.rs. */
+.sidebar__square {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--nv-radius-xs);
+}
+
+/* Signature block in the composer (#39): read-only, below the body it will be appended to. */
+.compose__signature {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.compose__signature-pick {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.compose__signature-preview {
+  margin: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.calendar__account {
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.sidebar__title--section {
+  margin-top: 8px;
+}
+
+.sidebar__square--app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  font-size: 14px;
+}
+
+/* Shortcut cheat-sheet + editor (#42). */
+.shortcuts__presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px 0;
+}
+
+.shortcuts__note {
+  padding: 4px 20px 0;
+}
+
+.shortcuts__list {
+  max-height: 55vh;
+}
+
+.shortcuts__row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.shortcuts__key {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 3px 10px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.shortcuts__key--capturing {
+  border-color: var(--nv-action);
+  color: var(--nv-text-muted);
+}
+
+/* Inline reply (#41): a compact reply box under the expanded message. */
+.inline-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-raised);
+}
+
+.inline-reply__text {
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-sunken);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.inline-reply__templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inline-reply__template {
+  padding: 3px 10px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.inline-reply__template:hover:not(:disabled) {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+.inline-reply__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-reply__hint {
+  margin-left: auto;
+  color: var(--nv-text-muted);
+  font-size: 11px;
+}
+
+/* Contact completion (#40): a floating list under a recipient field. */
+.recipients {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.recipients > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recipients__list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 2px 0 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface);
+  box-shadow: var(--nv-shadow-md);
+}
+
+.recipients__option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--nv-radius-xs);
+  background: none;
+  color: var(--nv-text);
+  font: inherit;
+  text-align: left;
+}
+
+.recipients__option--on,
+.recipients__option:hover,
+.recipients__option:focus {
+  background: var(--nv-hover);
+}
+
+.recipients__email {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+/* Contact manager (#40): initials avatars and group chips. */
+.contacts__filter {
+  padding: 8px 20px;
+}
+
+.contacts__filter > input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.contacts__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--nv-on-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.contacts__groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.contacts__group {
+  padding: 1px 8px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-pill);
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* It also is in an address book at the provider. */
+.contacts__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.contacts__book {
+  display: flex;
+  gap: 10px;
+  margin: 12px 20px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.contacts__book svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.contacts__book p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contacts__failed {
+  color: var(--nv-danger-ink);
+}
+
+.contacts__book p > * {
+  margin-right: 10px;
+}
+
+.contacts__book button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contacts__book button:disabled {
+  color: var(--nv-text-muted);
+  cursor: default;
+}
+
+/* Asking for access to Google Drive. */
+.drive-consent {
+  max-width: 46ch;
+  margin: 24px auto;
+  padding: 0 20px;
+  text-align: center;
+  color: var(--nv-text-muted);
+}
+
+.drive-consent > p {
+  margin: 0 0 16px;
+}
+
+/* A list that has nothing to show. */
+.rules__list > .msg-list__empty {
+  padding: 8px 20px 20px;
+  color: var(--nv-text-muted);
+}
+
+/* HTML signature editor (#39): a contenteditable surface with a formatting toolbar. */
+.rules__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.sig-editor__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+
+.sig-editor__toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.sig-editor__toolbar button:hover {
+  background: var(--nv-hover);
+}
+
+.sig-editor__url {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.sig-editor__surface {
+  min-height: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  overflow-y: auto;
+}
+
+.sig-editor__surface img {
+  max-width: 100%;
+}
+
+/* Rule builder (#38): a modal reusing the composer shell. */
+.rules {
+  max-width: 720px;
+}
+
+.rules__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  max-height: 50vh;
+}
+
+.rules > .compose__error {
+  margin: 0;
+  padding: 12px 20px 0;
+}
+
+.rules__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.rules__item-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rules__item-name {
+  font-weight: 600;
+}
+
+.rules__item-summary,
+.rules__status {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+/* What the whole window is about, above its list. */
+p.rules__status {
+  margin: 0;
+  padding: 12px 20px;
+}
+
+.rules__item-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+}
+
+.rules__item-actions button,
+.rules__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.rules__item-actions button:disabled {
+  opacity: 0.4;
+}
+
+.rules__editor {
+  padding: 12px 20px;
+  overflow-y: auto;
+  max-height: 60vh;
+}
+
+.rules__group {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+}
+
+.rules__group legend {
+  padding: 0 6px;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.rules__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.rules__row input,
+.rules__row select {
+  padding: 4px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.rules__row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The remove-condition / remove-action control holds only an icon; match the fields beside it. */
+.rules__row > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text-muted);
+  cursor: pointer;
+}
+
+.rules__row > button:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+/* Reorder up: one chevron turned, because icons.rs ships no chevronUp. */
+.rules__arrow--up {
+  transform: rotate(180deg);
+}
+
+.sidebar__label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar__badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sidebar__folders {
+  margin: 0 0 4px 28px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--nv-radius-sm);
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+/* A folder is a button in the Leptos interface: without the browser's own look. */
+:where(button).sidebar__folder {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+}
+
+/* Active drop target while a message row is dragged over it (#35.1). box-shadow (not border) so
+   the ring adds no layout shift; the tint + accent ring read as "drop here". */
+.sidebar__folder--drag-over {
+  background: var(--nv-selected);
+  box-shadow: inset 0 0 0 1.5px var(--nv-action);
+  color: var(--nv-text);
+}
+
+.sidebar__folder-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sidebar__folder-count {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+/* Inline name editor for New / Rename (#35.2) — sized to sit in a folder row. */
+.sidebar__folder-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--nv-action);
+  border-radius: var(--nv-radius-xs);
+  font: inherit;
+  font-size: 13px;
+  color: var(--nv-text);
+  background: var(--nv-raised);
+}
+
+/* "+ New folder" affordance (#35.2) — a muted, full-width action under the folder list. */
+.sidebar__folder-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--nv-radius-sm);
+  background: none;
+  color: var(--nv-text-faint);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sidebar__folder-new:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text-muted);
+}
+
+/* Gmail labels (#35): the account's label catalog under its folders; each row filters the feed. */
+.sidebar__labels {
+  margin: 2px 0 4px 28px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__labels-title {
+  padding: 4px 10px 2px;
+  color: var(--nv-text-faint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sidebar__labelrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  text-align: left;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--nv-radius-sm);
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sidebar__labelrow:hover {
+  background: var(--nv-hover);
+}
+
+.sidebar__labelrow--active {
+  background: var(--nv-selected);
+  color: var(--nv-text);
+}
+
+.sidebar__label-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.sidebar__label-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Inline delete confirm (#35.2) — a destructive action gets an explicit yes, in place. */
+.sidebar__folder-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--nv-text-muted);
+}
+.sidebar__folder-confirm-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar__folder-confirm-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sidebar__folder-confirm-btn--danger {
+  border-color: var(--nv-danger);
+  color: var(--nv-danger-ink);
+}
+
+/* Smart lanes: the lane row and its pin toggle share one line. A toggle button can't nest inside
+   the row button, so they sit side by side and the row takes the slack. */
+.sidebar__lane {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sidebar__lane > .sidebar__item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Pin / unpin, shown only while "More lanes" is open. Square on the 4px grid, neutral until it is
+   pressed — and the glyph (plus / check) carries the state, so the accent is never the only sign. */
+.sidebar__lane-pin {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--nv-radius-xs);
+  background: none;
+  color: var(--nv-text-faint);
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.sidebar__lane-pin:hover {
+  background: var(--nv-hover);
+  color: var(--nv-text);
+}
+
+.sidebar__lane-pin[aria-pressed='true'] {
+  color: var(--nv-action);
+}
+
+/* The expander is a control rather than a scope, so it sits a step quieter than the lanes above. */
+.sidebar__lane-more {
+  color: var(--nv-text-faint);
+}
+
+/* ---- Message pane ----------------------------------------------------- */
+.inbox-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--nv-bg);
+}
+
+.inbox-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.inbox-header__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.inbox-header__scope {
+  margin-left: auto;
+  color: var(--nv-text-faint);
+  font-size: 13px;
+}
+
+.msg-list-wrap {
+  flex: 1 1 auto;
+  min-height: 0; /* let the virtualized list own the scroll, not the flex item */
+}
+
+.msg-list {
+  background: var(--nv-bg);
+}
+
+/* ---- Message row ------------------------------------------------------ */
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 0 20px 0 0;
+  border-bottom: 1px solid var(--nv-border);
+  cursor: default;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.msg-row:hover {
+  background: var(--nv-hover);
+}
+
+.msg-row__stripe {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 3px;
+  background: var(--stripe, transparent);
+}
+
+.msg-row__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 14px;
+  border-radius: 50%;
+  color: var(--nv-on-accent);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.msg-row__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.msg-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.msg-row__sender {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.msg-row__time {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+/* A clock before a snoozed return time, a calendar before a scheduled send time: both run inline
+   with the text, so nudge them off the descender line instead of reflowing the row. */
+.msg-row__time svg,
+.scheduled-row__when svg {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.msg-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+  font-size: 13px;
+}
+
+.msg-row__snippet {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+/* Unread rows read heavier; a blue dot marks them too, so weight is never the only signal. */
+.msg-row--unread .msg-row__sender,
+.msg-row--unread .msg-row__subject {
+  font-weight: 600;
+}
+
+/* Subject + label chips (#35) share one line; the subject shrinks (ellipsis) so a chip is visible. */
+.msg-row__subjectline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-row__subjectline .msg-row__subject {
+  min-width: 0;
+}
+
+.msg-row__labels,
+.thread-msg__labels {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+/* A Gmail label pill (#35): white text on a name-derived hue (util.labelColour). The list row
+   and the reading pane share this class — only the container flexing differs. */
+.label-chip {
+  flex: 0 0 auto;
+  max-width: 14ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 1px 7px;
+  border-radius: var(--nv-radius-sm);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--nv-on-accent);
+}
+
+/* Label editor in the expanded reading pane (#35): removable chips + a native add-picker. */
+.label-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+}
+
+/* An editable chip carries a close icon after its name, so it lays out as a flex row and drops the
+   read-only chip's ellipsis clip (editable chips wrap onto the next line instead of truncating). */
+.label-chip--editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  overflow: visible;
+}
+
+.label-chip__x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--nv-on-accent);
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.label-chip__x:hover {
+  opacity: 1;
+}
+
+.label-editor__add {
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+/* Has-attachments indicator: the canvas draws it as an orange chip, and orange is the one
+   saturated accent this region spends (--nv-attachment is reserved for attachments and priority).
+   The paperclip carries the meaning by itself; the tint only reinforces it. */
+.msg-row__attach {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--nv-radius-sm);
+  background: color-mix(in srgb, var(--nv-attachment) 14%, transparent);
+  color: var(--nv-attachment);
+}
+
+/* ---- Row triage actions (#32): star + read/unread toggle, archive + delete -- */
+.msg-row__actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.msg-row__flag,
+.msg-row__read {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* Star: a dim outline by default, surfacing on row hover / keyboard focus. Set is the FILLED
+   star (and aria-pressed) - amber alone would leave the state readable by hue only. */
+.msg-row__flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nv-text-faint);
+  opacity: 0.5;
+  transition:
+    opacity var(--nv-duration-fast) var(--nv-ease),
+    color var(--nv-duration-fast) var(--nv-ease);
+}
+.msg-row:hover .msg-row__flag,
+.msg-row__flag:focus-visible {
+  opacity: 1;
+}
+.msg-row__flag--on {
+  color: var(--nv-attention);
+  opacity: 1;
+}
+.msg-row__flag--on svg {
+  fill: currentcolor;
+}
+
+/* Read toggle occupies the old dot's slot. Read → a faint clickable ring; unread → solid dot. */
+.msg-row__read {
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.msg-row__read::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--nv-text-faint);
+  opacity: 0.35;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease);
+}
+.msg-row:hover .msg-row__read::before,
+.msg-row__read:focus-visible::before {
+  opacity: 0.8;
+}
+.msg-row__read--unread::before {
+  border: 0;
+  background: var(--nv-action);
+  opacity: 1;
+}
+
+/* Archive / delete: icon buttons, dimmed until the row is hovered or the button focused. An icon
+   is a box, not a glyph on a text baseline, so these size by the SVG rather than by font-size and
+   have no saturation for the old grayscale dimming to take. */
+.msg-row__move {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nv-text-faint);
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease);
+}
+.msg-row:hover .msg-row__move,
+.msg-row__move:focus-visible {
+  opacity: 0.9;
+}
+.msg-row__move:hover {
+  opacity: 1;
+}
+
+/* Move-to-folder picker (#32.3): still a native <select>, so the folder list stays the browser's
+   own dropdown (it draws over the virtualized list, unlike a custom popover). An <option> cannot
+   hold an SVG, so the wrapper draws the folder icon and the select lies transparent over it; the
+   placeholder option names the action in words. Same dimmed-until-hover treatment as the archive
+   and delete buttons beside it. */
+.msg-row__moveto {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--nv-radius-xs);
+  color: var(--nv-text-faint);
+  opacity: 0.45;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease);
+}
+.msg-row__moveto-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.msg-row:hover .msg-row__moveto {
+  opacity: 0.9;
+}
+.msg-row__moveto:hover {
+  opacity: 1;
+}
+/* The select is transparent, so its focus ring has to be drawn by the wrapper. */
+.msg-row__moveto:has(:focus-visible) {
+  opacity: 1;
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
+
+/* ---- States (loading / empty / error) -------------------------------- */
+.inbox-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.inbox-state__spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--nv-border);
+  border-top-color: var(--nv-action);
+  border-radius: 50%;
+  animation: inbox-spin 0.8s linear infinite;
+}
+
+.inbox-state__retry {
+  padding: 6px 16px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inbox-state__detail {
+  max-width: 40ch;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+/* ---- Reading pane (#29) ----------------------------------------------- */
+/* When a thread is open the message list shrinks to a fixed column and the
+   reading pane takes the rest; closed, `.inbox-main` keeps its `flex: 1 1 auto`. */
+.inbox-main--split {
+  flex: 0 0 380px;
+}
+/* A narrow list keeps its button whole: the scope is also marked in the sidebar. */
+.inbox-main--split .inbox-header__scope {
+  display: none;
+}
+.inbox-main--split .inbox-search {
+  width: 0;
+  min-width: 60px;
+}
+/* No room for both: the open message replaces the list until it is closed. The list keeps its
+   size, and with it the place it was scrolled to. */
+@media (max-width: 860px) {
+  .inbox-main--split {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+}
+
+.reading-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--nv-border);
+  background: var(--nv-surface);
+}
+
+.thread-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Loading / error takeovers reuse the inbox-state layout (spinner, detail, retry). */
+.thread-view--state {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.thread-view__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.thread-view__back {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-raised);
+  color: var(--nv-text-muted);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.thread-view__back:hover {
+  background: var(--nv-hover);
+}
+
+.thread-view__subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-view__count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-border);
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.thread-view__messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Thread message (accordion item) ---------------------------------- */
+.thread-msg {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+/* The one open message grows to fill the pane; its body iframe scrolls internally. */
+.thread-msg--open {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.thread-msg__header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread-msg__header:hover {
+  background: var(--nv-hover);
+}
+
+.thread-msg__sender {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.thread-msg__time {
+  flex: 0 0 auto;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.thread-msg__snippet {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.thread-msg__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+
+.thread-msg__content--state {
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: var(--nv-text-muted);
+  text-align: center;
+}
+
+.thread-msg__notice {
+  margin: 8px 0 0;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+/* Reply / Reply all / Forward action bar on the open message (#158). */
+.thread-msg__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 12px;
+}
+
+.thread-msg__action {
+  flex: 0 0 auto;
+  padding: 5px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.thread-msg__action:hover {
+  background: var(--nv-hover);
+}
+
+/* ---- Message body (sandboxed iframe) ---------------------------------- */
+.msg-body {
+  flex: 1 1 auto;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  overflow: hidden;
+  background: var(--nv-surface);
+}
+
+.msg-body__banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--nv-selected);
+  color: var(--nv-text-muted);
+  font-size: 13px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.msg-body__show {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--nv-action);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-body__frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: var(--nv-surface);
+}
+
+/* ---- Attachments ------------------------------------------------------ */
+.attach-list {
+  flex: 0 0 auto;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attach-list__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-raised);
+}
+
+.attach-list__icon {
+  flex: 0 0 auto;
+  display: flex;
+  color: var(--nv-text-faint);
+}
+
+.attach-list__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attach-list__size {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.attach-list__save {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-action);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attach-list__save:disabled {
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+/* ---- Selected row (list ↔ reading pane) ------------------------------- */
+.msg-row--selected,
+.msg-row--selected:hover {
+  background: var(--nv-selected);
+  box-shadow: inset 0 0 0 1px var(--nv-highlight);
+}
+
+/* The faint ink is under 4.5:1 on this ground. */
+.msg-row--selected .msg-row__time {
+  color: var(--nv-text-muted);
+}
+
+/* ---- Compose (#157) --------------------------------------------------- */
+/* The "New message" action lives at the right end of the inbox header. */
+.inbox-header__compose {
+  flex: 0 0 auto;
+  padding: 7px 16px;
+  border: none;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.inbox-header__compose:hover {
+  background: var(--nv-action-hover);
+}
+
+.inbox-header__compose:disabled {
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+/* Modal shell — a fixed backdrop over the whole app, centring the dialog card. */
+.compose-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--nv-scrim);
+}
+
+/* The Leptos composer is a native modal dialog: undo the browser's own box around it. */
+dialog.compose-overlay {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+dialog.compose-overlay::backdrop {
+  background: transparent;
+}
+.compose {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: 88vh;
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  box-shadow: var(--nv-shadow-lg);
+  overflow: hidden;
+}
+
+.compose__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.compose__title {
+  flex: 1 1 auto;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.compose__close {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-raised);
+  color: var(--nv-text-muted);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.compose__close:hover {
+  background: var(--nv-hover);
+}
+
+.compose__form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.compose__field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compose__label {
+  flex: 0 0 56px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.compose__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.compose__input:focus {
+  outline: none;
+  border-color: var(--nv-action);
+}
+
+.compose__input:disabled {
+  color: var(--nv-text-faint);
+}
+
+.compose__body {
+  flex: 1 1 auto;
+  min-height: 160px;
+  padding: 10px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.compose__body:focus {
+  outline: none;
+  border-color: var(--nv-action);
+}
+
+.compose__attachments {
+  margin-top: 0;
+}
+
+.compose__error {
+  margin: 0;
+  color: var(--nv-danger-ink);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.compose__footer {
+  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--nv-border);
+}
+
+/* The form has its own padding. In a second line the button to send stays on the right. */
+.compose__form .compose__footer {
+  gap: 6px;
+  padding: 12px 0 0;
+  /* All of the buttons stand in one line, and in two on a narrow window. */
+  font-size: 13px;
+}
+
+.compose__form .compose__footer button {
+  padding-inline: 9px;
+}
+
+.compose__form .compose__footer .compose__send {
+  margin-left: auto;
+}
+
+.compose__spacer {
+  flex: 1 1 auto;
+}
+
+.compose__attach,
+.compose__cancel,
+.compose__save-draft {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.compose__attach {
+  color: var(--nv-action);
+}
+
+.compose__attach:hover,
+.compose__cancel:hover,
+.compose__save-draft:hover {
+  background: var(--nv-hover);
+}
+
+.compose__send {
+  flex: 0 0 auto;
+  padding: 7px 18px;
+  border: none;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--nv-duration-fast) var(--nv-ease);
+}
+
+.compose__send:hover {
+  background: var(--nv-action-hover);
+}
+
+.compose__attach:disabled,
+.compose__cancel:disabled,
+.compose__save-draft:disabled,
+.compose__send:disabled {
+  filter: none;
+  background: var(--nv-border);
+  color: var(--nv-text-faint);
+  cursor: default;
+}
+
+.compose__cancel:disabled,
+.compose__save-draft:disabled,
+.compose__attach:disabled {
+  background: var(--nv-raised);
+}
+
+/* ---- Multi-select + bulk actions (#32.4) ------------------------------ */
+/* Row checkbox: hidden until the row is hovered, focused, or checked — same reveal-on-hover as the
+   triage glyphs. Sits between the colour stripe and the avatar. */
+.msg-row__select {
+  flex: 0 0 auto;
+  margin-left: 14px;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--nv-action-solid);
+  opacity: 0;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease);
+}
+.msg-row:hover .msg-row__select,
+.msg-row__select:focus-visible,
+.msg-row__select:checked {
+  opacity: 1;
+}
+/* With a checkbox present the avatar's own left margin would double the gap — drop it. */
+.msg-row__select + .msg-row__stripe + .msg-row__avatar {
+  margin-left: 8px;
+}
+
+/* A checked row tints like the reading-pane selection. */
+.msg-row--checked,
+.msg-row--checked:hover {
+  background: var(--nv-selected);
+}
+
+/* Bulk action bar — appears above the list while any row is selected. */
+.inbox-bulkbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-selected);
+}
+
+.inbox-bulkbar__count {
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.inbox-bulkbar__btn,
+.inbox-bulkbar__clear,
+.inbox-bulkbar__move {
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.inbox-bulkbar__btn:hover,
+.inbox-bulkbar__clear:hover,
+.inbox-bulkbar__move:hover {
+  background: var(--nv-hover);
+}
+
+.inbox-bulkbar__btn--danger {
+  color: var(--nv-danger-ink);
+}
+
+.inbox-bulkbar__clear {
+  margin-left: auto;
+}
+
+/* Custom snooze time bar (#36): same strip as the bulk bar, holding a native datetime picker. */
+.inbox-snoozebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-selected);
+}
+
+.inbox-snoozebar__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+/* Scheduled feed (#37): a plain list — a handful of queued sends, so no virtualization. */
+.scheduled-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.scheduled-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px 12px 24px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.scheduled-row__body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scheduled-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.scheduled-row__to {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.scheduled-row__when {
+  flex: 0 0 auto;
+  color: var(--nv-text);
+  font-size: 12px;
+}
+
+.scheduled-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.scheduled-row__from {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+.scheduled-row__why {
+  margin-top: 4px;
+  color: var(--nv-danger-ink);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.scheduled-row__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+
+/* Send-later picker in the composer footer (#37). */
+.compose__schedule {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compose__schedule input {
+  padding: 4px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.inbox-snoozebar__label input {
+  padding: 4px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+/* Right-click context menu (#32.4): fixed to the viewport at the click point, above everything —
+   so it draws over the virtualized feed instead of being clipped by its scroll container. */
+.inbox-ctxmenu {
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  box-shadow: var(--nv-shadow-md);
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.inbox-ctxmenu__item {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 12px;
+  border: none;
+  border-radius: var(--nv-radius-xs);
+  background: transparent;
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-ctxmenu__item:hover {
+  background: var(--nv-hover);
+}
+
+.inbox-ctxmenu__item--danger {
+  color: var(--nv-danger-ink);
+}
+
+.inbox-ctxmenu__item--apart {
+  border-top: 1px solid var(--nv-border);
+  border-radius: 0;
+  color: var(--nv-action);
+}
+
+/* ---- Full-text search (#33) ------------------------------------------- */
+/* Persistent search box in the header; a non-blank query switches the feed to results. */
+.inbox-search {
+  flex: 1 1 auto;
+  min-width: 140px;
+  max-width: 420px;
+  padding: 7px 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-sunken);
+  color: var(--nv-text);
+  font: inherit;
+}
+
+.inbox-search:focus {
+  outline: none;
+  border-color: var(--nv-action);
+  background: var(--nv-raised);
+}
+
+/* Filter bar under the header, shown only while searching (account / folder / date / attachments). */
+.inbox-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-bg);
+  font-size: 13px;
+  color: var(--nv-text-muted);
+}
+
+.inbox-filters__select,
+.inbox-filters input[type='date'] {
+  padding: 5px 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.inbox-filters__date,
+.inbox-filters__attach {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Matched terms inside a result row's excerpt (FTS5 snippet(), rendered as text). */
+.msg-row__snippet mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--nv-highlight);
+  color: inherit;
+}
+
+@keyframes inbox-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-state__spinner {
+    animation: none;
+  }
+}
+
+/* ---- Attachment search rows (#34.2) ----------------------------------- */
+/* Same row shape as .msg-row: a MIME-icon tile, a two-line body (filename + size, then the
+   message context), and a dimmed-until-hover download button. react-window supplies the height. */
+.attach-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 0 20px 0 0;
+  border-bottom: 1px solid var(--nv-border);
+  cursor: default;
+}
+
+.attach-row:hover {
+  background: var(--nv-hover);
+}
+
+.attach-row--selected,
+.attach-row--selected:hover {
+  background: var(--nv-selected);
+}
+
+.attach-row__stripe {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 3px;
+}
+
+.attach-row__icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 14px;
+  font-size: 18px;
+}
+
+.attach-row__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.attach-row__top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.attach-row__name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text);
+}
+
+.attach-row__size {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.attach-row__context {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.attach-row__subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+}
+
+.attach-row__meta {
+  flex: 0 0 auto;
+  color: var(--nv-text-faint);
+}
+
+.attach-row__action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nv-text-faint);
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity var(--nv-duration-fast) var(--nv-ease);
+}
+
+.attach-row:hover .attach-row__action,
+.attach-row__action:focus-visible {
+  opacity: 0.9;
+}
+
+.attach-row__action:hover {
+  opacity: 1;
+}
+
+/* Inline attachment preview (#34): fills the reading-pane slot with a header / body / actions stack. */
+.attach-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-preview__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.attach-preview__close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--nv-text-muted);
+}
+
+.attach-preview__close:hover {
+  color: var(--nv-text);
+}
+
+.attach-preview__icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+}
+
+.attach-preview__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.attach-preview__size {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--nv-text-faint);
+}
+
+/* Scrollable preview area — centres media, contains large images/text to the pane width. */
+.attach-preview__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--nv-sunken);
+}
+
+.attach-preview__image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.attach-preview__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font:
+    13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--nv-text);
+}
+
+/* Loading / error / not-previewable takeover — a centred column like inbox-state. */
+.attach-preview__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--nv-text-muted);
+}
+
+.attach-preview__fallback-icon {
+  font-size: 40px;
+}
+
+.attach-preview__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.attach-preview__action {
+  padding: 6px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.attach-preview__action:hover {
+  background: var(--nv-hover);
+}
+
+.cal-editor__footer {
+  justify-content: flex-end;
+}
+
+/* Add-account wizard in a modal (#214): the onboarding content adapts to the composer shell. */
+.add-account-modal__body {
+  overflow-y: auto;
+  padding: 18px;
+}
+
+/* #217: folders open their contents — pointer + the active-scope treatment. */
+.sidebar__folder {
+  cursor: pointer;
+}
+
+.sidebar__folder:hover {
+  background: var(--nv-hover);
+}
+
+.sidebar__folder--active {
+  background: var(--nv-selected);
+  font-weight: 600;
+}
+
+/* Undo send (#225): the countdown snackbar. */
+
+.undo-bar {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-surface);
+  box-shadow: var(--nv-shadow-md);
+}
+
+.undo-bar__label {
+  font-size: 13px;
+  color: var(--nv-text);
+}
+
+.undo-bar__btn {
+  padding: 4px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-action);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.undo-bar__btn:hover {
+  background: var(--nv-hover);
+}
+
+/* Backup modal (#94). */
+
+.backup-modal__body {
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.backup-modal__text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nv-text);
+}
+
+.templates {
+  width: min(560px, 100%);
+}
+
+.templates__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px 20px;
+}
+
+.templates__new {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.templates .rules__item .rules__item-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.templates__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: none;
+  padding-bottom: 0;
+}
+
+.templates__editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.templates__editor .compose__input,
+.templates__editor .compose__body {
+  flex: none;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.templates__editor .compose__footer {
+  margin: 0 -20px;
+}
+
+.templates__hint {
+  margin: 0;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
+label + .templates__hint {
+  margin-top: -6px;
+}
+
+.templates__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.templates__field {
+  padding: 4px 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.templates__field:hover {
+  background: var(--nv-hover);
+}
+
+.settings-modal {
+  width: min(460px, 100%);
+}
+
+.settings-modal__body {
+  gap: 16px;
+  padding: 16px 18px;
+}
+
+.settings-modal__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settings-modal__choice--faint {
+  opacity: 0.55;
+}
+
+.settings-modal__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-modal__name {
+  font-weight: 500;
+}
+
+.settings-modal__text {
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.settings-modal__note {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--nv-attention-bg);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settings-modal__note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--nv-attention);
+}
+
+.settings-modal__line {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--nv-border);
+}
+
+/* The browser's own checkbox with another look: the keyboard and screen readers know it. */
+.switch {
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  appearance: none;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-border-strong);
+  cursor: pointer;
+  transition: background-color var(--nv-duration-fast) var(--nv-ease);
+}
+
+.switch::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--nv-text-muted);
+  content: '';
+  transition: transform var(--nv-duration-fast) var(--nv-ease);
+}
+
+.switch:checked {
+  background: var(--nv-action-solid);
+}
+
+.switch:checked::before {
+  background: var(--nv-on-accent);
+  transform: translateX(16px);
+}
+
+.switch:disabled {
+  cursor: default;
+}
+
+/* #96: keyboard focus is always visible — a calm ring, never removed. */
+:focus-visible {
+  outline: 2px solid var(--nv-action);
+  outline-offset: 2px;
+}
+
+/* Help modal (#64). */
+
+.help-modal {
+  width: min(560px, 100%);
+}
+
+.help-modal__body {
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.help-modal__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.help-modal__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.help-modal__list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--nv-text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Speed Reader (#55): full-screen RSVP overlay. */
+
+.speed-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+}
+
+/* The Leptos one is a native modal dialog: undo the browser's own box around it. */
+dialog.speed-reader {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+dialog.speed-reader:not([open]) {
+  display: none;
+}
+
+.speed-reader__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--nv-border);
+}
+
+.speed-reader__wpm,
+.speed-reader__progress-label {
+  font-size: 13px;
+  color: var(--nv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-reader__stage {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 10%;
+}
+
+.speed-reader__word {
+  font-size: 44px;
+  font-weight: 600;
+  text-align: center;
+  word-break: break-word;
+}
+
+.speed-reader__word--beat {
+  color: var(--nv-text-faint);
+  font-size: 28px;
+}
+
+.speed-reader__done {
+  font-size: 16px;
+  color: var(--nv-text-muted);
+}
+
+.speed-reader__controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.speed-reader__play {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--nv-border);
+  border-radius: 50%;
+  background: var(--nv-surface);
+  color: var(--nv-text);
+  cursor: pointer;
+}
+
+.speed-reader__play:hover {
+  background: var(--nv-hover);
+}
+
+.speed-reader__slider {
+  flex: 0 0 180px;
+}
+
+.speed-reader__bar {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--nv-border);
+  overflow: hidden;
+}
+
+.speed-reader__bar-fill {
+  height: 100%;
+  background: var(--nv-action);
+  transition: width 120ms linear;
+}
+
+/* ---- Narrow window ---------------------------------------------------- */
+/* The sidebar leaves no room for mail, so a button shows one or the other. Only an interface
+   that has the button hides the sidebar. */
+.inbox-menu {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .inbox-app:has(> .inbox-menu) {
+    flex-direction: column;
+  }
+
+  .inbox-app > .inbox-menu {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px;
+    border: 0;
+    border-bottom: 1px solid var(--nv-border);
+    background: var(--nv-bg);
+    color: var(--nv-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .inbox-menu ~ * {
+    min-height: 0;
+  }
+
+  .inbox-menu ~ .inbox-sidebar:not(.inbox-sidebar--open),
+  .inbox-menu ~ .inbox-sidebar--open ~ * {
+    display: none;
+  }
+
+  .inbox-menu ~ .inbox-sidebar--open {
+    flex: 1 1 auto;
+    border-right: 0;
+  }
+
+  .inbox-menu ~ .inbox-main .inbox-header__scope {
+    display: none;
+  }
+
+  .inbox-menu ~ .inbox-main .inbox-search {
+    width: 0;
+    min-width: 60px;
+  }
+}
+
+/* The menu of a message has these too. */
+@media (max-width: 480px) {
+  .msg-row__move,
+  .msg-row__moveto {
+    display: none;
+  }
+}

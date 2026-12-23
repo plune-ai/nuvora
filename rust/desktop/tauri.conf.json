@@ -1,7 +1,8 @@
 {
-  "productName": "Nuvora Rust Preview",
+  "productName": "Nuvora",
   "version": "0.1.0",
-  "identifier": "ai.plune.nuvora.rust-preview",
+  "mainBinaryName": "nuvora",
+  "identifier": "ai.plune.nuvora",
   "build": {
     "frontendDist": "./renderer-dist"
   },
@@ -11,37 +12,24 @@
     "security": {
       "capabilities": [
         {
-          "identifier": "preview-reads",
-          "windows": [
-            "preview"
-          ],
-          "permissions": [
-            "allow-accounts",
-            "allow-folder",
-            "allow-inbox",
-            "allow-thread",
-            "allow-message",
-            "allow-search",
-            "allow-search-attachments",
-            "allow-set-flags",
-            "allow-move-local",
-            "allow-local-drafts",
-            "allow-local-draft",
-            "allow-save-local-draft",
-            "allow-add-rehearsal-account",
-            "allow-scheduled",
-            "allow-smoke-result",
-            "allow-refresh-fixture"
-          ]
+          "identifier": "main",
+          "windows": ["main", "message-*"],
+          "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
         }
       ],
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {
-    "active": false,
-    "icon": [
-      "../../build/icon.ico"
-    ]
+    "active": true,
+    "icon": ["../../build/icon.png", "../../build/icon.ico", "../../build/icon.icns"],
+    "category": "Productivity",
+    "shortDescription": "Email without noise",
+    "longDescription": "All your accounts, calendar, and replies in one calm workspace.",
+    "copyright": "© plune-ai",
+    "license": "GPL-3.0-or-later",
+    "homepage": "https://github.com/plune-ai/nuvora",
+    "macOS": { "signingIdentity": "-" },
+    "windows": { "webviewInstallMode": { "type": "embedBootstrapper" } }
   }
 }
