@@ -5,7 +5,7 @@
  *
  * Latin + Cyrillic subsets, weights 400/500/600/700 (the four the DS uses). The
  * `unicode-range` descriptors let Chromium load a subset file only when a glyph in
- * that range is actually needed — a UI in English pulls ~10 KB, Ukrainian pulls the
+ * that range is actually needed — a UI in English pulls ~24 KB, Ukrainian pulls the
  * ~8 KB Cyrillic file alongside it.
  *
  * Files live next to this stylesheet and ride the vite asset pipeline (`./` URLs
