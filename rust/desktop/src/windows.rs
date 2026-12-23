@@ -108,6 +108,32 @@ pub fn show_mail(app: &AppHandle) -> bool {
     shown.and_then(|()| window.set_focus()).is_ok()
 }
 
+/// Bring the mail forward, and open its window again when it was closed while others stayed.
+pub fn show_or_open(app: &AppHandle) {
+    if show_mail(app) {
+        return;
+    }
+    let app = app.clone();
+    // On Windows a window that is created inside an event handler never appears.
+    std::thread::spawn(move || {
+        let profile = app.state::<Profile>();
+        if let Err(error) = mail(&app, &profile.0).build() {
+            eprintln!("the window did not open: {error}");
+        }
+    });
+}
+
+/// The window of the mail.
+pub fn mail<'a, M: Manager<Wry>>(
+    manager: &'a M,
+    profile: &Path,
+) -> WebviewWindowBuilder<'a, Wry, M> {
+    window(manager, MAIN, profile)
+        .title("Nuvora")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(360.0, 480.0)
+}
+
 /// Show a message in a window of its own, or bring that window forward.
 #[tauri::command]
 pub async fn open_message(app: AppHandle, message_id: i64) -> Result<(), String> {

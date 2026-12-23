@@ -14,6 +14,7 @@ mod outbox;
 mod profile;
 mod rules;
 mod search;
+mod settings;
 mod signatures;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
@@ -107,6 +108,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "calendar_series",
         include_str!("../migrations/018_calendar_series.sql"),
     ),
+    ("settings", include_str!("../migrations/019_settings.sql")),
 ];
 /// The first ones, which a database of the earlier app has too.
 const LEGACY: usize = 17;
@@ -212,7 +214,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 18);
+        assert_eq!(verify_shipped_schema().unwrap(), 19);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],
@@ -289,14 +291,14 @@ mod tests {
         ));
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
         // A database of the earlier app stops at version 17 and is complete.
-        let last = "DELETE FROM schema_migrations WHERE version = 18";
+        let last = "DELETE FROM schema_migrations WHERE version > 17";
         store.db.execute(last, []).unwrap();
         check_history(&store.db).unwrap();
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
         store
             .db
             .execute(
-                "INSERT INTO schema_migrations(version,name) VALUES (19,'future')",
+                "INSERT INTO schema_migrations(version,name) VALUES (20,'future')",
                 [],
             )
             .unwrap();
