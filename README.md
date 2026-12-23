@@ -12,9 +12,9 @@ which is [Leptos](https://leptos.dev) compiled to WebAssembly.
 It works with IMAP, POP3 and SMTP accounts: synchronization with push, search, reading, sending now
 or later, drafts, labels, snooze, folders, rules, contacts, signatures, templates, printing, import and backup.
 Contacts also come from the address book of a Google or Microsoft account, which stays as it is.
-The calendar keeps events and answers invitations. It shows the events of a Google or
-Microsoft 365 calendar, but changes nothing there. It shows the calendars of a
-CalDAV server too.
+The calendar keeps events and answers invitations. It shows the events of a Google
+calendar, a Microsoft 365 calendar and the calendars of a CalDAV server. A new event can go there
+too; to change one that is there, open it where it lives.
 Notifications tell about new mail while the window is not in front. The icon in the tray shows the
 window and quits the app. Settings turns the notifications off, and keeps the app in the tray when its
 window is closed.

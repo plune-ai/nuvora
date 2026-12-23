@@ -22,6 +22,34 @@ struct Account {
     calendar: OnlineCalendar,
 }
 
+/// A calendar for a new event.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// This computer, for an account with this address.
+    Here(i64, String),
+    Account(i64, OnlineCalendar, String),
+    /// The server, the address of the calendar there, its name, and what else to say about it.
+    Server(i64, String, String, String),
+}
+
+impl Place {
+    pub fn name(&self) -> String {
+        match self {
+            Self::Here(..) => "This device".into(),
+            Self::Account(_, calendar, _) => calendar.name().into(),
+            Self::Server(_, _, name, _) => name.clone(),
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Here(_, detail) | Self::Account(_, _, detail) | Self::Server(_, _, _, detail) => {
+                detail.clone()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Online {
     mail: Mail,
@@ -104,6 +132,32 @@ impl Online {
             .chain(servers)
             .flatten()
             .collect()
+    }
+
+    /// Something has changed there.
+    pub fn refresh(self) {
+        self.again.notify();
+    }
+
+    /// Where a new event can go besides this computer.
+    pub fn places(self) -> Vec<Place> {
+        let accounts = self.mail.accounts.get().unwrap_or_default().into_iter();
+        let accounts = accounts.filter_map(|account| {
+            let calendar = OnlineCalendar::of(&account.provider)?;
+            Some(Place::Account(account.id, calendar, account.email))
+        });
+        let servers = self.servers().into_iter().flat_map(|(server, _)| {
+            let host = host_of(&server.address);
+            let alone = server.calendars.len() == 1;
+            server.calendars.into_iter().map(move |calendar| {
+                let (name, detail) = match alone {
+                    true => (host.clone(), OnlineCalendar::CalDav.name().to_owned()),
+                    false => (calendar.name, host.clone()),
+                };
+                Place::Server(server.id, calendar.url, name, detail)
+            })
+        });
+        accounts.chain(servers).collect()
     }
 
     fn servers(self) -> Vec<OnServer> {

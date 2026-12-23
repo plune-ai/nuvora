@@ -427,6 +427,38 @@ pub async fn server_events(id: i64, from: i64, to: i64) -> Answer<Vec<CalendarEv
     call("server_events", arguments).await
 }
 
+pub async fn allow_calendar_changes(account: i64) -> Answer<bool> {
+    call("allow_calendar_changes", of_account(account)).await
+}
+
+/// Put a new event into the online calendar of its account, once for each `name`. False, while
+/// that is not allowed.
+pub async fn create_online_event(event: CalendarEvent, name: String) -> Answer<bool> {
+    let arguments = Arguments {
+        event: Some(event),
+        name: Some(name),
+        ..Arguments::default()
+    };
+    call("create_online_event", arguments).await
+}
+
+/// The same for a calendar on a server.
+pub async fn create_server_event(
+    server: i64,
+    calendar: String,
+    event: CalendarEvent,
+    name: String,
+) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(server),
+        link: Some(calendar),
+        event: Some(event),
+        name: Some(name),
+        ..Arguments::default()
+    };
+    call("create_server_event", arguments).await
+}
+
 pub async fn open_event(link: String) -> Answer<()> {
     let arguments = Arguments {
         link: Some(link),

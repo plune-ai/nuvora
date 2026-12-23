@@ -893,6 +893,11 @@ dialog.cal-overlay::backdrop {
   border-top: 1px solid var(--nv-border);
 }
 
+.cal-modal__alert {
+  padding: 10px 20px;
+  border-top: 1px solid var(--nv-border);
+}
+
 .cal-modal__note {
   flex: 1 1 auto;
   color: var(--nv-text-muted);
@@ -919,6 +924,80 @@ dialog.cal-overlay::backdrop {
   color: var(--nv-text-muted);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* Where a new event goes. */
+.cal-places {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.cal-places > legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.cal-places__list {
+  max-height: 160px;
+  padding: 6px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  overflow-y: auto;
+}
+
+.cal-place {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--nv-radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* The row shows the choice; the input stays for the keyboard and screen readers. */
+.cal-place input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cal-place:hover {
+  background: var(--nv-hover);
+}
+
+.cal-place:has(:checked) {
+  background: color-mix(in srgb, var(--nv-action) 14%, transparent);
+}
+
+.cal-place:has(:checked) .cal-place__name {
+  font-weight: 600;
+}
+
+.cal-place:has(:focus-visible) {
+  outline: 2px solid var(--nv-action);
+  outline-offset: -2px;
+}
+
+.cal-place__name,
+.cal-place__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-place__name {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.cal-place__detail {
+  color: var(--nv-text-muted);
+  font-size: 12px;
 }
 
 .cal-grid {

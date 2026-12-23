@@ -1132,6 +1132,9 @@ async fn an_event_is_made_changed_and_reminded_of() {
 }
 
 /// Google as far as Drive needs it: tokens, a list, two files.
+///
+/// A new event is written down next to the addresses. Only the first one gets an answer that it is
+/// new.
 async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1145,6 +1148,25 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
             let request = String::from_utf8_lossy(&request).into_owned();
             let target = request.split(' ').nth(1).unwrap().to_owned();
             asked.lock().unwrap().push(target.clone());
+            if request.starts_with("POST") && target.ends_with("/events") {
+                let (_, body) = request.split_once("\r\n\r\n").unwrap();
+                let mut body = body.to_owned();
+                while !body.ends_with("}")
+                    || serde_json::from_str::<serde_json::Value>(&body).is_err()
+                {
+                    let mut more = Vec::new();
+                    socket.read_buf(&mut more).await.unwrap();
+                    body += &String::from_utf8(more).unwrap();
+                }
+                let known = asked.lock().unwrap().contains(&body);
+                asked.lock().unwrap().push(body);
+                let status = if known { 409 } else { 201 };
+                let answer = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+                continue;
+            }
             let doc =
                 r#"{"id":"doc","name":"Plan","mimeType":"application/vnd.google-apps.document"}"#;
             let path = target.split('?').next().unwrap();
@@ -1333,6 +1355,52 @@ async fn events_at_google_come_from_every_page_and_not_twice() {
 }
 
 #[tokio::test]
+async fn a_new_event_goes_online_once_and_only_when_it_is_allowed() {
+    let world = World::new().await;
+    let asked = Arc::default();
+    let engine = world.engine_with(&google(Arc::clone(&asked)).await);
+    for (kind, provider, key, target) in [
+        (
+            "gmail",
+            Provider::Google,
+            "calendar-changes",
+            "/calendar/v3/calendars/primary/events",
+        ),
+        (
+            "outlook",
+            Provider::Microsoft,
+            "outlook-calendar-changes",
+            "/v1.0/me/events",
+        ),
+    ] {
+        let email = format!("me@{kind}.test");
+        let event = CalendarEvent {
+            account_id: world.add_kind(&engine, &email, kind).await,
+            title: "Lunch".into(),
+            start: at(5, 12),
+            end: at(5, 13),
+            ..CalendarEvent::default()
+        };
+        let create = || engine.create_online_event(&event, "00112233445566778899");
+        assert!(!create().await.unwrap());
+        let access = Secret::OAuth {
+            provider,
+            refresh_token: "r".into(),
+        };
+        let key = format!("{email}#{key}");
+        world.secrets.save(&key, &access).unwrap();
+        assert!(create().await.unwrap());
+        let asked: Vec<String> = asked.lock().unwrap().clone();
+        assert_eq!(asked[asked.len() - 2], target);
+        assert!(asked[asked.len() - 1].contains("Lunch"));
+        // The answer was lost, and the person tries again. Google says that it has the event.
+        if kind == "gmail" {
+            assert!(create().await.unwrap());
+        }
+    }
+}
+
+#[tokio::test]
 async fn events_at_microsoft_follow_the_link_to_the_rest() {
     let world = World::new().await;
     let engine = world.engine_with(&google(Arc::default()).await);
@@ -1422,7 +1490,8 @@ async fn caldav() -> String {
         while let Ok((mut socket, _)) = listener.accept().await {
             let mut request = Vec::new();
             // A request ends with its XML.
-            while !request.ends_with(b"</propfind>") && !request.ends_with(b"</C:calendar-query>") {
+            let ends = ["</propfind>", "</C:calendar-query>", "END:VCALENDAR\r\n"];
+            while !ends.iter().any(|end| request.ends_with(end.as_bytes())) {
                 socket.read_buf(&mut request).await.unwrap();
             }
             let request = String::from_utf8(request).unwrap();
@@ -1492,6 +1561,18 @@ async fn caldav() -> String {
                         (207, "", event("plan", 9) + &event("known", 10))
                     }
                     ("REPORT", "/me/home/own/", true) => (207, "", String::new()),
+                    ("PUT", "/me/home/work/00112233445566778899.ics", false)
+                        if request.contains("if-none-match: *\r\n")
+                            && request.contains("SUMMARY:Lunch\\, maybe\r\n") =>
+                    {
+                        (201, "", String::new())
+                    }
+                    ("PUT", "/me/home/work/99887766554433221100.ics", false) => {
+                        (412, "", String::new())
+                    }
+                    ("PUT", "/me/home/own/00112233445566778899.ics", false) => {
+                        (403, "", String::new())
+                    }
                     _ => (404, "", String::new()),
                 }
             };
@@ -1561,6 +1642,23 @@ async fn a_calendar_server_is_found_shown_and_forgotten_with_its_password() {
         ("plan & co", at(3, 9))
     );
     assert!(events[0].id.is_none() && !events[0].can_answer);
+
+    let lunch = CalendarEvent {
+        title: "Lunch, maybe".into(),
+        start: at(5, 12),
+        end: at(5, 13),
+        ..CalendarEvent::default()
+    };
+    let (work, own) = (&server.calendars[0].url, &server.calendars[1].url);
+    let create = |calendar, key| engine.create_server_event(server.id, calendar, &lunch, key);
+    create(work, "00112233445566778899").await.unwrap();
+    // It is there from an attempt before.
+    create(work, "99887766554433221100").await.unwrap();
+    let refused = create(own, "00112233445566778899").await.unwrap_err();
+    let why = "The server does not let you change this calendar.";
+    assert_eq!(refused.to_string(), why);
+    let elsewhere = create("https://example.test/", "00112233445566778899").await;
+    assert!(elsewhere.is_err());
 
     engine.remove_calendar_server(server.id).await.unwrap();
     assert!(
