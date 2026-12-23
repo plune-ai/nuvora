@@ -30,6 +30,12 @@
     "license": "GPL-3.0-or-later",
     "homepage": "https://github.com/plune-ai/nuvora",
     "macOS": { "signingIdentity": "-" },
-    "windows": { "webviewInstallMode": { "type": "embedBootstrapper" } }
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": {
+        "installerIcon": "../../build/icon.ico",
+        "uninstallerIcon": "../../build/icon.ico"
+      }
+    }
   }
 }
