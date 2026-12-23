@@ -99,10 +99,14 @@ impl World {
     }
 
     async fn add(&self, engine: &Engine, email: &str) -> i64 {
+        self.add_kind(engine, email, "imap").await
+    }
+
+    async fn add_kind(&self, engine: &Engine, email: &str, provider: &str) -> i64 {
         let account = NewAccount {
             email: email.into(),
             display_name: Some("Me".into()),
-            provider: "imap".into(),
+            provider: provider.into(),
             auth: AuthType::Password,
             incoming: self.imap.server.clone(),
             smtp: self.smtp.server.clone(),
@@ -1158,6 +1162,29 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                     let items = [event("plan", 9), event("known", 9), event("known", 11)];
                     (200, format!(r#"{{"items":[{}]}}"#, items.join(",")))
                 }
+                "/v1.0/me/calendarView" => {
+                    let event = |id: &str, hour: u8| {
+                        format!(
+                            r#"{{"id":"{id}{hour}","subject":"{id}",
+                                "start":{{"dateTime":"2030-06-04T{hour:02}:00:00","timeZone":"UTC"}},
+                                "end":{{"dateTime":"2030-06-04T{:02}:00:00","timeZone":"UTC"}}}}"#,
+                            hour + 1
+                        )
+                    };
+                    let host = request.lines().find_map(|line| line.strip_prefix("host: "));
+                    let next = match target.contains("rest=2") {
+                        true => String::new(),
+                        false => format!(
+                            r#","@odata.nextLink":"http://{}/v1.0/me/calendarView?rest=2""#,
+                            host.unwrap()
+                        ),
+                    };
+                    let items = match target.contains("rest=2") {
+                        true => [event("Plan", 9), event("Known", 9)].join(","),
+                        false => String::new(),
+                    };
+                    (200, format!(r#"{{"value":[{items}]{next}}}"#))
+                }
                 "/calendar/v3/calendars/primary/events" => {
                     (200, r#"{"items":[],"nextPageToken":"2"}"#.to_owned())
                 }
@@ -1233,8 +1260,8 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
 async fn events_at_google_come_from_every_page_and_not_twice() {
     let world = World::new().await;
     let engine = world.engine_with(&google(Arc::default()).await);
-    let account = world.add(&engine, "me@example.test").await;
-    let ask = || engine.google_events(account, at(0, 0), at(30, 0));
+    let account = world.add_kind(&engine, "me@example.test", "gmail").await;
+    let ask = || engine.online_events(account, at(0, 0), at(30, 0));
     assert_eq!(ask().await.unwrap(), None);
     let access = Secret::OAuth {
         provider: Provider::Google,
@@ -1267,4 +1294,39 @@ async fn events_at_google_come_from_every_page_and_not_twice() {
 
     engine.remove_account(account).await.unwrap();
     assert!(world.secrets.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn events_at_microsoft_follow_the_link_to_the_rest() {
+    let world = World::new().await;
+    let engine = world.engine_with(&google(Arc::default()).await);
+    let account = world.add_kind(&engine, "me@example.test", "outlook").await;
+    let access = Secret::OAuth {
+        provider: Provider::Microsoft,
+        refresh_token: "r".into(),
+    };
+    let key = "me@example.test#outlook-calendar";
+    world.secrets.save(key, &access).unwrap();
+    // The same event from an invitation has another name there, but the same title and time.
+    let known = EventRecord {
+        account_id: account,
+        uid: Some("other".into()),
+        title: "Known".into(),
+        start: at(3, 9),
+        end: at(3, 10),
+        status: "confirmed".into(),
+        attendees: "[]".into(),
+        ..EventRecord::default()
+    };
+    engine.store(|store| store.save_event(&known)).unwrap();
+    let events = engine.online_events(account, at(0, 0), at(30, 0)).await;
+    let events = events.unwrap().unwrap();
+    let found: Vec<_> = events.iter().map(|event| event.title.as_str()).collect();
+    assert_eq!(found, ["Plan"]);
+    let plain = world.add(&engine, "plain@example.test").await;
+    let none = engine.online_events(plain, at(0, 0), at(30, 0)).await;
+    assert_eq!(
+        none.unwrap_err().to_string(),
+        "This account has no online calendar."
+    );
 }

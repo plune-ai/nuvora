@@ -328,26 +328,58 @@ pub struct CalendarEvent {
     pub source: Option<EventSource>,
 }
 
+/// Where an account may have a calendar of its own.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnlineCalendar {
+    Google,
+    Microsoft,
+}
+
+impl OnlineCalendar {
+    /// By the kind of the account.
+    pub fn of(provider: &str) -> Option<Self> {
+        match provider {
+            "gmail" => Some(Self::Google),
+            "outlook" => Some(Self::Microsoft),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::Microsoft => "Microsoft",
+        }
+    }
+
+    /// Whether an address may be opened as the page of an event there.
+    pub fn has_page(self, link: &str) -> bool {
+        let known: &[&str] = match self {
+            Self::Google => &[
+                "https://www.google.com/calendar/",
+                "https://calendar.google.com/",
+            ],
+            Self::Microsoft => &[
+                "https://outlook.office365.com/",
+                "https://outlook.office.com/",
+                "https://outlook.live.com/",
+            ],
+        };
+        known.iter().any(|known| link.starts_with(known))
+    }
+}
+
 /// Where an event that cannot be changed here comes from.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct EventSource {
+    pub calendar: OnlineCalendar,
     /// What tells it from the others there.
     pub key: String,
     /// The address of the account.
     pub account: String,
     /// Its page.
     pub link: Option<String>,
-}
-
-impl EventSource {
-    /// Whether an address may be opened as the page of an event.
-    pub fn is_page(link: &str) -> bool {
-        let known = [
-            "https://www.google.com/calendar/",
-            "https://calendar.google.com/",
-        ];
-        known.iter().any(|known| link.starts_with(known))
-    }
 }
 
 /// What an invitation in a message asks for.

@@ -14,22 +14,26 @@ pub enum Grant {
     /// Read the files in Google Drive.
     Drive,
     /// Read the events in Google Calendar.
-    Calendar,
+    GoogleCalendar,
+    /// Read the events in Outlook, without their texts.
+    MicrosoftCalendar,
 }
 
 impl Grant {
-    pub(crate) const ALL: [Self; 2] = [Self::Drive, Self::Calendar];
+    pub(crate) const ALL: [Self; 3] = [Self::Drive, Self::GoogleCalendar, Self::MicrosoftCalendar];
 
     fn provider(self) -> Provider {
         match self {
-            Self::Drive | Self::Calendar => Provider::Google,
+            Self::Drive | Self::GoogleCalendar => Provider::Google,
+            Self::MicrosoftCalendar => Provider::Microsoft,
         }
     }
 
     fn scope(self) -> &'static str {
         match self {
             Self::Drive => "https://www.googleapis.com/auth/drive.readonly",
-            Self::Calendar => "https://www.googleapis.com/auth/calendar.events.readonly",
+            Self::GoogleCalendar => "https://www.googleapis.com/auth/calendar.events.readonly",
+            Self::MicrosoftCalendar => "https://graph.microsoft.com/Calendars.ReadBasic",
         }
     }
 
@@ -37,8 +41,34 @@ impl Grant {
     pub(crate) fn key(self, account: &str) -> String {
         match self {
             Self::Drive => format!("{account}#drive"),
-            Self::Calendar => format!("{account}#calendar"),
+            Self::GoogleCalendar => format!("{account}#calendar"),
+            Self::MicrosoftCalendar => format!("{account}#outlook-calendar"),
         }
+    }
+}
+
+impl Grant {
+    /// What to ask for. The address tells whose files these are, and Microsoft gives a token to
+    /// renew the access with only when it is asked to.
+    fn request(self) -> String {
+        let more = match self.provider() {
+            Provider::Google => "openid email",
+            Provider::Microsoft => "openid email profile offline_access",
+        };
+        format!("{} {more}", self.scope())
+    }
+
+    /// Whether the answer of the provider has it. Microsoft writes its names in any case, and may
+    /// leave out the address before them.
+    fn is_in(self, given: &str) -> bool {
+        let wanted = self.scope();
+        let short = wanted.rsplit('/').next().unwrap_or(wanted);
+        given.split(' ').any(|scope| match self.provider() {
+            Provider::Google => scope == wanted,
+            Provider::Microsoft => {
+                scope.eq_ignore_ascii_case(wanted) || scope.eq_ignore_ascii_case(short)
+            }
+        })
     }
 }
 
@@ -51,8 +81,7 @@ impl Auth {
         open: impl FnOnce(&str) -> std::io::Result<()>,
     ) -> Result<(), Error> {
         let endpoints = Endpoints {
-            // The address tells whose files these are.
-            scope: format!("{} openid email", grant.scope()),
+            scope: grant.request(),
             ..self.endpoints(grant.provider())?
         };
         let provider = grant.provider();
@@ -62,7 +91,7 @@ impl Auth {
             return Err(Error::OtherAccount);
         }
         let given = signed_in.tokens.scope.as_deref();
-        if given.is_some_and(|given| !given.split(' ').any(|scope| scope == grant.scope())) {
+        if given.is_some_and(|given| !grant.is_in(given)) {
             return Err(Error::NotAllowed);
         }
         self.remember(SignedIn {
@@ -81,12 +110,35 @@ impl Auth {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<Response, Error> {
-        let mut url =
-            Url::parse(&self.endpoints(grant.provider())?.api).map_err(|_| Error::Protocol)?;
+        let mut url = self.api(grant)?;
         url.path_segments_mut()
             .map_err(|()| Error::Protocol)?
             .extend(path);
         url.query_pairs_mut().extend_pairs(query);
+        self.read(account, grant, url).await
+    }
+
+    /// The same for an address that the API itself has given for the rest of an answer. It gets
+    /// the token, so it must lead to the same server.
+    pub async fn get_next(
+        &self,
+        account: &str,
+        grant: Grant,
+        link: &str,
+    ) -> Result<Response, Error> {
+        let url = Url::parse(link).map_err(|_| Error::Protocol)?;
+        if url.origin() != self.api(grant)?.origin() {
+            return Err(Error::Protocol);
+        }
+        self.read(account, grant, url).await
+    }
+
+    fn api(&self, grant: Grant) -> Result<Url, Error> {
+        let api = self.endpoints(grant.provider())?.api;
+        Url::parse(&api).map_err(|_| Error::Protocol)
+    }
+
+    async fn read(&self, account: &str, grant: Grant, url: Url) -> Result<Response, Error> {
         let key = grant.key(account);
         let ask = async |credentials: &Credentials| match credentials {
             Credentials::XOAuth2 { access_token, .. } => self
@@ -110,5 +162,21 @@ impl Auth {
             StatusCode::UNAUTHORIZED => Err(Error::NeedsSignIn),
             _ => Ok(response),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn microsoft_may_name_an_access_in_its_own_way() {
+        let given = |scope| Grant::MicrosoftCalendar.is_in(scope);
+        assert!(given(
+            "openid https://graph.microsoft.com/calendars.readbasic"
+        ));
+        assert!(given("Calendars.ReadBasic profile"));
+        assert!(!given("openid profile email"));
+        assert!(!Grant::GoogleCalendar.is_in("calendar.events.readonly"));
     }
 }

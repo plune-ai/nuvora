@@ -335,8 +335,8 @@ button.cal-card:hover {
   border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
 }
 
-.cal-card--google,
-button.cal-card--google:hover {
+.cal-card--online,
+button.cal-card--online:hover {
   border-left-color: var(--nv-border-strong);
 }
 
@@ -345,9 +345,9 @@ button.cal-card--google:hover {
   background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
 }
 
-.cal-card--allday.cal-card--google {
+.cal-card--allday.cal-card--online {
   border-color: var(--nv-border);
-  /* After the shorthand, which would otherwise reset the edge of .cal-card--google. */
+  /* After the shorthand, which would otherwise reset the edge of .cal-card--online. */
   border-left-color: var(--nv-border-strong);
   background: var(--nv-sunken);
 }
@@ -520,7 +520,7 @@ button.cal-chip {
   cursor: pointer;
 }
 
-.cal-chip--google {
+.cal-chip--online {
   border-left-color: var(--nv-border-strong);
 }
 
@@ -529,16 +529,16 @@ button.cal-chip {
   font-weight: 600;
 }
 
-.cal-chip--allday.cal-chip--google {
+.cal-chip--allday.cal-chip--online {
   background: var(--nv-sunken);
   font-weight: 400;
 }
 
 /* On a tinted cell the chip steps up instead of down — it must stay a chip.
    This rule has to win over every .cal-chip--* variant above: both --outside and --today
-   cells are --nv-sunken, so an all-day Google chip (also --nv-sunken) would otherwise be
+   cells are --nv-sunken, so an all-day online chip (also --nv-sunken) would otherwise be
    painted the colour of the cell it sits on and vanish. It ties with
-   .cal-chip--allday.cal-chip--google at (0,2,0), so it must stay LAST — nothing that sets
+   .cal-chip--allday.cal-chip--online at (0,2,0), so it must stay LAST — nothing that sets
    a chip background may be added below it. */
 .cal-month__cell--outside .cal-chip,
 .cal-month__cell--today .cal-chip {
@@ -622,8 +622,8 @@ button.cal-row:hover {
   border-color: color-mix(in srgb, var(--nv-action) 40%, var(--nv-border));
 }
 
-.cal-row--google,
-button.cal-row--google:hover {
+.cal-row--online,
+button.cal-row--online:hover {
   border-left-color: var(--nv-border-strong);
 }
 
@@ -632,9 +632,9 @@ button.cal-row--google:hover {
   background: color-mix(in srgb, var(--nv-action) 8%, var(--nv-surface));
 }
 
-.cal-row--allday.cal-row--google {
+.cal-row--allday.cal-row--online {
   border-color: var(--nv-border);
-  /* After the shorthand, which would otherwise reset the edge of .cal-row--google. */
+  /* After the shorthand, which would otherwise reset the edge of .cal-row--online. */
   border-left-color: var(--nv-border-strong);
   background: var(--nv-sunken);
 }
@@ -723,7 +723,7 @@ button.cal-row--google:hover {
   background: var(--nv-action);
 }
 
-.cal-legend__edge--google {
+.cal-legend__edge--online {
   background: var(--nv-border-strong);
 }
 

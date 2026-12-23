@@ -1,7 +1,7 @@
-//! What Drive and Calendar share: asking for access, and reading.
+//! What the online services share: asking for access, and reading.
 
 use crate::{Engine, Failure, Result};
-use nuvora_auth::{Error as AuthError, Grant};
+use nuvora_auth::{Error as AuthError, Grant, Response};
 use serde::{Deserialize, de::DeserializeOwned};
 
 pub(crate) struct Service {
@@ -18,6 +18,36 @@ pub(crate) struct Service {
 impl Service {
     fn offline(&self) -> Failure {
         Failure::Offline(format!("{} could not be reached.", self.name))
+    }
+
+    fn parse<T: DeserializeOwned>(&self, bytes: &[u8]) -> std::result::Result<T, Problem> {
+        let unknown = |_| refused(&format!("{} sent an unknown answer.", self.name));
+        serde_json::from_slice(bytes).map_err(unknown)
+    }
+
+    async fn finish(&self, mut answer: Response) -> std::result::Result<Vec<u8>, Problem> {
+        let status = answer.status();
+        if status.is_server_error() || status.as_u16() == 429 {
+            return Err(self.offline().into());
+        }
+        if status.as_u16() == 404 {
+            return Err(refused(self.missing));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = answer.chunk().await.map_err(|_| self.offline())? {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > self.limit {
+                return Err(refused(self.too_large));
+            }
+        }
+        if !status.is_success() {
+            let why = reason(&bytes).unwrap_or_else(|| status.as_u16().to_string());
+            return Err(refused(&format!(
+                "{} refused the request: {why}",
+                self.name
+            )));
+        }
+        Ok(bytes)
     }
 }
 
@@ -56,7 +86,7 @@ pub(crate) fn allowed<T>(
     }
 }
 
-/// Google's own words for a refusal. They tell an API that is switched off from a company that
+/// The service's own words for a refusal. They tell an API that is switched off from a company that
 /// does not allow the access.
 fn reason(body: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
@@ -73,7 +103,7 @@ fn reason(body: &[u8]) -> Option<String> {
 }
 
 impl Engine {
-    /// Ask the person for access on Google's page. False when they refuse.
+    /// Ask the person for access on the provider's page. False when they refuse.
     pub async fn allow(
         &self,
         account: i64,
@@ -88,47 +118,35 @@ impl Engine {
         }
     }
 
-    pub(crate) async fn google_json<T: DeserializeOwned>(
+    pub(crate) async fn online_json<T: DeserializeOwned>(
         &self,
         service: &Service,
         email: &str,
         path: &[&str],
         query: &[(&str, &str)],
     ) -> std::result::Result<T, Problem> {
-        let bytes = self.google_bytes(service, email, path, query).await?;
-        let unknown = |_| refused(&format!("{} sent an unknown answer.", service.name));
-        serde_json::from_slice(&bytes).map_err(unknown)
+        service.parse(&self.online_bytes(service, email, path, query).await?)
     }
 
-    pub(crate) async fn google_bytes(
+    /// The rest of an answer, from the address that came with its beginning.
+    pub(crate) async fn online_next<T: DeserializeOwned>(
+        &self,
+        service: &Service,
+        email: &str,
+        link: &str,
+    ) -> std::result::Result<T, Problem> {
+        let answer = self.0.auth.get_next(email, service.grant, link).await?;
+        service.parse(&service.finish(answer).await?)
+    }
+
+    pub(crate) async fn online_bytes(
         &self,
         service: &Service,
         email: &str,
         path: &[&str],
         query: &[(&str, &str)],
     ) -> std::result::Result<Vec<u8>, Problem> {
-        let mut answer = self.0.auth.get(email, service.grant, path, query).await?;
-        let status = answer.status();
-        if status.is_server_error() || status.as_u16() == 429 {
-            return Err(service.offline().into());
-        }
-        if status.as_u16() == 404 {
-            return Err(refused(service.missing));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = answer.chunk().await.map_err(|_| service.offline())? {
-            bytes.extend_from_slice(&chunk);
-            if bytes.len() > service.limit {
-                return Err(refused(service.too_large));
-            }
-        }
-        if !status.is_success() {
-            let why = reason(&bytes).unwrap_or_else(|| status.as_u16().to_string());
-            return Err(refused(&format!(
-                "{} refused the request: {why}",
-                service.name
-            )));
-        }
-        Ok(bytes)
+        let answer = self.0.auth.get(email, service.grant, path, query).await?;
+        service.finish(answer).await
     }
 }

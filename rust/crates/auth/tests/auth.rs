@@ -381,6 +381,9 @@ async fn access_beyond_mail_is_asked_for_apart_and_leaves_the_sign_in_alone() {
         assert_eq!(forms[1]["token"], "authorization: Bearer drive-1");
         assert_eq!(forms[3]["token"], "authorization: Bearer drive-2");
     }
+    // The rest of an answer is read only from the same server.
+    let foreign = auth.get_next(ME, Grant::Drive, "https://example.test/files?page=2");
+    assert_eq!(foreign.await.unwrap_err(), Error::Protocol);
     // The person took the access back.
     assert_eq!(get().await.unwrap_err(), Error::NeedsSignIn);
 

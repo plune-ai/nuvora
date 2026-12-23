@@ -377,14 +377,14 @@ pub async fn events(from: i64, to: i64) -> Answer<Vec<CalendarEvent>> {
 }
 
 /// Nothing, while there is no access.
-pub async fn google_events(account: i64, from: i64, to: i64) -> Answer<Option<Vec<CalendarEvent>>> {
+pub async fn online_events(account: i64, from: i64, to: i64) -> Answer<Option<Vec<CalendarEvent>>> {
     let arguments = Arguments {
         account_id: Some(account),
         from: Some(from),
         to: Some(to),
         ..Arguments::default()
     };
-    call("google_events", arguments).await
+    call("online_events", arguments).await
 }
 
 pub async fn open_event(link: String) -> Answer<()> {
@@ -574,14 +574,21 @@ pub async fn pick_attachments() -> Answer<Vec<PickedFile>> {
     call("pick_attachments", Arguments::default()).await
 }
 
-/// Ask in the browser for access to `drive` or `calendar`. False when the person refuses.
-pub async fn connect_google(account: i64, name: &str) -> Answer<bool> {
-    let arguments = Arguments {
+/// Ask in the browser for access to the Drive of an account. False when the person refuses.
+pub async fn connect_drive(account: i64) -> Answer<bool> {
+    call("connect_drive", of_account(account)).await
+}
+
+/// The same for its calendar.
+pub async fn connect_calendar(account: i64) -> Answer<bool> {
+    call("connect_calendar", of_account(account)).await
+}
+
+fn of_account(account: i64) -> Arguments {
+    Arguments {
         account_id: Some(account),
-        name: Some(name.into()),
         ..Arguments::default()
-    };
-    call("connect_google", arguments).await
+    }
 }
 
 /// Nothing, while there is no access.

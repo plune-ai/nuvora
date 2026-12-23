@@ -10,9 +10,9 @@ use nuvora_core::{
     ComposedMessage, Credentials, FolderRole, ServerConfig,
     view::{
         AttachmentMeta, AttachmentPreview, Autoconfig, CalendarEvent, Contact, DriveFile,
-        EventSource, FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged,
-        Lane, MailAccount, ManualAccount, MessageBody, PickedFile, Removed, ReplyContext, Rsvp,
-        Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature,
+        FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
+        MailAccount, ManualAccount, MessageBody, OnlineCalendar, PickedFile, Removed, ReplyContext,
+        Rsvp, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature,
         UnsentSend,
     },
 };
@@ -684,16 +684,19 @@ pub async fn pick_attachments(
         .collect())
 }
 
-/// Ask on Google's page for access to more than mail. False when the person refuses.
+/// Ask in the browser for access to the Drive of an account. False when the person refuses.
 #[tauri::command]
-pub async fn connect_google(mail: State<'_, Mail>, account_id: i64, name: String) -> Result<bool> {
-    let grant = match name.as_str() {
-        "drive" => Grant::Drive,
-        "calendar" => Grant::Calendar,
-        _ => return Err("Unknown service.".into()),
-    };
+pub async fn connect_drive(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
     let open = |url: &str| open::that_detached(url);
-    let connected = mail.engine.allow(account_id, grant, open).await;
+    let connected = mail.engine.allow(account_id, Grant::Drive, open).await;
+    connected.map_err(text)
+}
+
+/// The same for its calendar.
+#[tauri::command]
+pub async fn connect_calendar(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
+    let open = |url: &str| open::that_detached(url);
+    let connected = mail.engine.connect_calendar(account_id, open).await;
     connected.map_err(text)
 }
 
@@ -959,21 +962,22 @@ pub fn list_events(mail: State<'_, Mail>, from: i64, to: i64) -> Result<Vec<Cale
 
 /// Nothing, while the person has not given access.
 #[tauri::command]
-pub async fn google_events(
+pub async fn online_events(
     mail: State<'_, Mail>,
     account_id: i64,
     from: i64,
     to: i64,
 ) -> Result<Option<Vec<CalendarEvent>>> {
-    let events = mail.engine.google_events(account_id, from, to);
+    let events = mail.engine.online_events(account_id, from, to);
     events.await.map_err(text)
 }
 
 /// Show an event where it lives.
 #[tauri::command(async)]
 pub fn open_event(link: String) -> Result<()> {
-    if !EventSource::is_page(&link) {
-        return Err("This is not an address of Google Calendar.".into());
+    let known = [OnlineCalendar::Google, OnlineCalendar::Microsoft];
+    if !known.iter().any(|calendar| calendar.has_page(&link)) {
+        return Err("This is not an address of an online calendar.".into());
     }
     open::that_detached(link).map_err(text)
 }
