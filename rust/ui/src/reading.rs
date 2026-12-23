@@ -245,52 +245,37 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
             replying.set(true);
         }
     });
-    let action = move |name: &'static str, run: fn(Mail, i64)| {
-        view! {
-            <button type="button" class="thread-msg__action" on:click=move |_| run(mail, id)>
-                {name}
-            </button>
-        }
-    };
     view! {
         <div class="thread-msg__actions">
             <button
                 type="button"
                 class="thread-msg__action"
+                aria-label="Reply"
                 aria-expanded=move || replying.get().to_string()
                 on:click=move |_| replying.set(true)
             >
-                "Reply"
+                <Glyph icon=Icon::Reply size=17 />
             </button>
-            {action("Reply all", |mail, id| mail.answer(id, Reply::All, String::new()))}
-            {action("Forward", |mail, id| mail.answer(id, Reply::Forward, String::new()))}
-            {action("Export", |mail, id| mail.run(async move {
-                host::export(id).await.map(|_| ())
-            }))}
-            <button
-                type="button"
-                class="thread-msg__action"
-                on:click=move |_| mail.run(host::print(id, images.get_untracked()))
-            >
-                "Print"
-            </button>
+            <Action name="Reply all" icon=Icon::ReplyAll run=move || {
+                mail.answer(id, Reply::All, String::new());
+            } />
+            <Action name="Forward" icon=Icon::Forward run=move || {
+                mail.answer(id, Reply::Forward, String::new());
+            } />
+            <span class="thread-msg__gap"></span>
+            <Action name="Export" icon=Icon::Export run=move || {
+                mail.run(async move { host::export(id).await.map(|_| ()) });
+            } />
+            <Action name="Print" icon=Icon::Printer run=move || {
+                mail.run(host::print(id, images.get_untracked()));
+            } />
             <Show when=|| host::lone_message().is_none()>
-                <button
-                    type="button"
-                    class="thread-msg__action"
-                    on:click=move |_| mail.run(host::open_message(id))
-                >
-                    "Open in window"
-                </button>
+                <Action name="Open in window" icon=Icon::Window run=move || {
+                    mail.run(host::open_message(id));
+                } />
             </Show>
             <Show when=move || !words.with_value(Vec::is_empty)>
-                <button
-                    type="button"
-                    class="thread-msg__action"
-                    on:click=move |_| speeding.set(true)
-                >
-                    "Speed read"
-                </button>
+                <Action name="Speed read" icon=Icon::Gauge run=move || speeding.set(true) />
             </Show>
         </div>
         <Show when=move || speeding.get()>
@@ -299,6 +284,21 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
         <Show when=move || replying.get()>
             <QuickReply mail message=id open=replying />
         </Show>
+    }
+}
+
+/// An icon button. The style sheet shows its name next to it on hover and on focus.
+#[component]
+fn Action(name: &'static str, icon: Icon, run: impl Fn() + 'static) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class="thread-msg__action"
+            aria-label=name
+            on:click=move |_| run()
+        >
+            <Glyph icon size=17 />
+        </button>
     }
 }
 
@@ -325,32 +325,34 @@ fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> imp
             <Show when=move || remote && !images.get()>
                 <div class="msg-body__banner">
                     <span>{blocked.clone()}</span>
-                    <button
-                        type="button"
-                        class="msg-body__show"
-                        on:click=move |_| {
-                            privacy::show(id);
-                            images.set(true);
-                        }
-                    >
-                        "Show images"
-                    </button>
-                    {sender.get_value().map(|from| view! {
+                    <div class="msg-body__choices">
                         <button
                             type="button"
-                            class="msg-body__show msg-body__show--trust"
-                            on:click={
-                                let from = from.clone();
-                                move |_| {
-                                    privacy::trust(&from, true);
-                                    trusted.set(true);
-                                    images.set(true);
-                                }
+                            class="msg-body__show"
+                            on:click=move |_| {
+                                privacy::show(id);
+                                images.set(true);
                             }
                         >
-                            "Always for " {from.clone()}
+                            "Show images"
                         </button>
-                    })}
+                        {sender.get_value().map(|from| view! {
+                            <button
+                                type="button"
+                                class="msg-body__show msg-body__show--trust"
+                                on:click={
+                                    let from = from.clone();
+                                    move |_| {
+                                        privacy::trust(&from, true);
+                                        trusted.set(true);
+                                        images.set(true);
+                                    }
+                                }
+                            >
+                                "Always for " {from.clone()}
+                            </button>
+                        })}
+                    </div>
                 </div>
             </Show>
             <Show when=move || remote && trusted.get()>

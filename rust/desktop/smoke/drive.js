@@ -468,7 +468,7 @@
   // The queue needs no server: a message is on disk first, and it can be taken back.
   async function writeOffline() {
     row('Design review').click()
-    await click('the reply button', () => named('.thread-msg__action', 'Reply'))
+    await click('the reply button', () => one('.thread-msg__action[aria-label="Reply"]'))
     await type('.inline-reply__text', 'Looks good.')
     await click('the send button', () => one('.inline-reply .compose__send:not(:disabled)'))
     await click('the undo button', () => one('.undo-bar__btn'))
