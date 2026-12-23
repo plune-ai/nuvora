@@ -103,7 +103,7 @@ pub(crate) fn dates(record: &EventRecord, me: &str, from: i64, to: i64) -> Vec<C
 }
 
 /// What a file says goes into the row. What a person has chosen stays: the answer, the reminder.
-fn update(record: &mut EventRecord, event: &Event) {
+pub(crate) fn update(record: &mut EventRecord, event: &Event) {
     let known = series(record);
     let before = match &known {
         Some(known) => known.remind_before,

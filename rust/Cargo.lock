@@ -3340,6 +3340,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvora-caldav"
+version = "0.1.0"
+dependencies = [
+ "nuvora-net",
+ "reqwest",
+ "roxmltree",
+]
+
+[[package]]
 name = "nuvora-calendar"
 version = "0.1.0"
 dependencies = [
@@ -3483,6 +3492,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "nuvora-auth",
+ "nuvora-caldav",
  "nuvora-calendar",
  "nuvora-conformance",
  "nuvora-core",

@@ -70,6 +70,7 @@ The code in `src/` has its own check: `npm ci --ignore-scripts`, then `npm run l
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
 | `crates/pop3`        | POP3 client                                                    |
+| `crates/caldav`      | CalDAV client: finds calendars and reads their events          |
 | `crates/conformance` | IMAP, POP3 and SMTP servers for the tests                      |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |

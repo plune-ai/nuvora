@@ -195,6 +195,7 @@ pub fn Elsewhere(
                 {match source.calendar {
                     OnlineCalendar::Google => "Open in Google Calendar",
                     OnlineCalendar::Microsoft => "Open in Outlook",
+                    OnlineCalendar::CalDav => "Open",
                 }}
             </button>
         }

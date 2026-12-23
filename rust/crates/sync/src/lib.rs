@@ -2,6 +2,7 @@
 //! queued actions and synchronizes folders, and one that waits for the server to announce new
 //! mail. A task can be stopped at any point: every store write is a complete step.
 
+mod caldav;
 mod calendar;
 mod drive;
 mod google_calendar;

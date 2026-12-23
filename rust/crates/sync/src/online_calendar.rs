@@ -19,7 +19,7 @@ impl Engine {
         let account = self.account(account)?;
         match OnlineCalendar::of(&account.provider) {
             Some(calendar) => Ok((account.email, calendar)),
-            None => Err(Failure::Refused(
+            _ => Err(Failure::Refused(
                 "This account has no online calendar.".into(),
             )),
         }
@@ -33,7 +33,7 @@ impl Engine {
     ) -> Result<bool> {
         let grant = match self.online_calendar(account)?.1 {
             OnlineCalendar::Google => Grant::GoogleCalendar,
-            OnlineCalendar::Microsoft => Grant::MicrosoftCalendar,
+            _ => Grant::MicrosoftCalendar,
         };
         self.allow(account, grant, open).await
     }
@@ -58,20 +58,31 @@ impl Engine {
                 let found = self.google_events(account, &email, &start, &end).await;
                 allowed(&google_calendar::CALENDAR, found)?
             }
-            OnlineCalendar::Microsoft => {
+            _ => {
                 let found = self.microsoft_events(account, &email, &start, &end).await;
                 allowed(&microsoft_calendar::CALENDAR, found)?
             }
         };
-        let Some(found) = found else {
-            return Ok(None);
-        };
+        match found {
+            Some(found) => self.not_here(found, &email, from, to).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Events from elsewhere without those that this calendar has from an invitation in the mail.
+    pub(crate) fn not_here(
+        &self,
+        found: Vec<Found>,
+        email: &str,
+        from: i64,
+        to: i64,
+    ) -> Result<Vec<CalendarEvent>> {
         let known = self.store(|store| store.events(from, to))?;
         let known: Vec<Found> = known
             .iter()
             .filter(|record| record.uid.is_some())
             .flat_map(|record| {
-                let dates = dates(record, &email, from, to).into_iter();
+                let dates = dates(record, email, from, to).into_iter();
                 dates.map(|date| (record.uid.clone(), date))
             })
             .collect();
@@ -83,6 +94,6 @@ impl Engine {
             })
         };
         let new = found.into_iter().filter(|found| !same(found));
-        Ok(Some(new.map(|(_, event)| event).collect()))
+        Ok(new.map(|(_, event)| event).collect())
     }
 }

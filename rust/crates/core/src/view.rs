@@ -336,6 +336,8 @@ pub struct CalendarEvent {
 pub enum OnlineCalendar {
     Google,
     Microsoft,
+    /// A server that a person has added. It belongs to no account.
+    CalDav,
 }
 
 impl OnlineCalendar {
@@ -352,6 +354,7 @@ impl OnlineCalendar {
         match self {
             Self::Google => "Google",
             Self::Microsoft => "Microsoft",
+            Self::CalDav => "CalDAV",
         }
     }
 
@@ -367,9 +370,26 @@ impl OnlineCalendar {
                 "https://outlook.office.com/",
                 "https://outlook.live.com/",
             ],
+            Self::CalDav => &[],
         };
         known.iter().any(|known| link.starts_with(known))
     }
+}
+
+/// A CalDAV server with the calendars that a person has there.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CalendarServer {
+    /// 0 until it is stored.
+    pub id: i64,
+    pub address: String,
+    pub user: String,
+    pub calendars: Vec<ServerCalendar>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ServerCalendar {
+    pub name: String,
+    pub url: String,
 }
 
 /// Where an event that cannot be changed here comes from.
