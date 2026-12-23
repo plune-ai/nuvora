@@ -218,6 +218,47 @@ pub fn finish_restore(profile: &Path) -> Result<Option<PathBuf>, BackupError> {
     Ok(Some(kept))
 }
 
+/// Take over the profile that an earlier version kept in another folder. Nothing happens when
+/// there is none, or when this version has mail of its own. Nobody else may have it open.
+///
+/// The paths are changed first and the folder last, so a start that was interrupted can do both
+/// again.
+pub fn move_profile(from: &Path, to: &Path) -> Result<bool, BackupError> {
+    if to.join(DATABASE).exists() {
+        return Ok(false);
+    }
+    finish_restore(from)?;
+    if !from.join(DATABASE).is_file() {
+        return Ok(false);
+    }
+    let files = |profile: &Path| {
+        let inside = profile.join(ATTACHMENTS).join("");
+        inside.to_string_lossy().into_owned()
+    };
+    let (old, new) = (files(from), files(to));
+    let in_json = |path: &str| {
+        let text = serde_json::json!(path).to_string();
+        text.trim_matches('"').to_owned()
+    };
+    let mut db = Connection::open(from.join(DATABASE))?;
+    let tx = db.transaction()?;
+    tx.execute(
+        "UPDATE attachments SET storage_path = replace(storage_path, ?1, ?2)
+         WHERE storage_path IS NOT NULL",
+        [&old, &new],
+    )?;
+    tx.execute(
+        "UPDATE outbox_queue SET payload = replace(payload, ?1, ?2) WHERE type = 'send'",
+        [in_json(&old), in_json(&new)],
+    )?;
+    tx.commit()?;
+    db.close().map_err(|(_, error)| error)?;
+    // Only an empty folder goes away here.
+    let _ = fs::remove_dir(to);
+    fs::rename(from, to)?;
+    Ok(true)
+}
+
 fn move_if_there(from: &Path, to: &Path) -> io::Result<()> {
     match fs::rename(from, to) {
         Err(error) if error.kind() == io::ErrorKind::NotFound && !from.exists() => Ok(()),
@@ -398,6 +439,50 @@ mod tests {
             assert_eq!(fs::read_to_string(kept.join(&log)).unwrap(), "old log");
             assert!(kept.join(ATTACHMENTS).join("7").is_dir() && !placing.exists());
         }
+    }
+
+    #[test]
+    fn a_profile_moves_with_its_files_and_after_a_stop() {
+        let place = Place::new("moves");
+        let (from, to) = (place.profile("preview"), place.0.join("app"));
+        drop(fill(&from));
+        let waiting = from.join(ATTACHMENTS).join("drive").join("plan.pdf");
+        let own = place.0.join("own.txt");
+        let payload = serde_json::json!({ "attachments": [waiting, own] });
+        let db = Connection::open(from.join(DATABASE)).unwrap();
+        db.execute(
+            "INSERT INTO outbox_queue(account_id, type, payload) SELECT id, 'send', ?1 FROM accounts LIMIT 1",
+            [payload.to_string()],
+        )
+        .unwrap();
+        drop(db);
+
+        // Something is in the way, so the folder stays where it is.
+        fs::create_dir_all(to.join("other")).unwrap();
+        assert!(move_profile(&from, &to).is_err());
+        assert!(from.join(DATABASE).is_file());
+        fs::remove_dir(to.join("other")).unwrap();
+        assert!(move_profile(&from, &to).unwrap());
+
+        assert!(!from.exists());
+        let files = "SELECT storage_path FROM attachments WHERE storage_path IS NOT NULL";
+        let files = rows(&to, files);
+        assert!(!files.is_empty());
+        for file in files {
+            assert!(Path::new(&file).starts_with(&to), "{file}");
+        }
+        let payload = rows(
+            &to,
+            "SELECT payload FROM outbox_queue WHERE payload LIKE '%plan.pdf%'",
+        );
+        let payload: serde_json::Value = serde_json::from_str(&payload[0]).unwrap();
+        let moved = to.join(ATTACHMENTS).join("drive").join("plan.pdf");
+        assert_eq!(payload["attachments"], serde_json::json!([moved, own]));
+
+        // Mail that is here already stays.
+        drop(fill(&place.profile("preview")));
+        assert!(!move_profile(&from, &to).unwrap());
+        assert!(from.join(DATABASE).is_file());
     }
 
     #[test]
