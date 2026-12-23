@@ -700,6 +700,27 @@ pub async fn connect_calendar(mail: State<'_, Mail>, account_id: i64) -> Result<
     connected.map_err(text)
 }
 
+/// The same for its address book.
+#[tauri::command]
+pub async fn connect_contacts(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
+    let open = |url: &str| open::that_detached(url);
+    let connected = mail.engine.connect_contacts(account_id, open).await;
+    connected.map_err(text)
+}
+
+/// False, while the person has not given access.
+#[tauri::command]
+pub async fn refresh_contacts(mail: State<'_, Mail>, account_id: i64) -> Result<bool> {
+    let done = mail.engine.refresh_contacts(account_id).await;
+    done.map_err(text)
+}
+
+#[tauri::command]
+pub async fn disconnect_contacts(mail: State<'_, Mail>, account_id: i64) -> Result<()> {
+    let done = mail.engine.disconnect_contacts(account_id).await;
+    done.map_err(text)
+}
+
 /// Nothing, while the person has not given access.
 #[tauri::command]
 pub async fn drive_files(

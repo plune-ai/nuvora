@@ -360,6 +360,62 @@
   font-size: 11px;
 }
 
+/* It also is in an address book at the provider. */
+.contacts__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.contacts__book {
+  display: flex;
+  gap: 10px;
+  margin: 12px 20px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.contacts__book svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.contacts__book p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contacts__failed {
+  color: var(--nv-danger-ink);
+}
+
+.contacts__book p > * {
+  margin-right: 10px;
+}
+
+.contacts__book button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--nv-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contacts__book button:disabled {
+  color: var(--nv-text-muted);
+  cursor: default;
+}
+
 /* Asking for access to Google Drive. */
 .drive-consent {
   max-width: 46ch;
