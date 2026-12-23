@@ -26,7 +26,7 @@ const REMINDERS: [(i64, &str); 5] = [
 
 /// The head of both windows.
 #[component]
-fn Head(#[prop(into)] title: String, leave: Callback<()>) -> impl IntoView {
+pub fn Head(#[prop(into)] title: String, leave: Callback<()>) -> impl IntoView {
     view! {
         <header class="cal-modal__head">
             <span class="cal-modal__icon"><Glyph icon=Icon::Calendar size=18 /></span>
