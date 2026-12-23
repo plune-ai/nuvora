@@ -19,7 +19,9 @@ mod signatures;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};
-pub use backup::{ATTACHMENTS, BackupError, DATABASE, back_up, finish_restore, stage_restore};
+pub use backup::{
+    ATTACHMENTS, BackupError, DATABASE, back_up, finish_restore, move_profile, stage_restore,
+};
 pub use bodies::{Body, MessageLocation, SavedFile, StoredAttachment, StoredMessage};
 pub use calendar::EventRecord;
 pub use lists::{InboxCursor, InboxPage};

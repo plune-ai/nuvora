@@ -2,7 +2,7 @@
   "productName": "Nuvora",
   "version": "0.1.0",
   "mainBinaryName": "nuvora",
-  "identifier": "ai.plune.nuvora.rust-preview",
+  "identifier": "ai.plune.nuvora",
   "build": {
     "frontendDist": "./renderer-dist"
   },

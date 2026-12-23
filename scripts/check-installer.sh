@@ -23,6 +23,17 @@ starts() {
 }
 stop() { pkill -x nuvora; }
 
+# The mail of a preview version moves to where the app keeps it now.
+takes_over() {
+  # On Windows the web view lets go of its files a moment after the app.
+  for _ in $(seq 20); do
+    mv "$profile" "$profile.rust-preview" && break
+    sleep 1
+  done
+  starts "$@"
+  [ ! -e "$profile.rust-preview" ] || { echo "the preview profile is still there"; exit 1; }
+}
+
 case "$RUNNER_OS" in
   Windows)
     base=$(cygpath "$LOCALAPPDATA")
@@ -30,6 +41,7 @@ case "$RUNNER_OS" in
     stop() { MSYS_NO_PATHCONV=1 taskkill /F /IM nuvora.exe; }
     MSYS_NO_PATHCONV=1 ./nsis/*-setup.exe /S
     starts "$base/Nuvora/nuvora.exe"
+    takes_over "$base/Nuvora/nuvora.exe"
     MSYS_NO_PATHCONV=1 "$base/Nuvora/uninstall.exe" /S
     # The uninstaller goes on in a copy of itself.
     for _ in $(seq 30); do
@@ -47,6 +59,7 @@ case "$RUNNER_OS" in
     hdiutil detach "$disk"
     codesign --verify --deep --strict "$left"
     starts "$left/Contents/MacOS/nuvora"
+    takes_over "$left/Contents/MacOS/nuvora"
     rm -r "$left"
     ;;
   Linux)
@@ -54,6 +67,7 @@ case "$RUNNER_OS" in
     left=/usr/bin/nuvora
     sudo apt-get install -y ./deb/*.deb
     starts xvfb-run -a nuvora
+    takes_over xvfb-run -a nuvora
     sudo apt-get remove -y nuvora
     ;;
 esac

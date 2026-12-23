@@ -161,13 +161,36 @@ fn main() {
 #[cfg(feature = "smoke")]
 use smoke::setup;
 
+/// The folder of the versions before the first release.
+#[cfg(not(feature = "smoke"))]
+const PREVIEW: &str = "ai.plune.nuvora.rust-preview";
+
+/// The mail of a preview version moves to where this one keeps it.
+#[cfg(not(feature = "smoke"))]
+fn take_over(preview: &Path, profile: &Path) -> Result<(), Box<dyn Error>> {
+    if !preview.is_dir() || profile.join(nuvora_store::DATABASE).exists() {
+        return Ok(());
+    }
+    // The lock ends here: Windows does not move a folder with an open file.
+    if File::create(preview.join("lock"))?.try_lock().is_err() {
+        return Err("Close the other Nuvora first: its mail moves to this version.".into());
+    }
+    nuvora_store::move_profile(preview, profile)
+        .map_err(|error| format!("The mail of the preview version could not be moved. {error}"))?;
+    Ok(())
+}
+
 #[cfg(not(feature = "smoke"))]
 fn setup(app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
     Ok(Setup {
         // Another directory is another profile, for trying things without touching real mail.
         profile: match std::env::var_os("NUVORA_PROFILE") {
             Some(directory) => directory.into(),
-            None => app.path().app_local_data_dir()?,
+            None => {
+                let profile = app.path().app_local_data_dir()?;
+                take_over(&profile.with_file_name(PREVIEW), &profile)?;
+                profile
+            }
         },
         tls: Tls::system()?,
         secrets: Arc::new(nuvora_auth::Keyring::new("Nuvora")),
