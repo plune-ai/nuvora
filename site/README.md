@@ -7,9 +7,9 @@ Look at it: `python -m http.server -d site`, then open <http://localhost:8000>.
 
 The header and the footer are repeated in every page. Change all four together.
 
-The site describes version 0.1.1. Before it goes online:
+The site describes version 0.1.2. Before it goes online:
 
-- 0.1.1 is on the releases page, or the download buttons lead nowhere.
+- 0.1.2 is on the releases page, or the download buttons lead nowhere.
 
 A change of this folder on `main` puts the site online (`.github/workflows/site.yml`).
 

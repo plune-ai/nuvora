@@ -3379,7 +3379,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-auth"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -3395,7 +3395,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-caldav"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nuvora-net",
  "reqwest",
@@ -3404,7 +3404,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-calendar"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "nuvora-core",
@@ -3415,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-conformance"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nuvora-core",
  "nuvora-net",
@@ -3427,14 +3427,14 @@ dependencies = [
 
 [[package]]
 name = "nuvora-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "nuvora-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "notify-rust",
@@ -3465,7 +3465,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-imap"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-imap",
  "base64 0.22.1",
@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-mime"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-net"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "reqwest",
  "rustls",
@@ -3500,7 +3500,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-pop3"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "nuvora-conformance",
@@ -3511,7 +3511,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-providers"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nuvora-core",
  "nuvora-net",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-smtp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "lettre",
  "nuvora-conformance",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nuvora-core",
  "rusqlite",
@@ -3544,7 +3544,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-sync"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "nuvora-ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "js-sys",
  "leptos",
@@ -7164,7 +7164,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "wasm-bindgen-cli-support",
 ]
