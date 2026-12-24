@@ -279,3 +279,65 @@ fn only_unread_mail_in_the_inbox_is_news() {
     assert_eq!(subjects(&news), ["newest", "news"]);
     assert!(store.unread_in_inbox(&[]).unwrap().is_empty());
 }
+
+#[test]
+fn a_message_that_gmail_has_in_several_folders_is_shown_once() {
+    let mut store = MailStore::in_memory().unwrap();
+    let me = account(&store, "me@example.test");
+    let file = |m: &mut Envelope| {
+        m.labels = Some(vec!["Work".into()]);
+        m.attachments.push(nuvora_core::AttachmentPart {
+            filename: Some("plan.pdf".into()),
+            ..Default::default()
+        });
+    };
+    let question = mail(1, "question", file);
+    let answer = mail(2, "answer", |m| {
+        m.headers.in_reply_to = Some("<question@x>".into());
+    });
+    // Another message that only took the Message-ID of the first.
+    let mut stranger = question.clone();
+    stranger.uid = 3;
+    stranger.headers.from[0].address = "eve@example.test".into();
+    let everything = [question.clone(), answer.clone(), stranger];
+    let (archive, sent) = (Some(FolderRole::Archive), Some(FolderRole::Sent));
+    let all = fill(&mut store, me, "[Gmail]/All Mail", archive, &everything);
+    let sent = fill(&mut store, me, "[Gmail]/Sent Mail", sent, &[answer]);
+    let inbox = fill(&mut store, me, "INBOX", None, &[question]);
+    store.rebuild_threads(me).unwrap();
+    let ids = |rows: Vec<InboxRow>| {
+        let mut ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+        ids.sort_unstable();
+        ids
+    };
+
+    let filters = SearchFilters::default();
+    let shown = [all[2], sent[0], inbox[0]];
+    assert_eq!(ids(store.thread_messages(inbox[0]).unwrap()), shown);
+    let opened = ids(store.thread_messages(all[0]).unwrap());
+    assert_eq!(opened, [all[0], all[2], sent[0]]);
+    let found = |text| ids(store.search_messages(text, &filters).unwrap());
+    assert_eq!(found("answer"), [sent[0]]);
+    assert_eq!(found("question"), [all[2], inbox[0]]);
+    let files = store.search_attachments("plan", &filters).unwrap();
+    let files: Vec<_> = files.iter().map(|hit| hit.message_id).collect();
+    assert_eq!(files.len(), 2);
+    assert!(files.contains(&inbox[0]) && files.contains(&all[2]));
+
+    let label = store.list_accounts().unwrap()[0].labels[0].id;
+    assert_eq!(ids(store.list_label(label).unwrap()), [all[2], inbox[0]]);
+    let lane = store.list_lane(Lane::Attachments, None, 0).unwrap();
+    assert_eq!(ids(lane), [all[2], inbox[0]]);
+
+    let folder = store.list_folders(me).unwrap();
+    let folder = folder.iter().find(|f| f.name == "[Gmail]/All Mail");
+    assert_eq!(store.list_folder(folder.unwrap().id).unwrap().len(), 3);
+    let only = SearchFilters {
+        folder_id: folder.map(|f| f.id),
+        ..filters
+    };
+    assert_eq!(
+        ids(store.search_messages("answer", &only).unwrap()),
+        [all[1]]
+    );
+}

@@ -2,7 +2,7 @@
 
 use crate::{
     InboxRow, MailStore, StoreError,
-    lists::{COLUMNS, inbox_row},
+    lists::{BEST, COLUMNS, MAIL, inbox_row, once},
 };
 use nuvora_core::view::{AttachmentSearchHit, SearchFilters};
 use rusqlite::params;
@@ -19,17 +19,22 @@ impl MailStore {
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        let mut query_stmt = self.db.prepare(&format!(
-            "SELECT {COLUMNS},
-                    snippet(messages_fts, -1, '<mark>', '</mark>', '…', 12)
-             FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid
+        let found = format!(
+            "{MAIL} JOIN messages_fts ON messages_fts.rowid = m.id
              WHERE messages_fts MATCH ?1 AND m.deleted = 0
                AND (?2 IS NULL OR m.account_id = ?2)
                AND (?3 IS NULL OR m.folder_id = ?3)
                AND (?4 IS NULL OR m.date >= ?4)
                AND (?5 IS NULL OR m.date <= ?5)
-               AND (NOT ?6 OR m.has_attachments = 1)
-             ORDER BY bm25(messages_fts), m.date DESC, m.id DESC LIMIT 200"
+               AND (NOT ?6 OR m.has_attachments = 1)"
+        );
+        let mut query_stmt = self.db.prepare(&format!(
+            "SELECT {COLUMNS},
+                    snippet(messages_fts, -1, '<mark>', '</mark>', '…', 12)
+             FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid
+             WHERE messages_fts MATCH ?1 AND {}
+             ORDER BY bm25(messages_fts), m.date DESC, m.id DESC LIMIT 200",
+            once(&found, BEST)
         ))?;
         let rows = query_stmt.query_map(
             params![
@@ -60,19 +65,25 @@ impl MailStore {
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        let mut stmt = self.db.prepare(
+        let found = format!(
+            "{MAIL} JOIN attachments a ON a.message_id = m.id
+             JOIN attachments_fts ON attachments_fts.rowid = a.id
+             WHERE attachments_fts MATCH ?1 AND a.filename IS NOT NULL AND m.deleted = 0
+               AND (?2 IS NULL OR m.account_id = ?2)
+               AND (?3 IS NULL OR m.folder_id = ?3)
+               AND (?4 IS NULL OR m.date >= ?4)
+               AND (?5 IS NULL OR m.date <= ?5)"
+        );
+        let mut stmt = self.db.prepare(&format!(
             "SELECT a.id, a.message_id, a.filename, a.mime_type, a.size, a.storage_path IS NOT NULL,
                     m.account_id, m.subject, m.from_name, m.from_address, m.date
              FROM attachments_fts
              JOIN attachments a ON a.id = attachments_fts.rowid
              JOIN messages m ON m.id = a.message_id
-             WHERE attachments_fts MATCH ?1 AND a.filename IS NOT NULL AND m.deleted = 0
-               AND (?2 IS NULL OR m.account_id = ?2)
-               AND (?3 IS NULL OR m.folder_id = ?3)
-               AND (?4 IS NULL OR m.date >= ?4)
-               AND (?5 IS NULL OR m.date <= ?5)
+             WHERE attachments_fts MATCH ?1 AND a.filename IS NOT NULL AND {}
              ORDER BY bm25(attachments_fts), m.date DESC, a.id DESC LIMIT 200",
-        )?;
+            once(&found, BEST)
+        ))?;
         let rows = stmt.query_map(
             params![
                 query,
