@@ -171,7 +171,7 @@ impl Engine {
     }
 
     /// The first synchronization of a folder, newest mail first, resuming after an interruption.
-    /// `false` when it stopped before the end because a new pass was asked for.
+    /// `false` when a new pass was asked for: the other folders must wait for it.
     async fn fill_folder(
         &self,
         account: &AccountSettings,
@@ -219,7 +219,7 @@ impl Engine {
             }
         }
         self.store(|store| store.finish_folder_sweep(folder.id))?;
-        Ok(true)
+        Ok(!signals.sweep.load(Ordering::Relaxed))
     }
 
     /// The mail that came while the old mail of the folder is still on its way.

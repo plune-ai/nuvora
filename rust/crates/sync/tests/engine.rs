@@ -290,6 +290,38 @@ async fn mail_that_comes_during_the_first_download_does_not_wait_for_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_mail_does_not_wait_for_many_small_folders() {
+    let world = World::new().await;
+    let names: Vec<_> = (0..20).map(|number| format!("Small {number}")).collect();
+    {
+        let mut state = world.imap.state();
+        for name in &names {
+            state.add_folder(name, "");
+            for number in 0..100 {
+                state.deliver(name, mail(&format!("m{number}")));
+            }
+        }
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    let filled = || {
+        let folder = |name: &String| engine.store(|store| store.folder_named(account, name));
+        let done = |name: &&String| folder(name).unwrap().is_some_and(|f| f.initial_synced);
+        names.iter().filter(done).count()
+    };
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Progress { stored: 100, .. })
+    })
+    .await;
+    world.imap.state().deliver("INBOX", mail("fresh"));
+    engine.sync(account);
+    wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+    assert!(filled() < names.len());
+    until("the rest arrives", || filled() == names.len()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn actions_during_the_first_download_do_not_wait_for_it() {
     let world = World::new().await;
     {
