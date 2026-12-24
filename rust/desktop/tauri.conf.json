@@ -1,6 +1,6 @@
 {
   "productName": "Nuvora",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "mainBinaryName": "nuvora",
   "identifier": "ai.plune.nuvora",
   "build": {
