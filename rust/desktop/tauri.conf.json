@@ -23,7 +23,7 @@
   "plugins": {
     "updater": {
       "endpoints": ["https://github.com/plune-ai/nuvora/releases/latest/download/latest.json"],
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0OTA0QkUxMTcyQkE4NzIKUldSeXFDc1g0VXVRRlBmL082RFRGWnE4Y1ZCNFhUMHJ3bSsvZ0h0VHk1UTB1dzMvZGFNdXI0UmcK",
       "requireSignedVersion": true
     }
   },
