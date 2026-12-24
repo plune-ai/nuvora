@@ -33,6 +33,7 @@ rm -r target/release/bundle
 python=$(command -v python3 || command -v python)
 (cd "$new" && exec "$python" -m http.server $port --bind 127.0.0.1) &
 trap 'kill $(jobs -p) || true' EXIT
+curl -sSf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://127.0.0.1:$port/latest.json"
 
 case "$RUNNER_OS" in
   Windows)
