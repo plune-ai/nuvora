@@ -290,6 +290,101 @@ async fn mail_that_comes_during_the_first_download_does_not_wait_for_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_mail_does_not_wait_for_many_small_folders() {
+    let world = World::new().await;
+    let names: Vec<_> = (0..20).map(|number| format!("Small {number}")).collect();
+    {
+        let mut state = world.imap.state();
+        for name in &names {
+            state.add_folder(name, "");
+            for number in 0..100 {
+                state.deliver(name, mail(&format!("m{number}")));
+            }
+        }
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    let filled = || {
+        let folder = |name: &String| engine.store(|store| store.folder_named(account, name));
+        let done = |name: &&String| folder(name).unwrap().is_some_and(|f| f.initial_synced);
+        names.iter().filter(done).count()
+    };
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Progress { stored: 100, .. })
+    })
+    .await;
+    world.imap.state().deliver("INBOX", mail("fresh"));
+    engine.sync(account);
+    wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+    assert!(filled() < names.len());
+    until("the rest arrives", || filled() == names.len()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn actions_during_the_first_download_do_not_wait_for_it() {
+    let world = World::new().await;
+    {
+        let mut state = world.imap.state();
+        state.add_folder("Large", "");
+        for number in 0..2000 {
+            state.deliver("Large", mail(&format!("m{number}")));
+        }
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Progress { stored: 200, .. })
+    })
+    .await;
+    let (read, moved) = engine.store(|store| {
+        let large = store.folder_named(account, "Large").unwrap().unwrap().id;
+        let inbox = store.folder_named(account, "INBOX").unwrap().unwrap().id;
+        let rows = store.list_folder(large).unwrap();
+        store.set_flags(rows[0].id, Some(true), None).unwrap();
+        assert!(store.move_to_folder(rows[1].id, inbox).unwrap());
+        (rows[0].subject.clone(), rows[1].subject.clone().unwrap())
+    });
+    engine.flush(account);
+    wait_for(&mut events, |_| {
+        let mut state = world.imap.state();
+        let large = &state.folder("Large").messages;
+        let seen = large.iter().any(|m| m.flags.contains("\\Seen"));
+        seen && large.len() == 1999
+    })
+    .await;
+    assert!(subjects(&engine, account, "Large").len() < 1999);
+
+    until("the rest arrives", || {
+        engine.store(|store| {
+            let folder = store.folder_named(account, "Large").unwrap().unwrap();
+            folder.initial_synced
+        })
+    })
+    .await;
+    assert_eq!(subjects(&engine, account, "Large").len(), 1999);
+    until("the moved message is in its new folder", || {
+        subjects(&engine, account, "INBOX") == [moved.as_str()]
+    })
+    .await;
+    engine.store(|store| {
+        let large = store.folder_named(account, "Large").unwrap().unwrap().id;
+        let rows = store.list_folder(large).unwrap();
+        assert!(rows.iter().all(|row| row.seen == (row.subject == read)));
+    });
+    let log = world.imap.state().log.clone();
+    let mut pages: Vec<_> = log
+        .iter()
+        .filter(|line| line.contains("BODYSTRUCTURE"))
+        .collect();
+    let all = pages.len();
+    pages.sort_unstable();
+    pages.dedup();
+    assert_eq!(pages.len(), all, "no page is fetched twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pushed_mail_and_changes_from_elsewhere_arrive_for_each_account() {
     let world = World::new().await;
     let gone = world.imap.state().deliver("INBOX", mail("gone"));
