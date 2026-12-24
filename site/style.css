@@ -1020,7 +1020,8 @@ footer .say {
   display: block;
   padding: 18px 20px;
 }
-.guide .box a {
+.guide .box a,
+.q .box a {
   color: var(--bluet);
 }
 .guide h2 {
