@@ -1,8 +1,8 @@
-use crate::{Engine, Event, Failure, Result};
+use crate::{Engine, Event, Failure, Result, Signals};
 use nuvora_core::Mailbox;
 use nuvora_imap::{Error as ImapError, ImapClient, Opened};
 use nuvora_store::{AccountSettings, FolderRecord, FolderState, MailStore, Operation, StoreError};
-use std::collections::HashSet;
+use std::{collections::HashSet, mem::take, sync::atomic::Ordering};
 
 const PAGE: usize = 200;
 
@@ -66,13 +66,15 @@ impl Engine {
         Ok(moved)
     }
 
-    /// Bring every folder up to date, INBOX first.
+    /// Bring every folder up to date, INBOX first. When a new pass is asked for during a first
+    /// download, this one ends early: the next starts with INBOX and goes on where this stopped.
     // ponytail: opens every folder on every pass; STATUS or NOTIFY can skip the unchanged ones
     // when accounts with hundreds of folders show this.
     pub(crate) async fn sweep(
         &self,
         account: &AccountSettings,
         client: &mut ImapClient,
+        signals: &Signals,
     ) -> Result<()> {
         let mut folders = client.list().await?;
         if folders.is_empty() {
@@ -82,6 +84,7 @@ impl Engine {
         folders.sort_by_key(|folder| !folder.name.eq_ignore_ascii_case("INBOX"));
         let mut changed = false;
         let mut arrived = Vec::new();
+        let mut complete = true;
         for (index, mailbox) in folders.iter().enumerate() {
             let progress = |stored| {
                 self.emit(Event::Progress {
@@ -110,24 +113,32 @@ impl Engine {
                     arrived.extend(new);
                 }
                 _ => {
-                    self.fill_folder(account.id, client, mailbox, opened, progress)
+                    complete = self
+                        .fill_folder(account.id, client, mailbox, opened, progress, signals)
                         .await?;
                     changed = true;
                 }
             }
+            if !complete {
+                break;
+            }
+            // The other folders can take hours the first time.
+            if index == 0 {
+                let (changed, arrived) = (take(&mut changed), take(&mut arrived));
+                self.announce(account.id, changed, arrived)?;
+            }
         }
         changed |= self.store(|store| store.prune_folders(account.id, &folders))? > 0;
+        self.announce(account.id, changed, arrived)
+    }
+
+    fn announce(&self, account: i64, changed: bool, messages: Vec<i64>) -> Result<()> {
         if changed {
-            self.store(|store| store.rebuild_threads(account.id))?;
-            self.emit(Event::Changed {
-                account: account.id,
-            });
+            self.store(|store| store.rebuild_threads(account))?;
+            self.emit(Event::Changed { account });
         }
-        if !arrived.is_empty() {
-            self.emit(Event::NewMail {
-                account: account.id,
-                messages: arrived,
-            });
+        if !messages.is_empty() {
+            self.emit(Event::NewMail { account, messages });
         }
         Ok(())
     }
@@ -143,6 +154,7 @@ impl Engine {
     }
 
     /// The first synchronization of a folder, newest mail first, resuming after an interruption.
+    /// `false` when it stopped before the end because a new pass was asked for.
     async fn fill_folder(
         &self,
         account: i64,
@@ -150,10 +162,15 @@ impl Engine {
         mailbox: &Mailbox,
         opened: Opened,
         progress: impl Fn(usize),
-    ) -> Result<()> {
+        signals: &Signals,
+    ) -> Result<bool> {
         let folder =
             self.store(|store| store.begin_folder_sweep(account, mailbox, state(opened)))?;
         let mut uids = client.uids().await?;
+        let inbox = mailbox.name.eq_ignore_ascii_case("INBOX");
+        if inbox && folder.sync_cursor.is_some() {
+            self.fetch_news(client, &folder, &uids).await?;
+        }
         if let Some(cursor) = folder.sync_cursor {
             uids.retain(|uid| *uid < cursor);
         }
@@ -168,9 +185,42 @@ impl Engine {
             stored += envelopes.len();
             progress(stored);
             self.emit(Event::Changed { account });
+            if page[0] != uids[0] && signals.sweep.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
         }
         self.store(|store| store.finish_folder_sweep(folder.id))?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// The mail that came while the old mail of the folder is still on its way.
+    async fn fetch_news(
+        &self,
+        client: &mut ImapClient,
+        folder: &FolderRecord,
+        uids: &[u32],
+    ) -> Result<()> {
+        let (Some(cursor), Some(first_new)) = (folder.sync_cursor, folder.uid_next) else {
+            return Ok(());
+        };
+        let local = self.store(|store| store.folder_uids(folder.id))?;
+        let local: HashSet<u32> = local.into_iter().collect();
+        let news: Vec<u32> = uids
+            .iter()
+            .copied()
+            .filter(|uid| *uid >= first_new && !local.contains(uid))
+            .collect();
+        let mut arrived = Vec::new();
+        for page in news.chunks(PAGE) {
+            let mut envelopes = client.envelopes(page).await?;
+            let ids = self.store(|store| {
+                let busy = busy_uids(store, folder)?;
+                envelopes.retain(|envelope| !busy.contains(&envelope.uid));
+                store.save_page(folder, &envelopes, cursor)
+            })?;
+            arrived.extend(self.apply_rules(folder.account_id, &ids)?);
+        }
+        self.announce(folder.account_id, !news.is_empty(), arrived)
     }
 
     /// Changes since the last pass: whether there were any, and the messages that are new.

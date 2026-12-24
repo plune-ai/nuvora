@@ -443,7 +443,7 @@ impl Engine {
         }
         self.copy_to_sent(&account, &mut client).await?;
         if signals.sweep.swap(false, Ordering::Relaxed) {
-            let done = self.sweep(&account, &mut client).await;
+            let done = self.sweep(&account, &mut client, signals).await;
             if done.is_err() {
                 signals.sweep.store(true, Ordering::Relaxed);
             }

@@ -244,6 +244,52 @@ async fn a_restart_in_the_middle_neither_loses_nor_repeats_mail() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mail_that_comes_during_the_first_download_does_not_wait_for_it() {
+    for large in ["INBOX", "Large"] {
+        let world = World::new().await;
+        {
+            let mut state = world.imap.state();
+            state.add_folder("Large", "");
+            for number in 0..2000 {
+                state.deliver(large, mail(&format!("m{number}")));
+            }
+        }
+        let engine = world.engine();
+        let mut events = engine.events();
+        let account = world.add(&engine, "me@example.test").await;
+        wait_for(&mut events, |event| {
+            matches!(event, Event::Progress { stored: 200, .. })
+        })
+        .await;
+        world.imap.state().deliver("INBOX", mail("fresh"));
+        engine.sync(account);
+        let event = wait_for(&mut events, |event| matches!(event, Event::NewMail { .. })).await;
+        assert!(matches!(event, Event::NewMail { messages, .. } if messages.len() == 1));
+        assert!(subjects(&engine, account, "INBOX").contains(&"fresh".into()));
+        assert!(subjects(&engine, account, large).len() < 2000, "{large}");
+
+        until("the rest arrives", || {
+            engine.store(|store| {
+                let folder = store.folder_named(account, large).unwrap().unwrap();
+                folder.initial_synced
+            })
+        })
+        .await;
+        let all = 2000 + usize::from(large == "INBOX");
+        assert_eq!(subjects(&engine, account, large).len(), all);
+        let log = world.imap.state().log.clone();
+        let mut pages: Vec<_> = log
+            .iter()
+            .filter(|line| line.contains("BODYSTRUCTURE"))
+            .collect();
+        assert_eq!(pages.len(), 11, "{pages:?}");
+        pages.sort_unstable();
+        pages.dedup();
+        assert_eq!(pages.len(), 11, "no page is fetched twice");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pushed_mail_and_changes_from_elsewhere_arrive_for_each_account() {
     let world = World::new().await;
     let gone = world.imap.state().deliver("INBOX", mail("gone"));
