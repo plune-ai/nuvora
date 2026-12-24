@@ -73,10 +73,16 @@ pub(crate) const COLUMNS: &str =
     m.date, m.seen, m.flagged, m.has_attachments, m.snippet, m.snooze_until,
     (SELECT json_group_array(l.name ORDER BY l.name) FROM message_labels ml
          JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = m.id)";
-const MAIL: &str =
+pub(crate) const MAIL: &str =
     "messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id";
 const INBOX: &str = "f.name = 'INBOX' AND m.snooze_until IS NULL";
 const NEWEST: &str = "m.date DESC, m.id DESC";
+/// What two copies of one message share. The Message-ID alone is not enough: the sender chooses it,
+/// so another message could take the place of a real one.
+const SAME: &str = "m.account_id, coalesce(m.message_id, m.id), m.from_address, m.date, m.subject";
+/// Which copy to show: the one in the inbox, and the one in "All Mail" only if there is no other.
+pub(crate) const BEST: &str =
+    "f.name <> 'INBOX', coalesce(f.role IN ('archive', 'junk', 'trash'), 0), m.id";
 /// A draft reply is yours, not an answer. The same message filed in two folders is no answer
 /// to itself either.
 const WAITING: &str = "f.role = 'sent' AND NOT EXISTS (
@@ -96,6 +102,16 @@ fn keywords(words: &[&str]) -> String {
         .map(|word| format!("instr({text}, '{word}')"))
         .collect();
     format!("{INBOX} AND ({})", any.join(" OR "))
+}
+
+/// The condition that a message is the best copy among the messages of `from`. Gmail has a message
+/// in "All Mail" and in every other folder that shows it.
+pub(crate) fn once(from: &str, best: &str) -> String {
+    format!(
+        "m.id IN (SELECT id FROM (
+             SELECT m.id, row_number() OVER (PARTITION BY {SAME} ORDER BY {best}) AS copy
+             FROM {from}) WHERE copy = 1)"
+    )
 }
 
 impl MailStore {
@@ -164,8 +180,9 @@ impl MailStore {
     }
 
     pub fn list_label(&self, label: i64) -> Result<Vec<InboxRow>, StoreError> {
+        let labelled = "m.id IN (SELECT message_id FROM message_labels WHERE label_id = ?1)";
         self.rows(
-            "m.id IN (SELECT message_id FROM message_labels WHERE label_id = ?1)",
+            &once(&format!("{MAIL} WHERE m.deleted = 0 AND {labelled}"), BEST),
             NEWEST,
             [label],
         )
@@ -184,11 +201,11 @@ impl MailStore {
             _ => NEWEST,
         };
         let condition = lane.condition(today_start);
-        self.rows(
-            &format!("(?1 IS NULL OR m.account_id = ?1) AND ({condition})"),
-            order,
-            [account],
-        )
+        let mut condition = format!("(?1 IS NULL OR m.account_id = ?1) AND ({condition})");
+        if lane == Lane::Attachments {
+            condition = once(&format!("{MAIL} WHERE m.deleted = 0 AND {condition}"), BEST);
+        }
+        self.rows(&condition, order, [account])
     }
 
     // ponytail: one scan over all mail per sidebar refresh. Partial indexes per lane if a
@@ -202,7 +219,14 @@ impl MailStore {
                     false => "m.seen = 0 AND ",
                 };
                 let condition = lane.condition(today_start);
-                format!("count(*) FILTER (WHERE {unread}({condition}))")
+                // The one lane that looks into every folder, and so meets every copy.
+                let what = match lane {
+                    Lane::Attachments => {
+                        "DISTINCT m.account_id || ' ' || coalesce(m.message_id, m.id)"
+                    }
+                    _ => "*",
+                };
+                format!("count({what}) FILTER (WHERE {unread}({condition}))")
             })
             .collect();
         let query = format!(
@@ -224,10 +248,15 @@ impl MailStore {
         )?)
     }
 
-    /// A conversation, newest first. A message outside any conversation is alone in the list.
+    /// A conversation, newest first. A message outside any conversation is alone in the list. The
+    /// message that was asked for is shown itself, not a copy of it.
     pub fn thread_messages(&self, message: i64) -> Result<Vec<InboxRow>, StoreError> {
+        let thread = "m.id = ?1 OR m.thread_id = (SELECT thread_id FROM messages WHERE id = ?1)";
         self.rows(
-            "m.id = ?1 OR m.thread_id = (SELECT thread_id FROM messages WHERE id = ?1)",
+            &once(
+                &format!("{MAIL} WHERE m.deleted = 0 AND ({thread})"),
+                &format!("m.id <> ?1, {BEST}"),
+            ),
             NEWEST,
             [message],
         )
