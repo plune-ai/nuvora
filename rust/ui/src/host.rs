@@ -3,10 +3,10 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent, CalendarServer, Contact,
-        DriveFile, FlagChanges, Imported, InboxRow, Invitation, Lane, MailAccount, ManualAccount,
-        MessageBody, PickedFile, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings,
-        Signature, Template, UnsentSend, WebApp,
+        AppUpdate, AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent,
+        CalendarServer, Contact, DriveFile, FlagChanges, Imported, InboxRow, Invitation, Lane,
+        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rsvp, Rule, RuleRun,
+        SearchFilters, Settings, Signature, Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -111,6 +111,8 @@ struct Arguments {
     file_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     link: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    later: Option<bool>,
 }
 
 async fn call<T: DeserializeOwned>(command: &str, arguments: Arguments) -> Answer<T> {
@@ -513,6 +515,37 @@ pub async fn take_invitation(attachment: i64, answer: Option<Rsvp>) -> Answer<()
 }
 
 /// What a person has chosen, and whether there is a tray.
+pub async fn known_update() -> Answer<AppUpdate> {
+    call("known_update", Arguments::default()).await
+}
+
+pub async fn check_update() -> Answer<()> {
+    call("check_update", Arguments::default()).await
+}
+
+pub async fn download_update() -> Answer<()> {
+    call("download_update", Arguments::default()).await
+}
+
+/// `later`: put the notice away too, until the next check.
+pub async fn stop_update(later: bool) -> Answer<()> {
+    let arguments = Arguments {
+        later: Some(later),
+        ..Arguments::default()
+    };
+    call("stop_update", arguments).await
+}
+
+/// False when the app cannot restart now.
+pub async fn install_update() -> Answer<bool> {
+    call("install_update", Arguments::default()).await
+}
+
+/// The page about the newer version, in the browser.
+pub async fn open_release() -> Answer<()> {
+    call("open_release", Arguments::default()).await
+}
+
 pub async fn settings() -> Answer<(Settings, bool)> {
     call("settings", Arguments::default()).await
 }

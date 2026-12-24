@@ -16,6 +16,8 @@ const PRINT_LABEL: &str = "print-";
 
 const PAGE: &str = "index.html";
 pub const MAIN: &str = "main";
+/// How the name of a window with one message begins.
+pub const MESSAGE: &str = "message-";
 
 pub struct Profile(pub PathBuf);
 
@@ -95,7 +97,7 @@ pub fn in_front(app: &AppHandle) -> bool {
     let windows = app.webview_windows();
     let mut ours = windows
         .iter()
-        .filter(|(label, _)| *label == MAIN || label.starts_with("message-"));
+        .filter(|(label, _)| *label == MAIN || label.starts_with(MESSAGE));
     ours.any(|(_, window)| window.is_focused().unwrap_or(false))
 }
 
@@ -137,7 +139,7 @@ pub fn mail<'a, M: Manager<Wry>>(
 /// Show a message in a window of its own, or bring that window forward.
 #[tauri::command]
 pub async fn open_message(app: AppHandle, message_id: i64) -> Result<(), String> {
-    let label = format!("message-{message_id}");
+    let label = format!("{MESSAGE}{message_id}");
     if let Some(window) = app.get_webview_window(&label) {
         return window.set_focus().map_err(text);
     }

@@ -36,10 +36,11 @@ mod tests {
     fn a_choice_is_kept_and_the_rest_has_its_default() {
         let store = MailStore::in_memory().unwrap();
         let first = store.settings().unwrap();
-        assert!(!first.keep_running && first.notify);
+        assert!(!first.keep_running && first.notify && first.updates);
         let chosen = Settings {
             keep_running: true,
             notify: false,
+            updates: false,
         };
         store.save_settings(first).unwrap();
         store.save_settings(chosen).unwrap();
@@ -48,7 +49,7 @@ mod tests {
         let write = |text: &str| store.db.execute("UPDATE settings SET value = ?1", [text]);
         write(r#"{"keepRunning":true,"later":1}"#).unwrap();
         let settings = store.settings().unwrap();
-        assert!(settings.keep_running && settings.notify);
+        assert!(settings.keep_running && settings.notify && settings.updates);
         write("damaged").unwrap();
         assert_eq!(store.settings().unwrap(), Settings::default());
     }

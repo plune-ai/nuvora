@@ -13,6 +13,84 @@
   user-select: none;
 }
 
+/* The notice about an update stands over the mail and takes its height from it. */
+.inbox-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.inbox-shell > .inbox-app {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.update-bar {
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--nv-border);
+  background: var(--nv-selected);
+  color: var(--nv-text);
+}
+
+.update {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.update__name--failed {
+  color: var(--nv-danger-ink);
+}
+
+.update__actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.update .update__btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.update .update__btn--ghost:not(:hover) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.update__progress {
+  width: min(320px, 100%);
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--nv-border-strong);
+  color: var(--nv-action-solid);
+  overflow: hidden;
+}
+
+.update__progress::-webkit-progress-bar {
+  background: var(--nv-border-strong);
+}
+
+.update__progress::-webkit-progress-value {
+  background: var(--nv-action-solid);
+}
+
+@media (max-width: 700px) {
+  .update {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+}
+
 /* ---- Sidebar ---------------------------------------------------------- */
 /* Second layer of the surface stack: the window shows at the panel seams, the sidebar and the
    message list sit on --nv-bg, the reading pane and its cards on --nv-surface. */

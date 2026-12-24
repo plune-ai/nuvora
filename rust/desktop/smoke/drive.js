@@ -207,6 +207,9 @@
   async function chooseSettings() {
     await openTab('General')
     await until('the choices', () => notify()?.checked && !notify().disabled)
+    // Nothing is asked here: there is no network.
+    await until('the version', () => named('.settings-modal__text', 'Not checked yet.'))
+    if (!named('.update__btn', 'Check now')) throw new Error('no way to look for an update')
     notify().click()
     await until('the choice', () => !notify().checked)
     one('.compose__close').click()
