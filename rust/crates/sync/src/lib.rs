@@ -150,6 +150,8 @@ struct Signals {
     wake: Notify,
     /// The next pass must look at the folders too, not only run queued actions.
     sweep: AtomicBool,
+    /// Actions were queued since the last time the queue ran.
+    actions: AtomicBool,
     cancel: Notify,
     /// A pass has signed in, so the watcher may too.
     open: Notify,
@@ -161,6 +163,11 @@ struct Signals {
 impl Signals {
     fn request_sweep(&self) {
         self.sweep.store(true, Ordering::Relaxed);
+        self.wake.notify_one();
+    }
+
+    fn request_actions(&self) {
+        self.actions.store(true, Ordering::Relaxed);
         self.wake.notify_one();
     }
 }
@@ -256,13 +263,13 @@ impl Engine {
     /// Run the queued actions now.
     pub fn flush(&self, account: i64) {
         if let Some(signals) = self.signals(account) {
-            signals.wake.notify_one();
+            signals.request_actions();
         }
     }
 
     pub fn flush_all(&self) {
         for account in lock(&self.0.running).values() {
-            account.signals.wake.notify_one();
+            account.signals.request_actions();
         }
     }
 
@@ -438,10 +445,7 @@ impl Engine {
         let mut client = self.connect(&account).await?;
         signals.open.notify_one();
         // Queued actions go first: otherwise the server's older state would undo them here.
-        if self.run_operations(&account, &mut client).await? {
-            signals.sweep.store(true, Ordering::Relaxed);
-        }
-        self.copy_to_sent(&account, &mut client).await?;
+        self.run_actions(&account, &mut client, signals).await?;
         if signals.sweep.swap(false, Ordering::Relaxed) {
             let done = self.sweep(&account, &mut client, signals).await;
             if done.is_err() {

@@ -7,8 +7,22 @@ use std::{collections::HashSet, mem::take, sync::atomic::Ordering};
 const PAGE: usize = 200;
 
 impl Engine {
+    /// Everything that waits for the server. It selects other folders on this connection.
+    pub(crate) async fn run_actions(
+        &self,
+        account: &AccountSettings,
+        client: &mut ImapClient,
+        signals: &Signals,
+    ) -> Result<()> {
+        signals.actions.store(false, Ordering::Relaxed);
+        if self.run_operations(account, client).await? {
+            signals.request_sweep();
+        }
+        self.copy_to_sent(account, client).await
+    }
+
     /// Run the queued flag changes, label changes and moves in order. `true` when a move changed folders.
-    pub(crate) async fn run_operations(
+    async fn run_operations(
         &self,
         account: &AccountSettings,
         client: &mut ImapClient,
@@ -96,6 +110,9 @@ impl Engine {
                 });
             };
             progress(0);
+            if signals.actions.load(Ordering::Relaxed) {
+                self.run_actions(account, client, signals).await?;
+            }
             let opened = match client.examine(&mailbox.name).await {
                 Ok(opened) => opened,
                 // One folder without read permission must not stop the others.
@@ -114,7 +131,7 @@ impl Engine {
                 }
                 _ => {
                     complete = self
-                        .fill_folder(account.id, client, mailbox, opened, progress, signals)
+                        .fill_folder(account, client, mailbox, opened, progress, signals)
                         .await?;
                     changed = true;
                 }
@@ -157,7 +174,7 @@ impl Engine {
     /// `false` when it stopped before the end because a new pass was asked for.
     async fn fill_folder(
         &self,
-        account: i64,
+        account: &AccountSettings,
         client: &mut ImapClient,
         mailbox: &Mailbox,
         opened: Opened,
@@ -165,7 +182,7 @@ impl Engine {
         signals: &Signals,
     ) -> Result<bool> {
         let folder =
-            self.store(|store| store.begin_folder_sweep(account, mailbox, state(opened)))?;
+            self.store(|store| store.begin_folder_sweep(account.id, mailbox, state(opened)))?;
         let mut uids = client.uids().await?;
         let inbox = mailbox.name.eq_ignore_ascii_case("INBOX");
         if inbox && folder.sync_cursor.is_some() {
@@ -184,8 +201,20 @@ impl Engine {
             })?;
             stored += envelopes.len();
             progress(stored);
-            self.emit(Event::Changed { account });
-            if page[0] != uids[0] && signals.sweep.load(Ordering::Relaxed) {
+            self.emit(Event::Changed {
+                account: account.id,
+            });
+            if page[0] == uids[0] {
+                break;
+            }
+            if signals.actions.load(Ordering::Relaxed) {
+                self.run_actions(account, client, signals).await?;
+                if client.examine(&mailbox.name).await?.uid_validity != opened.uid_validity {
+                    // The numbers of the messages changed: the next pass starts the folder again.
+                    signals.request_sweep();
+                }
+            }
+            if signals.sweep.load(Ordering::Relaxed) {
                 return Ok(false);
             }
         }
