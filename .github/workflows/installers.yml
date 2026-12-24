@@ -10,6 +10,9 @@ on:
     paths:
       - .github/workflows/installers.yml
       - scripts/check-installer.sh
+      - scripts/check-update.sh
+      - scripts/update-manifest.sh
+      - rust/desktop/src/updates.rs
       - rust/desktop/tauri.conf.json
 
 permissions:
@@ -50,14 +53,35 @@ jobs:
           workspaces: rust
       - run: cargo xtask ui
         working-directory: rust
-      - run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }} -- --locked
+      # Without the real key, as in a fork, a key for this run alone signs the update. Such files
+      # are for the check below: an installed app does not take them.
+      - shell: bash
         working-directory: rust/desktop
+        run: |
+          tauri() { npx --yes @tauri-apps/cli@2.13.1 "$@"; }
+          public=$(jq -r .plugins.updater.pubkey tauri.conf.json)
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            tauri signer generate --ci -p "" -w "$RUNNER_TEMP/key"
+            TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/key")
+            public=$(cat "$RUNNER_TEMP/key.pub")
+          fi
+          echo "UPDATE_PUBKEY=$public" >> "$GITHUB_ENV"
+          tauri build --bundles ${{ matrix.bundles }} --config updates.conf.json -- --locked
         # Without these the app says that signing in with Google or Microsoft is not set up.
         env:
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - run: bash scripts/check-installer.sh
+      # The archive for macOS has neither the version nor the processor in its name.
+      - if: runner.os == 'macOS'
+        working-directory: rust/target/release/bundle/macos
+        run: |
+          name="Nuvora_$(jq -r .version ../../../../desktop/tauri.conf.json)_aarch64.app.tar.gz"
+          mv Nuvora.app.tar.gz "$name"
+          mv Nuvora.app.tar.gz.sig "$name.sig"
       - uses: actions/upload-artifact@v7
         with:
           name: nuvora-${{ runner.os }}
@@ -66,5 +90,29 @@ jobs:
             rust/target/release/bundle/dmg/*.dmg
             rust/target/release/bundle/deb/*.deb
             rust/target/release/bundle/appimage/*.AppImage
+            rust/target/release/bundle/macos/*.app.tar.gz
+            rust/target/release/bundle/*/*.sig
+          if-no-files-found: error
+          retention-days: 7
+      # It builds an old version in the same folder, so it comes after the upload.
+      - run: bash scripts/check-update.sh
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - run: |
+          mkdir all
+          find files -type f -exec mv -t all {} +
+          bash scripts/update-manifest.sh all
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuvora-manifest
+          path: all/latest.json
           if-no-files-found: error
           retention-days: 7

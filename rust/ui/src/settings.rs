@@ -8,6 +8,7 @@ use crate::{
     icons::{Glyph, Icon},
     modal::{Dialog, Frame, Modal},
     theme::Theme,
+    updates::Version,
 };
 use leptos::{
     context::Provider, ev::KeyboardEvent, html, prelude::*, task::spawn_local, wasm_bindgen::JsCast,
@@ -148,7 +149,11 @@ fn focus(element: Option<web_sys::Element>) {
 }
 
 #[component]
-pub fn General(theme: RwSignal<Theme>, #[prop(into)] leave: Callback<()>) -> impl IntoView {
+pub fn General(
+    mail: Mail,
+    theme: RwSignal<Theme>,
+    #[prop(into)] leave: Callback<()>,
+) -> impl IntoView {
     // With them, whether this system has a tray.
     let known = RwSignal::new(None::<(Settings, bool)>);
     let error = RwSignal::new(None::<String>);
@@ -228,6 +233,17 @@ pub fn General(theme: RwSignal<Theme>, #[prop(into)] leave: Callback<()>) -> imp
                         }).collect_view()}
                     </div>
                 </div>
+                <hr class="settings-modal__line" />
+                <Choice
+                    name="Look for updates"
+                    text="Once a day Nuvora asks GitHub for the newest version. Nothing from your \
+                          mail is sent."
+                    on=get(|settings| settings.updates)
+                    disabled=Signal::derive(move || known.get().is_none())
+                    choose=move |on| choose(|settings, on| settings.updates = on, on)
+                />
+                <hr class="settings-modal__line" />
+                <Version mail />
                 {move || error.get().map(|why| view! {
                     <p class="compose__error" role="alert">{why}</p>
                 })}

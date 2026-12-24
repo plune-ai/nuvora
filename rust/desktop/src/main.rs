@@ -6,6 +6,7 @@ mod events;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod tray;
+mod updates;
 mod windows;
 
 use commands::Mail;
@@ -49,6 +50,7 @@ fn main() {
         }))
     };
     builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if window.label() == windows::MAIN {
                 tray::on_close(window.app_handle(), event);
@@ -115,6 +117,12 @@ fn main() {
             commands::take_invitation,
             tray::settings,
             tray::save_settings,
+            updates::known_update,
+            updates::check_update,
+            updates::download_update,
+            updates::stop_update,
+            updates::install_update,
+            updates::open_release,
             commands::list_rules,
             commands::save_rule,
             commands::order_rules,
@@ -248,6 +256,7 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     tauri::async_runtime::block_on(async { engine.run() })?;
 
     tray::start(app.handle());
+    updates::start(app.handle(), &profile);
     let mut main = windows::mail(app, &profile);
     if let Some(script) = legacy_theme_script(&profile) {
         main = main.initialization_script(script);

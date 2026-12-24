@@ -195,6 +195,8 @@ pub struct Settings {
     pub keep_running: bool,
     /// Tell about new mail.
     pub notify: bool,
+    /// Ask once a day whether there is a newer version.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -202,8 +204,43 @@ impl Default for Settings {
         Self {
             keep_running: false,
             notify: true,
+            updates: true,
         }
     }
+}
+
+/// What is known about a newer version of the app.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdate {
+    /// The version that runs.
+    pub version: String,
+    /// When GitHub answered last, in epoch milliseconds.
+    pub checked: Option<i64>,
+    pub newer: Option<String>,
+    /// A person does not want to hear about it until the next check.
+    pub later: bool,
+    /// This copy can replace itself. A system package cannot.
+    pub own: bool,
+    pub step: UpdateStep,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateStep {
+    #[default]
+    Idle,
+    Checking,
+    /// The answer did not come.
+    Unchecked,
+    /// In bytes.
+    Downloading {
+        done: u64,
+        total: Option<u64>,
+    },
+    /// It is here, and waits for the moment when a restart loses nothing.
+    Ready,
+    Failed,
 }
 
 /// A web app that opens beside the mail.

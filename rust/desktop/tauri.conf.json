@@ -20,6 +20,13 @@
       "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/plune-ai/nuvora/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0OTA0QkUxMTcyQkE4NzIKUldSeXFDc1g0VXVRRlBmL082RFRGWnE4Y1ZCNFhUMHJ3bSsvZ0h0VHk1UTB1dzMvZGFNdXI0UmcK",
+      "requireSignedVersion": true
+    }
+  },
   "bundle": {
     "active": true,
     "icon": ["../../build/icon.png", "../../build/icon.ico", "../../build/icon.icns"],

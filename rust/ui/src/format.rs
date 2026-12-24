@@ -83,6 +83,16 @@ pub fn message_time(date: Local, now: Local) -> String {
     }
 }
 
+/// When something was done: `today at 09:05`.
+pub fn past_time(date: Local, now: Local) -> String {
+    let day = match now.day_number - date.day_number {
+        0 => "today".into(),
+        1 => "yesterday".into(),
+        _ => format!("on {}", date.day_month()),
+    };
+    format!("{day} at {}", date.time())
+}
+
 /// When a snoozed message returns.
 pub fn future_time(date: Local, now: Local) -> String {
     let time = date.time();
@@ -388,6 +398,8 @@ mod tests {
         assert_eq!(message_time(now, now), "09:05");
         assert_eq!(message_time(local(2026, 11, 3, 81), now), "3 Dec");
         assert_eq!(message_time(local(2025, 11, 3, -284), now), "3 Dec 2025");
+        assert_eq!(past_time(now, now), "today at 09:05");
+        assert_eq!(past_time(local(2026, 11, 3, 81), now), "on 3 Dec at 09:05");
         let future = |days: i64| future_time(local(2026, 11, 22, 100 + days), now);
         assert_eq!(future(0), "Today 09:05");
         assert_eq!(future(1), "Tomorrow 09:05");

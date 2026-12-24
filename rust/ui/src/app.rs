@@ -16,12 +16,13 @@ use crate::{
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar},
     sidebar::{self, Sidebar},
     theme,
+    updates::{self, UpdateBar},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    AppUnread, AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged, InboxRow,
-    LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature, Template,
-    UnsentSend, WebApp,
+    AppUnread, AppUpdate, AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged,
+    InboxRow, LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature,
+    Template, UnsentSend, WebApp,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -94,6 +95,7 @@ pub struct Mail {
     pub leaving: RwSignal<Option<Leaving>>,
     /// Messages that are not delivered.
     pub unsent: RwSignal<Vec<UnsentSend>>,
+    pub update: RwSignal<AppUpdate>,
     pub window: RwSignal<Window>,
     /// The sidebar is open in a narrow window, where it takes the place of everything else.
     pub places: RwSignal<bool>,
@@ -139,6 +141,7 @@ impl Mail {
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
+            update: RwSignal::default(),
             window: RwSignal::default(),
             places: RwSignal::new(false),
             slim: RwSignal::new(sidebar::load_slim()),
@@ -446,6 +449,7 @@ pub fn App() -> impl IntoView {
         });
     } else {
         mail.load_rows();
+        updates::follow(mail);
     }
 
     // A memo: a refresh of the accounts must not build the window again.
@@ -457,7 +461,13 @@ pub fn App() -> impl IntoView {
         _ if alone.is_some() => view! { <Alone mail /> }.into_any(),
         None => ().into_any(),
         Some(true) => view! { <Welcome mail theme /> }.into_any(),
-        Some(false) => view! { <Inbox mail /> }.into_any(),
+        Some(false) => view! {
+            <div class="inbox-shell">
+                <UpdateBar mail />
+                <Inbox mail />
+            </div>
+        }
+        .into_any(),
     };
     view! {
         {content}
