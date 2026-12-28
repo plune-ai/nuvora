@@ -11,6 +11,7 @@ use crate::{
     list::Chips,
     privacy,
     speed::{self, SpeedReader, Word},
+    writing::Summary,
 };
 use leptos::{prelude::*, task::spawn_local};
 use nuvora_core::view::{AttachmentMeta, InboxRow, MessageBody};
@@ -301,6 +302,9 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
         </div>
         <Show when=move || speeding.get()>
             <SpeedReader words=words.get_value() leave=move |()| speeding.set(false) />
+        </Show>
+        <Show when=move || mail.assistant.get()>
+            <Summary mail message=id />
         </Show>
         <Show when=move || replying.get()>
             <QuickReply mail message=id open=replying />

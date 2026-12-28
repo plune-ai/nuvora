@@ -121,6 +121,8 @@ fn main() {
             assistant::assistant_models,
             assistant::save_assistant_key,
             assistant::remove_assistant_key,
+            assistant::assistant_write,
+            assistant::stop_assistant,
             tray::settings,
             tray::save_settings,
             updates::known_update,
@@ -253,6 +255,7 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     apps::forget_deleted(&profile, &store.web_apps()?);
     let auth = Auth::new(secrets, http.clone());
     app.manage(assistant::Keys(auth.clone()));
+    app.manage(assistant::Writing::default());
     let engine = Engine::new(
         store,
         tls.clone(),

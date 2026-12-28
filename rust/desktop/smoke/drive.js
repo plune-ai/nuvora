@@ -259,6 +259,43 @@
     await closeSettings()
   }
 
+  async function useAssistant() {
+    const button = (text) => () => all('.ai-row button:not(:disabled)').find((e) => e.textContent === text)
+    const field = () => one('.inline-reply__text')
+    const reads = (text) => until(`the reply "${text}"`, () => field().value === text)
+    row('Design review').click()
+    await bodyShows('Please review the layout.')
+    await click('the summary button', () => named('.ai-pill', 'Summarize'))
+    await until('the summary', () =>
+      button('Close')() && one('.ai-card__text').textContent === 'Ann asks for a review.'
+    )
+    button('Close')().click()
+    await until('the summary to close', () => !one('.ai-card'))
+
+    await click('the reply button', () => one('.icon-btn[aria-label="Reply"]'))
+    await click('the draft button', button('Draft a reply'))
+    await until('the draft to end', button('Rewrite'))
+    await reads('Hi Ann,\n\nLooks good.')
+    button('Undo')().click()
+    await reads('')
+    await type('.inline-reply__text', 'Thanks, I')
+    await click('the button to go on', button('Continue my text'))
+    await reads('Thanks, I will look')
+    if (!one('.inline-reply .compose__send').disabled) throw new Error('half a text can be sent')
+    button('Stop')().click()
+    await until('the writing to stop', button('Rewrite'))
+    await reads('Thanks, I will look')
+
+    const tone = one('.ai-tone')
+    tone.value = 'formal'
+    tone.dispatchEvent(new Event('change', { bubbles: true }))
+    button('Rewrite')().click()
+    await until('the failure', () => one('.ai-failure')?.textContent.includes('too many requests'))
+    await reads('Thanks, I')
+    one('.inline-reply .compose__cancel').click()
+    await until('the reply to close', () => !field())
+  }
+
   // It stays for the second launch. Its window is not opened: there is no network here.
   async function addApp() {
     await openTab('Apps')
@@ -322,6 +359,7 @@
     await sortMail()
     await chooseSettings()
     await connectAssistant()
+    await useAssistant()
     await addApp()
     await completeRecipient()
     await addSignature()

@@ -6,7 +6,7 @@
 
 use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
-use nuvora_conformance::{FakeAi, FakeImap, FakePop3, FakeSmtp, whole};
+use nuvora_conformance::{FakeAi, FakeImap, FakePop3, FakeSmtp, events, whole};
 use nuvora_net::Tls;
 use std::{
     collections::HashMap,
@@ -61,20 +61,38 @@ fn mail(subject: &str, headers: &str, body: &str) -> String {
     )
 }
 
+/// The server with models. It writes only about the message it is asked about.
+fn answer(request: &str) -> String {
+    const END: &str = r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#;
+    let piece = |text| format!(r#"{{"choices":[{{"delta":{{"content":"{text}"}}}}]}}"#);
+    if !request.contains(&format!("Bearer {KEY}\r\n")) {
+        return whole("401 Unauthorized", "{}");
+    }
+    if request.starts_with("GET ") {
+        let models = r#"{"data":[{"id":"smoke-large"},{"id":"smoke-small"}]}"#;
+        return whole("200 OK", models);
+    }
+    if !request.contains("smoke-small") || !request.contains("Please review the layout.") {
+        return whole("400 Bad Request", "{}");
+    }
+    if request.contains("Summarize this email thread") {
+        return events(&[&piece("Ann asks "), &piece("for a review."), END]);
+    }
+    if request.contains("in a formal tone") {
+        return whole("429 Too Many Requests", "{}");
+    }
+    if request.contains("Continue this half-written reply") {
+        // It would go on for ever.
+        return events(&[&piece("will look")]);
+    }
+    events(&[&piece("Hi Ann,"), &piece("\\n\\nLooks good."), END])
+}
+
 async fn servers() -> Servers {
     let imap = FakeImap::start().await;
     let smtp = FakeSmtp::beside(&imap).await;
     let pop3 = FakePop3::beside(&imap).await;
-    let ai = FakeAi::start(
-        |request| match request.contains(&format!("Bearer {KEY}\r\n")) {
-            true => whole(
-                "200 OK",
-                r#"{"data":[{"id":"smoke-large"},{"id":"smoke-small"}]}"#,
-            ),
-            false => whole("401 Unauthorized", "{}"),
-        },
-    )
-    .await;
+    let ai = FakeAi::start(answer).await;
     let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
     // Every day, so that it is on screen in whatever week this runs.
     let old = "--b\r\nContent-Type: text/plain\r\n\r\nFetched over POP3.\r\n\

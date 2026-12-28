@@ -1,13 +1,22 @@
 //! The settings of the assistant. The key goes to the system credential store and never comes back
 //! to the page: it learns only that there is one.
 
-use crate::commands::{Mail, text};
+use crate::{
+    commands::{Mail, text},
+    events::emit,
+};
+use nuvora_assistant::{LIMIT, Letter};
 use nuvora_auth::{Auth, Error as AuthError, Secret};
 use nuvora_core::{
     Credentials,
-    view::{Assistant, AssistantProvider as Provider},
+    view::{Assistant, AssistantProvider as Provider, AssistantTask, AssistantText},
 };
-use tauri::State;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
+use tauri::{AppHandle, State};
+use tokio::sync::Notify;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -60,17 +69,19 @@ fn who(provider: Provider) -> &'static str {
     }
 }
 
-async fn models(assistant: &Assistant, key: Option<&str>) -> Result<Vec<String>> {
+/// The way to the chosen provider, if the assistant may be used.
+fn connect(assistant: &Assistant, key: Option<&str>) -> Result<nuvora_assistant::Assistant> {
     if !assistant.on {
         return Err("The assistant is off.".into());
     }
     let provider = assistant.provider;
-    let tell = |error: nuvora_assistant::Error| error.tell(who(provider));
     nuvora_assistant::Assistant::new(provider, &assistant.address, key)
-        .map_err(tell)?
-        .models()
-        .await
-        .map_err(tell)
+        .map_err(|error| error.tell(who(provider)))
+}
+
+async fn models(assistant: &Assistant, key: Option<&str>) -> Result<Vec<String>> {
+    let models = connect(assistant, key)?.models().await;
+    models.map_err(|error| error.tell(who(assistant.provider)))
 }
 
 /// What is chosen, and whether there is a key for it.
@@ -141,4 +152,118 @@ pub async fn save_assistant_key(
 #[tauri::command]
 pub async fn remove_assistant_key(mail: State<'_, Mail>, keys: State<'_, Keys>) -> Result<()> {
     keys.remove(chosen(&mail)?.provider).await
+}
+
+/// What is being written now, each with the way to stop it.
+#[derive(Default)]
+pub struct Writing(Mutex<HashMap<u32, Arc<Notify>>>);
+
+impl Writing {
+    fn all(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<Notify>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Write about the conversation of a message. The text comes piece by piece as events with this
+/// `id`, and whole as the answer: the last events may come after it. What is stopped ends well,
+/// with the text that came.
+#[tauri::command]
+pub async fn assistant_write(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    keys: State<'_, Keys>,
+    writing: State<'_, Writing>,
+    id: u32,
+    message_id: i64,
+    task: AssistantTask,
+) -> Result<String> {
+    let stop = Arc::<Notify>::default();
+    writing.all().insert(id, stop.clone());
+    let mut whole = String::new();
+    let work = write(&mail, &keys, message_id, &task, |text| {
+        whole.push_str(text);
+        let text = text.to_owned();
+        emit(&app, "assistant:text", AssistantText { id, text });
+    });
+    // Leaving the work closes its connection, so the provider stops too.
+    let end = tokio::select! {
+        end = work => end,
+        () = stop.notified() => Ok(()),
+    };
+    writing.all().remove(&id);
+    end.map(|()| whole)
+}
+
+#[tauri::command]
+pub fn stop_assistant(writing: State<'_, Writing>, id: u32) {
+    if let Some(stop) = writing.all().get(&id) {
+        stop.notify_one();
+    }
+}
+
+async fn write(
+    mail: &Mail,
+    keys: &Keys,
+    message: i64,
+    task: &AssistantTask,
+    on_text: impl FnMut(&str),
+) -> Result<()> {
+    let chosen = chosen(mail)?;
+    let key = keys.load(chosen.provider).await?;
+    let assistant = connect(&chosen, key.as_deref())?;
+    if chosen.model.is_empty() {
+        return Err("Choose a model in the settings of the assistant first.".into());
+    }
+    let (me, subject, letters) = conversation(mail, message, task).await?;
+    let (system, question) = nuvora_assistant::prompt(task, &me, &subject, &letters);
+    let end = assistant.write(&chosen.model, &system, &question, on_text);
+    end.await.map_err(|error| error.tell(who(chosen.provider)))
+}
+
+/// Whose mail it is, the subject, and the messages, newest first.
+async fn conversation(
+    mail: &Mail,
+    message: i64,
+    task: &AssistantTask,
+) -> Result<(String, String, Vec<Letter>)> {
+    let rows = mail.engine.store(|store| store.thread_messages(message));
+    let mut rows = rows.map_err(text)?;
+    if let AssistantTask::Reply { .. } = task {
+        // The answer is to this message, so what came after it does not count.
+        let at = rows.iter().position(|row| row.id == message);
+        rows.drain(..at.unwrap_or(0));
+    }
+    let first = rows.first().ok_or("This message no longer exists.")?;
+    let subject = first.subject.clone().unwrap_or_default();
+    let account = first.account_id;
+    let account = mail.engine.store(|store| store.account(account));
+    let me = account.map_err(text)?.map(|account| {
+        let name = account.display_name.unwrap_or_default();
+        format!("{name} <{}>", account.email)
+            .trim_start()
+            .to_owned()
+    });
+    let (mut letters, mut length) = (Vec::new(), 0);
+    for row in rows {
+        // The rest would not be sent, so it is not downloaded either.
+        if length >= LIMIT {
+            break;
+        }
+        mail.engine.fetch_body(row.id).await.map_err(text)?;
+        let stored = mail.engine.store(|store| store.message(row.id));
+        let body = stored.map_err(text)?.and_then(|message| message.text);
+        let Some(body) = body.filter(|body| !body.trim().is_empty()) else {
+            continue;
+        };
+        length += body.chars().count();
+        letters.push(Letter {
+            from: row.from_name.or(row.from_address).unwrap_or_default(),
+            date: row.date,
+            text: body,
+        });
+    }
+    if letters.is_empty() {
+        return Err("There is no text to read in this conversation.".into());
+    }
+    Ok((me.unwrap_or_default(), subject, letters))
 }

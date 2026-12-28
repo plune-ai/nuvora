@@ -20,13 +20,13 @@ use crate::{
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    AppUnread, AppUpdate, AttachmentSearchHit, Connection, ConnectionState, Contact, FlagsChanged,
-    InboxRow, LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters, Signature,
-    Template, UnsentSend, WebApp,
+    AppUnread, AppUpdate, AssistantProvider, AssistantText, AttachmentSearchHit, Connection,
+    ConnectionState, Contact, FlagsChanged, InboxRow, LabelsChanged, Lane, Letter, MailAccount,
+    Removed, Rule, SearchFilters, Signature, Template, UnsentSend, WebApp,
 };
 use serde::de::IgnoredAny;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     time::Duration,
 };
 
@@ -96,6 +96,10 @@ pub struct Mail {
     /// Messages that are not delivered.
     pub unsent: RwSignal<Vec<UnsentSend>>,
     pub update: RwSignal<AppUpdate>,
+    /// The assistant is on, and there is a model to ask.
+    pub assistant: RwSignal<bool>,
+    /// The texts it is writing now, by their number.
+    pub writing: StoredValue<HashMap<u32, RwSignal<String>>>,
     pub window: RwSignal<Window>,
     /// The sidebar is open in a narrow window, where it takes the place of everything else.
     pub places: RwSignal<bool>,
@@ -142,6 +146,8 @@ impl Mail {
             leaving: RwSignal::new(None),
             unsent: RwSignal::default(),
             update: RwSignal::default(),
+            assistant: RwSignal::new(false),
+            writing: StoredValue::default(),
             window: RwSignal::default(),
             places: RwSignal::new(false),
             slim: RwSignal::new(sidebar::load_slim()),
@@ -337,6 +343,17 @@ impl Mail {
         }
     }
 
+    fn load_assistant(self) {
+        spawn_local(async move {
+            // Why it does not work is told in its settings.
+            let ready = host::assistant().await.is_ok_and(|(assistant, key)| {
+                let own = assistant.provider == AssistantProvider::Own;
+                assistant.on && !assistant.model.is_empty() && (key || own)
+            });
+            self.assistant.set(ready);
+        });
+    }
+
     /// The account a new message starts from: the one on screen, or the first.
     pub fn sender(self) -> Option<i64> {
         let accounts = self.accounts.get_untracked().unwrap_or_default();
@@ -432,6 +449,20 @@ pub fn App() -> impl IntoView {
                 ..Draft::new(mail.sender())
             });
         }
+    });
+    host::on("assistant:text", move |piece: AssistantText| {
+        let text = mail.writing.with_value(|all| all.get(&piece.id).copied());
+        if let Some(text) = text {
+            text.try_update(|text| text.push_str(&piece.text));
+        }
+    });
+    // At the start, and after its settings were open.
+    Effect::new(move |before: Option<Window>| {
+        let window = mail.window.get();
+        if window != Window::Assistant && before.is_none_or(|before| before == Window::Assistant) {
+            mail.load_assistant();
+        }
+        window
     });
     mail.load_accounts();
     mail.load_signatures();

@@ -4,8 +4,10 @@
 
 mod answer;
 mod error;
+mod prompt;
 
 pub use error::Error;
+pub use prompt::{LIMIT, Letter, prompt};
 
 use answer::{Lines, Step};
 use nuvora_core::view::AssistantProvider as Provider;

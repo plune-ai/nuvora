@@ -34,6 +34,7 @@ mod speed;
 mod templates;
 mod theme;
 mod updates;
+mod writing;
 
 fn main() {
     leptos::mount::mount_to_body(app::App);

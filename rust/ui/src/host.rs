@@ -3,10 +3,10 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AppUpdate, Assistant, AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent,
-        CalendarServer, Contact, DriveFile, FlagChanges, Imported, InboxRow, Invitation, Lane,
-        MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rsvp, Rule, RuleRun,
-        SearchFilters, Settings, Signature, Template, UnsentSend, WebApp,
+        AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit, Autoconfig,
+        CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported, InboxRow,
+        Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rsvp,
+        Rule, RuleRun, SearchFilters, Settings, Signature, Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -93,6 +93,8 @@ struct Arguments {
     settings: Option<Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<Assistant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<AssistantTask>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ids: Option<Vec<i64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -588,6 +590,25 @@ pub async fn save_assistant_key(key: String) -> Answer<Vec<String>> {
 
 pub async fn remove_assistant_key() -> Answer<()> {
     call("remove_assistant_key", Arguments::default()).await
+}
+
+/// The whole text. Its pieces come before as events with this `id`.
+pub async fn assistant_write(id: u32, message: i64, task: AssistantTask) -> Answer<String> {
+    let arguments = Arguments {
+        id: Some(id.into()),
+        message_id: Some(message),
+        task: Some(task),
+        ..Arguments::default()
+    };
+    call("assistant_write", arguments).await
+}
+
+pub async fn stop_assistant(id: u32) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id.into()),
+        ..Arguments::default()
+    };
+    call("stop_assistant", arguments).await
 }
 
 pub async fn rules() -> Answer<Vec<Rule>> {

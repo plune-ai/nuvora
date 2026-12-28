@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 nuvora-core.workspace = true
 reqwest.workspace = true
 serde.workspace = true

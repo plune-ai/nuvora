@@ -13,11 +13,12 @@ use crate::{
     modal::{Modal, focused},
     select::{Choice, ContextMenu, Menu},
     templates::{insert, point_at},
+    writing::{Failure, Writer, joined},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::{
     ComposedMessage,
-    view::{PickedFile, SendState, Signature, Template, UnsentSend},
+    view::{AssistantTask, PickedFile, SendState, Signature, Template, Tone, UnsentSend},
 };
 
 /// How long a sent message can be taken back.
@@ -582,8 +583,122 @@ pub fn QuickReply(
             let _ = field.focus();
         });
     });
+    let writer = Writer::new(mail);
+    let tone = RwSignal::new(Tone::default());
+    // What was in the field before the assistant wrote there, until a person changes the text.
+    let before = RwSignal::new(None::<String>);
+    let failed = RwSignal::new(None::<String>);
+    let still = move || busy.get() || writer.busy();
+    let fill = move |value: String| {
+        if let Some(field) = field.get_untracked() {
+            field.set_value(&value);
+        }
+        text.set(value);
+    };
+    Effect::new(move |_| {
+        let more = writer.text.get();
+        if let Some(written) = before.get_untracked().filter(|_| !more.is_empty()) {
+            fill(joined(&written, &more));
+        }
+    });
+    let undo = move || {
+        if let Some(written) = before.get_untracked() {
+            before.set(None);
+            fill(written);
+        }
+    };
+    let write = move || {
+        undo();
+        failed.set(None);
+        let written = text.get_untracked();
+        before.set(Some(written.clone()));
+        let tone = tone.get_untracked();
+        let task = AssistantTask::Reply { tone, written };
+        writer.ask(message, task, move |end| {
+            if let Err(why) = end {
+                undo();
+                failed.set(Some(why));
+            }
+        });
+    };
+    let to_field = move || {
+        if let Some(field) = field.get_untracked() {
+            let _ = field.focus();
+        }
+    };
+    let stop = move |_| {
+        writer.stop();
+        if writer.text.with_untracked(String::is_empty) {
+            undo();
+        }
+        to_field();
+    };
+    let assistant = move || {
+        if writer.busy() {
+            return view! {
+                <button type="button" class="ai-pill" disabled>
+                    <Glyph icon=Icon::Sparkles size=14 />
+                    "Writing…"
+                </button>
+                <button type="button" class="ai-button" on:click=stop>"Stop"</button>
+            }
+            .into_any();
+        }
+        let label = move || match before.with(Option::is_some) {
+            true => "Rewrite",
+            false if empty() => "Draft a reply",
+            false => "Continue my text",
+        };
+        let tones = Tone::ALL.map(|tone| {
+            view! { <option value=tone.name()>{format!("Tone: {}", tone.name())}</option> }
+        });
+        view! {
+            <button
+                type="button"
+                class="ai-pill"
+                disabled=busy
+                on:click=move |_| {
+                    write();
+                    to_field();
+                }
+            >
+                <Glyph icon=Icon::Sparkles size=14 />
+                {label}
+            </button>
+            <select
+                class="ai-tone"
+                aria-label="Tone"
+                disabled=busy
+                prop:value=move || tone.get().name()
+                on:change:target=move |event| {
+                    let name = event.target().value();
+                    let chosen = Tone::ALL.into_iter().find(|tone| tone.name() == name);
+                    tone.set(chosen.unwrap_or_default());
+                }
+            >
+                {tones}
+            </select>
+            <Show when=move || before.with(Option::is_some)>
+                <button
+                    type="button"
+                    class="ai-button ai-button--bare"
+                    disabled=busy
+                    on:click=move |_| {
+                        undo();
+                        to_field();
+                    }
+                >
+                    "Undo"
+                </button>
+            </Show>
+        }
+        .into_any()
+    };
     let send = move || {
-        if busy.get_untracked() || text.with_untracked(|text| text.trim().is_empty()) {
+        if busy.get_untracked()
+            || writer.busy()
+            || text.with_untracked(|text| text.trim().is_empty())
+        {
             return;
         }
         busy.set(true);
@@ -603,11 +718,9 @@ pub fn QuickReply(
         });
     };
     let set = move |value: String| {
-        if let Some(field) = field.get_untracked() {
-            field.set_value(&value);
-            let _ = field.focus();
-        }
-        text.set(value);
+        before.set(None);
+        fill(value);
+        to_field();
     };
     let templates = TEMPLATES
         .map(|template| {
@@ -621,7 +734,7 @@ pub fn QuickReply(
                 <button
                     type="button"
                     class="inline-reply__template"
-                    disabled=busy
+                    disabled=still
                     on:click=add
                 >
                     {template}
@@ -637,8 +750,12 @@ pub fn QuickReply(
                 placeholder="Write a quick reply…"
                 aria-label="Quick reply"
                 disabled=busy
+                readonly=move || writer.busy()
                 node_ref=field
-                on:input:target=move |event| text.set(event.target().value())
+                on:input:target=move |event| {
+                    before.set(None);
+                    text.set(event.target().value());
+                }
                 on:keydown=move |event: ev::KeyboardEvent| {
                     if event.key() == "Enter" && (event.ctrl_key() || event.meta_key()) {
                         event.prevent_default();
@@ -652,12 +769,26 @@ pub fn QuickReply(
             {move || error.get().map(|why| view! {
                 <p class="compose__error" role="alert">{why}</p>
             })}
+            <Show when=move || mail.assistant.get()>
+                {move || failed.get().map(|why| view! {
+                    <Failure why again=move |()| {
+                        write();
+                        to_field();
+                    } />
+                })}
+                <div class="ai-row">{assistant}</div>
+                <Show when=move || before.with(Option::is_some) && !writer.busy()>
+                    <p class="ai-note" role="status">
+                        "Drafted by AI. Read it before you send it."
+                    </p>
+                </Show>
+            </Show>
             <div class="inline-reply__templates">{templates}</div>
             <div class="inline-reply__actions">
                 <button
                     type="button"
                     class="compose__send"
-                    disabled=move || busy.get() || empty()
+                    disabled=move || still() || empty()
                     on:click=move |_| send()
                 >
                     {move || if busy.get() { "Sending…" } else { "Send" }}
@@ -665,7 +796,7 @@ pub fn QuickReply(
                 <IconButton
                     tip="Open composer"
                     icon=Icon::Window
-                    disabled=busy
+                    disabled=Signal::derive(still)
                     on:click=move |_| {
                         mail.answer(message, Reply::Sender, text.get_untracked());
                         open.set(false);

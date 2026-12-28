@@ -237,6 +237,57 @@ impl AssistantProvider {
     }
 }
 
+/// What the assistant writes about a conversation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum AssistantTask {
+    Summary,
+    /// An answer to the message. It goes on from what is written, if there is something.
+    Reply {
+        tone: Tone,
+        written: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Formal,
+    Casual,
+    Friendly,
+    Concise,
+}
+
+impl Tone {
+    pub const ALL: [Self; 5] = [
+        Self::Neutral,
+        Self::Formal,
+        Self::Casual,
+        Self::Friendly,
+        Self::Concise,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Formal => "formal",
+            Self::Casual => "casual",
+            Self::Friendly => "friendly",
+            Self::Concise => "concise",
+        }
+    }
+}
+
+/// The next piece of what the assistant writes.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AssistantText {
+    /// Which of the texts that are being written.
+    pub id: u32,
+    pub text: String,
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
