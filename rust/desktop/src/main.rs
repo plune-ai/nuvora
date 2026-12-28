@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod apps;
+mod assistant;
 mod commands;
 mod events;
 #[cfg(feature = "smoke")]
@@ -115,6 +116,11 @@ fn main() {
             commands::answer_event,
             commands::invitation,
             commands::take_invitation,
+            assistant::assistant,
+            assistant::save_assistant,
+            assistant::assistant_models,
+            assistant::save_assistant_key,
+            assistant::remove_assistant_key,
             tray::settings,
             tray::save_settings,
             updates::known_update,
@@ -245,10 +251,12 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     let store = MailStore::open_profile(profile.join(nuvora_store::DATABASE))?;
     store.add_known_apps()?;
     apps::forget_deleted(&profile, &store.web_apps()?);
+    let auth = Auth::new(secrets, http.clone());
+    app.manage(assistant::Keys(auth.clone()));
     let engine = Engine::new(
         store,
         tls.clone(),
-        Auth::new(secrets, http.clone()),
+        auth,
         profile.join(nuvora_store::ATTACHMENTS),
     );
     app.manage(Mail::new(engine.clone(), tls, http));

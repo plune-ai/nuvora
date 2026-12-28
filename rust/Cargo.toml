@@ -10,6 +10,7 @@ repository = "https://github.com/plune-ai/nuvora"
 publish = false
 
 [workspace.dependencies]
+nuvora-assistant = { path = "crates/assistant" }
 nuvora-auth = { path = "crates/auth" }
 nuvora-caldav = { path = "crates/caldav" }
 nuvora-calendar = { path = "crates/calendar" }

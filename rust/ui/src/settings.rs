@@ -15,9 +15,10 @@ use leptos::{
 };
 use nuvora_core::view::Settings;
 
-const TABS: [(Window, Icon, &str); 10] = [
+const TABS: [(Window, Icon, &str); 11] = [
     (Window::Settings, Icon::Settings, "General"),
     (Window::List, Icon::User, "Accounts"),
+    (Window::Assistant, Icon::Sparkles, "Assistant"),
     (Window::Contacts, Icon::People, "Contacts"),
     (Window::Rules, Icon::Filter, "Rules"),
     (Window::Signatures, Icon::Pen, "Signatures"),
@@ -142,7 +143,7 @@ pub fn Tabs(mail: Mail, #[prop(into)] leave: Callback<()>, children: Children) -
     }
 }
 
-fn focus(element: Option<web_sys::Element>) {
+pub fn focus(element: Option<web_sys::Element>) {
     if let Some(element) = element {
         let _ = element.unchecked_into::<web_sys::HtmlElement>().focus();
     }
@@ -167,9 +168,9 @@ pub fn General(
         let Some((before, tray)) = known.get_untracked() else {
             return;
         };
-        let mut settings = before;
+        let mut settings = before.clone();
         change(&mut settings, on);
-        known.set(Some((settings, tray)));
+        known.set(Some((settings.clone(), tray)));
         error.set(None);
         spawn_local(async move {
             if let Err(why) = host::save_settings(settings).await {
@@ -253,9 +254,9 @@ pub fn General(
 }
 
 #[component]
-fn Choice(
+pub fn Choice(
     name: &'static str,
-    text: &'static str,
+    #[prop(into)] text: Signal<&'static str>,
     #[prop(into)] on: Signal<bool>,
     #[prop(into)] disabled: Signal<bool>,
     #[prop(into, default = Signal::stored(false))] faint: Signal<bool>,

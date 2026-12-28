@@ -61,7 +61,14 @@ pub fn settings(app: AppHandle) -> (Settings, bool) {
 
 #[tauri::command(async)]
 pub fn save_settings(mail: State<'_, Mail>, settings: Settings) -> Result<(), String> {
-    let saved = mail.engine.store(|store| store.save_settings(settings));
+    let saved = mail.engine.store(|store| {
+        // The assistant is chosen elsewhere, and maybe since these were read.
+        let assistant = store.settings()?.assistant;
+        store.save_settings(&Settings {
+            assistant,
+            ..settings
+        })
+    });
     saved.map_err(text)
 }
 

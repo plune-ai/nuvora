@@ -6,12 +6,12 @@
 
 use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
-use nuvora_conformance::{FakeImap, FakePop3, FakeSmtp};
+use nuvora_conformance::{FakeAi, FakeImap, FakePop3, FakeSmtp, whole};
 use nuvora_net::Tls;
 use std::{
     collections::HashMap,
     error::Error,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 use tauri::{Manager, utils::config::BackgroundThrottlingPolicy};
@@ -19,6 +19,8 @@ use tauri::{Manager, utils::config::BackgroundThrottlingPolicy};
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
 const STEP: &str = "SMOKE STEP ";
+/// `drive.js` types it.
+const KEY: &str = "sk-smoke-only";
 
 #[derive(Default)]
 struct Memory(Mutex<HashMap<String, Secret>>);
@@ -47,6 +49,7 @@ struct Servers {
     imap: FakeImap,
     smtp: FakeSmtp,
     pop3: FakePop3,
+    ai: FakeAi,
 }
 
 fn mail(subject: &str, headers: &str, body: &str) -> String {
@@ -62,6 +65,16 @@ async fn servers() -> Servers {
     let imap = FakeImap::start().await;
     let smtp = FakeSmtp::beside(&imap).await;
     let pop3 = FakePop3::beside(&imap).await;
+    let ai = FakeAi::start(
+        |request| match request.contains(&format!("Bearer {KEY}\r\n")) {
+            true => whole(
+                "200 OK",
+                r#"{"data":[{"id":"smoke-large"},{"id":"smoke-small"}]}"#,
+            ),
+            false => whole("401 Unauthorized", "{}"),
+        },
+    )
+    .await;
     let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n";
     // Every day, so that it is on screen in whatever week this runs.
     let old = "--b\r\nContent-Type: text/plain\r\n\r\nFetched over POP3.\r\n\
@@ -100,7 +113,12 @@ async fn servers() -> Servers {
         }
         state.stall = Some("UID FETCH 1 (UID FLAGS");
     }
-    Servers { imap, smtp, pop3 }
+    Servers {
+        imap,
+        smtp,
+        pop3,
+        ai,
+    }
 }
 
 pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
@@ -113,8 +131,11 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         Some(servers) => (
             servers.imap.tls.clone(),
             format!(
-                "[{}, {}, {}]",
-                servers.imap.server.port, servers.smtp.server.port, servers.pop3.server.port
+                "[{}, {}, {}, '{}/v1']",
+                servers.imap.server.port,
+                servers.smtp.server.port,
+                servers.pop3.server.port,
+                servers.ai.address
             ),
         ),
         None => (Tls::system()?, "null".into()),
@@ -123,6 +144,7 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         "window.__SMOKE_PORTS__ = {ports};\n{}",
         include_str!("../smoke/drive.js")
     );
+    let files = profile.clone();
     Ok(Setup {
         profile,
         tls,
@@ -142,7 +164,9 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                     }
                     let result = match title.strip_prefix(FAIL) {
                         Some(reason) => Err(reason.to_owned()),
-                        None if title == PASS => servers.as_ref().map_or(Ok(()), delivered),
+                        None if title == PASS => servers
+                            .as_ref()
+                            .map_or(Ok(()), |servers| delivered(servers, &files)),
                         None => return,
                     };
                     let code = i32::from(result.is_err());
@@ -157,7 +181,10 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
 }
 
 /// What the servers must hold after the first launch.
-fn delivered(servers: &Servers) -> Result<(), String> {
+fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
+    if holds(profile, KEY.as_bytes()) {
+        return Err("the key of the assistant is in a file".into());
+    }
     // The message, and the answer to the invitation.
     let expected = 2;
     let accepted = || servers.smtp.state().accepted.len();
@@ -186,4 +213,16 @@ fn delivered(servers: &Servers) -> Result<(), String> {
         return Err("the opened message is unread on the server".into());
     }
     Ok(())
+}
+
+/// Whether some file in `folder` has these bytes. A file that is in use elsewhere is left out.
+fn holds(folder: &Path, bytes: &[u8]) -> bool {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .any(|path| match path.is_dir() {
+            true => holds(&path, bytes),
+            false => std::fs::read(&path)
+                .is_ok_and(|content| content.windows(bytes.len()).any(|part| part == bytes)),
+        })
 }

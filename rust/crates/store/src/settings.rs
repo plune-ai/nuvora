@@ -17,7 +17,7 @@ impl MailStore {
         Ok(stored.unwrap_or_default())
     }
 
-    pub fn save_settings(&self, settings: Settings) -> Result<(), StoreError> {
+    pub fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
         let text = serde_json::json!(settings).to_string();
         self.db.execute(
             "INSERT INTO settings(id, value) VALUES (1, ?1)
@@ -31,19 +31,26 @@ impl MailStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nuvora_core::view::{Assistant, AssistantProvider};
 
     #[test]
     fn a_choice_is_kept_and_the_rest_has_its_default() {
         let store = MailStore::in_memory().unwrap();
         let first = store.settings().unwrap();
-        assert!(!first.keep_running && first.notify && first.updates);
+        assert!(!first.keep_running && first.notify && first.updates && !first.assistant.on);
         let chosen = Settings {
             keep_running: true,
             notify: false,
             updates: false,
+            assistant: Assistant {
+                on: true,
+                provider: AssistantProvider::Own,
+                address: "http://localhost:11434/v1".into(),
+                model: "small".into(),
+            },
         };
-        store.save_settings(first).unwrap();
-        store.save_settings(chosen).unwrap();
+        store.save_settings(&first).unwrap();
+        store.save_settings(&chosen).unwrap();
         assert_eq!(store.settings().unwrap(), chosen);
 
         let write = |text: &str| store.db.execute("UPDATE settings SET value = ?1", [text]);

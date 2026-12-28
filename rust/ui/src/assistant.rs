@@ -1,0 +1,458 @@
+//! The tab that connects a language model. Nothing is asked before a person turns it on.
+
+use crate::{
+    app::soon,
+    format::{self, Local},
+    host,
+    icons::{Glyph, Icon},
+    modal::Modal,
+    settings::{Choice, focus},
+};
+use leptos::{ev::SubmitEvent, html, prelude::*, task::spawn_local};
+use nuvora_core::view::{Assistant, AssistantProvider as Provider};
+
+/// Where Ollama listens.
+const LOCAL: &str = "http://localhost:11434/v1";
+
+/// The models that came, and when.
+type List = host::Answer<(Vec<String>, i64)>;
+
+/// What the row of the connection says.
+fn connection(list: Option<&List>, now: Local) -> String {
+    match list {
+        None => "Checking…".into(),
+        Some(Ok((models, _))) if models.is_empty() => "Works, but there are no models yet.".into(),
+        Some(Ok((_, at))) => {
+            format!("Works. Checked {}.", format::past_time(Local::at(*at), now))
+        }
+        Some(Err(why)) => why.clone(),
+    }
+}
+
+/// The models to choose from. The chosen one stays, although the list may be without it.
+fn choices(list: Option<&List>, model: &str) -> Vec<String> {
+    let mut models = match list {
+        Some(Ok((models, _))) => models.clone(),
+        _ => Vec::new(),
+    };
+    if !model.is_empty() && !models.iter().any(|one| one == model) {
+        models.insert(0, model.to_owned());
+    }
+    models
+}
+
+fn now() -> i64 {
+    js_sys::Date::now() as i64
+}
+
+/// The control that took the place of the one that was used.
+fn to_key() {
+    soon(|| {
+        let first = ".assistant__key :is(input, button)";
+        focus(document().query_selector(first).ok().flatten());
+    });
+}
+
+#[component]
+pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+    // With it, whether there is a key.
+    let known = RwSignal::new(None::<(Assistant, bool)>);
+    let list = RwSignal::new(None::<List>);
+    let error = RwSignal::new(None::<String>);
+    let refused = RwSignal::new(None::<String>);
+    let replacing = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    // Only the answer to the last question counts.
+    let asked = StoredValue::new(0);
+
+    let on = Memo::new(move |_| known.with(|known| known.as_ref().is_some_and(|known| known.0.on)));
+    let provider = Memo::new(move |_| {
+        known.with(|known| {
+            known
+                .as_ref()
+                .map(|known| known.0.provider)
+                .unwrap_or_default()
+        })
+    });
+    let own = move || provider.get() == Provider::Own;
+    let key = Memo::new(move |_| known.with(|known| known.as_ref().is_some_and(|known| known.1)));
+    let model = Memo::new(move |_| {
+        known.with(|known| {
+            known
+                .as_ref()
+                .map(|known| known.0.model.clone())
+                .unwrap_or_default()
+        })
+    });
+    let ready = Memo::new(move |_| on.get() && (key.get() || own()));
+
+    let check = move || {
+        asked.update_value(|asked| *asked += 1);
+        let this = asked.get_value();
+        list.set(None);
+        if !ready.get_untracked() {
+            return;
+        }
+        spawn_local(async move {
+            let answer = host::assistant_models().await;
+            if asked.try_get_value() == Some(this) {
+                list.set(Some(answer.map(|models| (models, now()))));
+            }
+        });
+    };
+    spawn_local(async move {
+        match host::assistant().await {
+            Ok(assistant) => {
+                known.set(Some(assistant));
+                check();
+            }
+            Err(why) => error.set(Some(why)),
+        }
+    });
+    let save = move |change: Box<dyn FnOnce(&mut Assistant)>| {
+        let Some((before, _)) = known.get_untracked() else {
+            return;
+        };
+        let mut assistant = before.clone();
+        change(&mut assistant);
+        busy.set(true);
+        error.set(None);
+        refused.set(None);
+        spawn_local(async move {
+            match host::save_assistant(assistant).await {
+                Ok(saved) => {
+                    let same = Assistant {
+                        model: before.model.clone(),
+                        ..saved.0.clone()
+                    } == before;
+                    known.set(Some(saved));
+                    if !same {
+                        replacing.set(false);
+                        check();
+                    }
+                }
+                Err(why) => {
+                    // The control goes back to what counts. A typed address stays to be mended.
+                    known.update(|_| {});
+                    error.set(Some(why));
+                }
+            }
+            busy.set(false);
+        });
+    };
+
+    let field = NodeRef::<html::Input>::new();
+    let save_key = move |event: SubmitEvent| {
+        event.prevent_default();
+        let Some(field) = field.get_untracked().filter(|_| !busy.get_untracked()) else {
+            return;
+        };
+        let typed = field.value();
+        busy.set(true);
+        refused.set(None);
+        asked.update_value(|asked| *asked += 1);
+        spawn_local(async move {
+            match host::save_assistant_key(typed).await {
+                Ok(models) => {
+                    replacing.set(false);
+                    list.set(Some(Ok((models, now()))));
+                    known.update(|known| {
+                        if let Some(known) = known {
+                            known.1 = true;
+                        }
+                    });
+                }
+                Err(why) => refused.set(Some(why)),
+            }
+            busy.set(false);
+            to_key();
+        });
+    };
+    let remove_key = move |_| {
+        busy.set(true);
+        refused.set(None);
+        spawn_local(async move {
+            match host::remove_assistant_key().await {
+                Ok(()) => {
+                    known.update(|known| {
+                        if let Some(known) = known {
+                            known.1 = false;
+                        }
+                    });
+                    check();
+                }
+                Err(why) => refused.set(Some(why)),
+            }
+            busy.set(false);
+            to_key();
+        });
+    };
+
+    let entering = Memo::new(move |_| !key.get() || replacing.get());
+    let key_row = move || {
+        let control = match entering.get() {
+            true => view! {
+                <form class="assistant__control assistant__key" on:submit=save_key>
+                    <input
+                        type="password"
+                        class="compose__input"
+                        aria-label="API key"
+                        aria-invalid=move || refused.with(Option::is_some).to_string()
+                        aria-describedby="assistant-refused"
+                        autocomplete="off"
+                        placeholder=move || if own() { "Optional" } else { "" }
+                        readonly=busy
+                        node_ref=field
+                    />
+                    <button type="submit" class="cal-btn cal-btn--primary" disabled=busy>
+                        "Save"
+                    </button>
+                </form>
+            }
+            .into_any(),
+            false => view! {
+                <div class="assistant__key">
+                    <span class="assistant__saved">"Saved"</span>
+                    <button
+                        type="button"
+                        class="cal-btn"
+                        disabled=busy
+                        on:click=move |_| {
+                            replacing.set(true);
+                            to_key();
+                        }
+                    >
+                        "Replace"
+                    </button>
+                    <button
+                        type="button"
+                        class="cal-btn assistant__remove"
+                        disabled=busy
+                        on:click=remove_key
+                    >
+                        "Remove"
+                    </button>
+                </div>
+            }
+            .into_any(),
+        };
+        let text = move || match entering.get() {
+            false => "Saved in the password store of this computer.",
+            true if own() => "Leave it empty if the server does not ask for one.",
+            true => "It goes to the password store of this computer, not to a file.",
+        };
+        view! {
+            <Row name="API key" text=Signal::derive(move || text().to_owned())>{control}</Row>
+            {move || refused.get().map(|why| view! { <Refusal id="assistant-refused" why /> })}
+        }
+    };
+    let address_row =
+        move || {
+            own().then(|| view! {
+            <hr class="settings-modal__line" />
+            <Row name="Address" text="Ollama and LM Studio run on this computer.".to_owned()>
+                <input
+                    type="url"
+                    class="compose__input assistant__control"
+                    aria-label="Address"
+                    spellcheck="false"
+                    readonly=busy
+                    prop:value=known.with_untracked(|known| {
+                        known.as_ref().map(|known| known.0.address.clone()).unwrap_or_default()
+                    })
+                    on:change:target=move |event| {
+                        let address = event.target().value();
+                        save(Box::new(move |assistant| assistant.address = address));
+                    }
+                />
+            </Row>
+        })
+        };
+    let models = move || {
+        let chosen = model.get();
+        let models = list.with(|list| choices(list.as_ref(), &chosen));
+        view! {
+            <option value="" disabled selected=chosen.is_empty()>"Choose a model"</option>
+            {models
+                .into_iter()
+                .map(|model| {
+                    let selected = model == chosen;
+                    view! { <option value=model.clone() selected=selected>{model.clone()}</option> }
+                })
+                .collect_view()}
+        }
+    };
+    let failed = move || list.with(|list| matches!(list, Some(Err(_))));
+    let rest = move || {
+        ready.get().then(|| view! {
+            <hr class="settings-modal__line" />
+            <Row name="Model" text=Signal::derive(move || {
+                format!("The list comes from the {}.", if own() { "server" } else { "provider" })
+            })>
+                <span class="onb-select assistant__control">
+                    <select
+                        class="compose__input"
+                        aria-label="Model"
+                        disabled=busy
+                        on:change:target=move |event| {
+                            let model = event.target().value();
+                            save(Box::new(move |assistant| assistant.model = model));
+                        }
+                    >
+                        {models}
+                    </select>
+                    <span class="onb-select__glyph"><Glyph icon=Icon::ChevronDown size=16 /></span>
+                </span>
+            </Row>
+            <hr class="settings-modal__line" />
+            <div class="assistant__row assistant__row--short">
+                <div class="settings-modal__copy">
+                    <span class="settings-modal__name">"Connection"</span>
+                    <span
+                        class="settings-modal__text"
+                        class=("assistant__failed", failed)
+                        role="status"
+                    >
+                        {move || list.with(|list| connection(list.as_ref(), Local::at(now())))}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    class="cal-btn"
+                    disabled=move || busy.get() || list.with(Option::is_none)
+                    on:click=move |_| check()
+                >
+                    "Check"
+                </button>
+            </div>
+            <p class="settings-modal__note assistant__note" role="note">
+                <Glyph icon=Icon::Lock size=16 />
+                <span>{move || match provider.get() {
+                    Provider::Own => "The text of the conversation goes to the server at this \
+                                      address. What happens to it there depends on the server and \
+                                      the model.".to_owned(),
+                    provider => format!(
+                        "When you press an assistant button, the text of that conversation goes to \
+                         {}. Attachments never do.",
+                        provider.name()
+                    ),
+                }}</span>
+            </p>
+        })
+    };
+    let choose_provider = move |event: web_sys::Event| {
+        let name = event_target_value(&event);
+        let Some(provider) = Provider::ALL.into_iter().find(|one| one.name() == name) else {
+            return;
+        };
+        save(Box::new(move |assistant| {
+            assistant.provider = provider;
+            if provider == Provider::Own && assistant.address.is_empty() {
+                assistant.address = LOCAL.into();
+            }
+        }));
+    };
+    view! {
+        <Modal title="Assistant" class="settings-modal" leave>
+            <div class="compose__form settings-modal__body">
+                <Choice
+                    name="AI assistant"
+                    text=Signal::derive(move || match on.get() {
+                        true => "Summarizes conversations and drafts replies, only when you ask.",
+                        false => "It is off. Nuvora sends nothing to an AI provider, and no \
+                                  assistant buttons are shown.",
+                    })
+                    on=on
+                    disabled=Signal::derive(move || {
+                        busy.get() || known.with(Option::is_none)
+                    })
+                    choose=move |on| save(Box::new(move |assistant| assistant.on = on))
+                />
+                {move || on.get().then(|| view! {
+                    <hr class="settings-modal__line" />
+                    <Row name="Provider" text=Signal::derive(move || match own() {
+                        true => "A model on this computer, or any server with an OpenAI-compatible \
+                                 API.".to_owned(),
+                        false => "You use your own account there. The provider may charge you."
+                            .to_owned(),
+                    })>
+                        <span class="onb-select assistant__control">
+                            <select
+                                class="compose__input"
+                                aria-label="Provider"
+                                disabled=busy
+                                prop:value=move || {
+                                    known.track();
+                                    provider.get().name()
+                                }
+                                on:change=choose_provider
+                            >
+                                {Provider::ALL.map(|one| view! {
+                                    <option
+                                        value=one.name()
+                                        selected=one == provider.get_untracked()
+                                    >
+                                        {one.name()}
+                                    </option>
+                                }).collect_view()}
+                            </select>
+                            <span class="onb-select__glyph">
+                                <Glyph icon=Icon::ChevronDown size=16 />
+                            </span>
+                        </span>
+                    </Row>
+                    {address_row}
+                    {move || error.get().map(|why| view! { <Refusal id="assistant-error" why /> })}
+                    <hr class="settings-modal__line" />
+                    {key_row}
+                    {rest}
+                })}
+                {move || (!on.get()).then(|| error.get()).flatten().map(|why| view! {
+                    <Refusal id="assistant-error" why />
+                })}
+            </div>
+        </Modal>
+    }
+}
+
+#[component]
+fn Row(
+    name: &'static str,
+    #[prop(into)] text: Signal<String>,
+    children: Children,
+) -> impl IntoView {
+    view! {
+        <div class="assistant__row">
+            <div class="settings-modal__copy">
+                <span class="settings-modal__name">{name}</span>
+                <span class="settings-modal__text">{text}</span>
+            </div>
+            {children()}
+        </div>
+    }
+}
+
+#[component]
+fn Refusal(id: &'static str, why: String) -> impl IntoView {
+    view! {
+        <p id=id class="settings-modal__note assistant__refusal" role="alert">
+            <Glyph icon=Icon::Alert size=16 />
+            <span>{why}</span>
+        </p>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chosen_model_stays_when_the_list_does_not_have_it() {
+        let list = Ok((vec!["a".to_owned(), "b".to_owned()], 0));
+        assert_eq!(choices(Some(&list), "b"), ["a", "b"]);
+        assert_eq!(choices(Some(&list), "old"), ["old", "a", "b"]);
+        assert_eq!(choices(Some(&list), ""), ["a", "b"]);
+        assert_eq!(choices(Some(&Err("no".into())), "b"), ["b"]);
+        assert!(choices(None, "").is_empty());
+    }
+}

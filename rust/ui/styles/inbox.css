@@ -2845,6 +2845,93 @@ label + .templates__hint {
   border-top: 1px solid var(--nv-border);
 }
 
+/* The assistant: what is set on the left, how on the right. */
+.assistant__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.assistant__control {
+  flex: 0 0 280px;
+}
+
+.assistant__control.compose__input,
+.assistant__control .compose__input {
+  box-sizing: border-box;
+  height: 36px;
+  padding-block: 0;
+  border-radius: var(--nv-radius-md);
+}
+
+.assistant__control select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.assistant__key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant__row .cal-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.assistant__row .assistant__remove:not(:hover) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.assistant__saved {
+  padding: 2px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-privacy-bg);
+  color: var(--nv-privacy-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* There is nothing to save, and nothing has to be. */
+.assistant__key input[placeholder='Optional']:placeholder-shown + button {
+  display: none;
+}
+
+.assistant__key input[aria-invalid='true'] {
+  border-color: var(--nv-danger-ink);
+}
+
+.assistant__failed {
+  color: var(--nv-danger-ink);
+}
+
+.settings-modal__note.assistant__note,
+.settings-modal__note.assistant__refusal {
+  font-size: 12px;
+}
+
+.assistant__note {
+  background: var(--nv-privacy-bg);
+}
+
+.assistant__note svg {
+  color: var(--nv-privacy-ink);
+}
+
+.settings-modal__note.assistant__refusal {
+  background: var(--nv-danger-bg);
+}
+
+.assistant__refusal svg {
+  color: var(--nv-danger-ink);
+}
+
 /* The settings: one window with a tab for each. It keeps its size, so nothing jumps from tab to
    tab. */
 .settings {
@@ -2946,6 +3033,16 @@ label + .templates__hint {
 @media (max-width: 700px) {
   .settings-modal__choice--theme {
     flex-direction: column;
+  }
+
+  .assistant__row:not(.assistant__row--short) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .assistant__control {
+    flex-basis: auto;
   }
 
   .settings .rules__row {

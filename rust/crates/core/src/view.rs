@@ -188,7 +188,7 @@ pub struct Progress {
 }
 
 /// What a person has chosen in Settings.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// Closing the window leaves the app in the tray.
@@ -197,6 +197,44 @@ pub struct Settings {
     pub notify: bool,
     /// Ask once a day whether there is a newer version.
     pub updates: bool,
+    pub assistant: Assistant,
+}
+
+/// Which model helps with the mail. The key is not here: it is in the system credential store.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Assistant {
+    /// Nothing is asked before a person turns it on.
+    pub on: bool,
+    pub provider: AssistantProvider,
+    /// Of the person's own server.
+    pub address: String,
+    /// Empty until one is chosen.
+    pub model: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssistantProvider {
+    #[default]
+    Anthropic,
+    OpenAi,
+    OpenRouter,
+    /// Any server with an API like that of OpenAI.
+    Own,
+}
+
+impl AssistantProvider {
+    pub const ALL: [Self; 4] = [Self::Anthropic, Self::OpenAi, Self::OpenRouter, Self::Own];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Anthropic",
+            Self::OpenAi => "OpenAI",
+            Self::OpenRouter => "OpenRouter",
+            Self::Own => "Own server",
+        }
+    }
 }
 
 impl Default for Settings {
@@ -205,6 +243,7 @@ impl Default for Settings {
             keep_running: false,
             notify: true,
             updates: true,
+            assistant: Assistant::default(),
         }
     }
 }

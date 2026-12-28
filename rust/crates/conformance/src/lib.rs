@@ -3,10 +3,12 @@
 //! before or right after a chosen command takes effect. That is how the tests reach the worst
 //! interruption of every operation that could lose or duplicate mail.
 
+mod ai;
 mod imap;
 mod pop3;
 mod smtp;
 
+pub use ai::{AiState, FakeAi, events, whole};
 pub use imap::{FakeFolder, FakeImap, FakeMessage, ImapState};
 pub use pop3::{FakePop3, Pop3State};
 pub use smtp::{FakeSmtp, SmtpState};

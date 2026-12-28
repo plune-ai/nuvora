@@ -62,6 +62,7 @@ pub enum Icon {
     MailOpen,
     Cloud,
     Panel,
+    Sparkles,
 }
 
 impl Icon {
@@ -97,6 +98,9 @@ impl Icon {
             Self::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
             Self::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Sparkles => {
+                r#"<path d="m10.5 2 1.6 5.6 5.6 1.6-5.6 1.6-1.6 5.6-1.6-5.6-5.6-1.6 5.6-1.6Z"/><path d="m17 15.1.8 2.5 2.5.8-2.5.8-.8 2.5-.8-2.5-2.5-.8 2.5-.8Z"/>"#
+            }
             Self::Check => r#"<path d="M20 6 9 17l-5-5"/>"#,
             Self::Close => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
             Self::Plus => r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#,

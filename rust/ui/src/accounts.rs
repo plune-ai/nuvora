@@ -3,6 +3,7 @@
 use crate::{
     app::{Mail, soon},
     apps::AppsWindow,
+    assistant::AssistantWindow,
     contacts::ContactsWindow,
     data::BackupWindow,
     format,
@@ -28,6 +29,7 @@ pub enum Window {
     Closed,
     List,
     Add,
+    Assistant,
     Keys,
     Signatures,
     Templates,
@@ -79,6 +81,7 @@ pub fn AccountWindow(
         Window::Contacts => view! { <ContactsWindow mail leave=close /> }.into_any(),
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Settings => view! { <General mail theme leave=close /> }.into_any(),
+        Window::Assistant => view! { <AssistantWindow leave=close /> }.into_any(),
         Window::Help => view! { <HelpWindow leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Backup => view! { <BackupWindow mail leave=close /> }.into_any(),

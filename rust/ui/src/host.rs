@@ -3,7 +3,7 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AppUpdate, AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent,
+        AppUpdate, Assistant, AttachmentPreview, AttachmentSearchHit, Autoconfig, CalendarEvent,
         CalendarServer, Contact, DriveFile, FlagChanges, Imported, InboxRow, Invitation, Lane,
         MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rsvp, Rule, RuleRun,
         SearchFilters, Settings, Signature, Template, UnsentSend, WebApp,
@@ -91,6 +91,8 @@ struct Arguments {
     rule: Option<Rule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     settings: Option<Settings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assistant: Option<Assistant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ids: Option<Vec<i64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -556,6 +558,36 @@ pub async fn save_settings(settings: Settings) -> Answer<()> {
         ..Arguments::default()
     };
     call("save_settings", arguments).await
+}
+
+/// With it, whether there is a key.
+pub async fn assistant() -> Answer<(Assistant, bool)> {
+    call("assistant", Arguments::default()).await
+}
+
+pub async fn save_assistant(assistant: Assistant) -> Answer<(Assistant, bool)> {
+    let arguments = Arguments {
+        assistant: Some(assistant),
+        ..Arguments::default()
+    };
+    call("save_assistant", arguments).await
+}
+
+pub async fn assistant_models() -> Answer<Vec<String>> {
+    call("assistant_models", Arguments::default()).await
+}
+
+/// The key is kept only if the provider takes it.
+pub async fn save_assistant_key(key: String) -> Answer<Vec<String>> {
+    let arguments = Arguments {
+        password: Some(key),
+        ..Arguments::default()
+    };
+    call("save_assistant_key", arguments).await
+}
+
+pub async fn remove_assistant_key() -> Answer<()> {
+    call("remove_assistant_key", Arguments::default()).await
 }
 
 pub async fn rules() -> Answer<Vec<Rule>> {

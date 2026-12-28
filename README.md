@@ -78,11 +78,12 @@ profile and drives it. It needs no account and no network.
 | `crates/smtp`        | Message composition and SMTP delivery                          |
 | `crates/mime`        | Message parsing with hard limits on hostile input              |
 | `crates/auth`        | System credential store, OAuth for Google and Microsoft        |
+| `crates/assistant`   | Client for language models with the person's own key           |
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
 | `crates/pop3`        | POP3 client                                                    |
 | `crates/caldav`      | CalDAV client: finds calendars and reads their events          |
-| `crates/conformance` | IMAP, POP3 and SMTP servers for the tests                      |
+| `crates/conformance` | IMAP, POP3, SMTP and model servers for the tests               |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |
 | `xtask`              | Build steps: `cargo xtask ui`, `cargo xtask smoke`             |

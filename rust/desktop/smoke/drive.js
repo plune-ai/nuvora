@@ -215,6 +215,50 @@
     one('.compose__close').click()
   }
 
+  // Its own server, a key that is refused and the right one. The second launch has the choice.
+  async function connectAssistant() {
+    const key = 'sk-smoke-only'
+    const change = (field, value) => {
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    const save = (value) => {
+      one('.assistant__key input').value = value
+      one('.assistant__key button').click()
+    }
+    await openTab('Assistant')
+    const choice = await until('the assistant to be off', () => {
+      const choice = one('.settings-modal .switch')
+      return choice?.disabled === false && !choice.checked && choice
+    })
+    choice.click()
+    const provider = await until('the providers', () => one('[aria-label="Provider"]:enabled'))
+    change(provider, 'Own server')
+    const address = await until('the address', () => one('[aria-label="Address"]:not([readonly])'))
+    change(address, 'http://ai.example.test/v1')
+    await until('the unencrypted address to be refused', () =>
+      one('.assistant__refusal')?.textContent.includes('https://')
+    )
+    await until('the address again', () => one('[aria-label="Address"]:not([readonly])'))
+    change(address, ports[3])
+    await until('the server to ask for a key', () =>
+      one('.assistant__failed')?.textContent.includes('refused this key')
+    )
+    save('sk-wrong')
+    await until('the refusal', () => one('.assistant__key input[aria-invalid="true"]:not([readonly])'))
+    save(key)
+    await until('the key to be saved', () => one('.assistant__saved'))
+    const model = await until('the models', () => one('[aria-label="Model"]:enabled'))
+    if (model.options.length !== 3 || model.value) throw new Error('a model was chosen unasked')
+    change(model, 'smoke-small')
+    await until('the model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
+    await until('the check', () =>
+      one('.settings-modal [role="status"]')?.textContent.startsWith('Works. Checked today at')
+    )
+    if (document.documentElement.outerHTML.includes(key)) throw new Error('the page has the key')
+    await closeSettings()
+  }
+
   // It stays for the second launch. Its window is not opened: there is no network here.
   async function addApp() {
     await openTab('Apps')
@@ -277,6 +321,7 @@
 
     await sortMail()
     await chooseSettings()
+    await connectAssistant()
     await addApp()
     await completeRecipient()
     await addSignature()
@@ -444,6 +489,10 @@
     if (!row('Design review').querySelector('[aria-label="Remove star"]')) {
       throw new Error('the star is lost')
     }
+    await openTab('Assistant')
+    await until('the stored model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
+    await until('the missing server', () => one('.assistant__failed'))
+    await closeSettings()
     await openTab('Rules')
     await until('the stored rule', () => named('.rules__item-summary', ruleText))
     one('.compose__close').click()
