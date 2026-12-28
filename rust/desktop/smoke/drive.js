@@ -241,9 +241,21 @@
     await until('the app in the sidebar', () => named('.sidebar__label', 'Notes'))
   }
 
+  // The server is silent about the last page of this folder: without the button it never ends.
+  async function stopDownload() {
+    await until('the progress of the download', () =>
+      /me@example\.test · Letters, folder \d of \d · 200 messages/.test(
+        one('.sync-progress__label')?.textContent
+      )
+    )
+    one('.sync-progress__cancel').click()
+    await until('the download to stop', () => !one('.sync-progress'))
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
+    await stopDownload()
     await until('the exported theme', () => document.documentElement.dataset.theme === 'dark')
 
     row('Design review').click()
@@ -388,6 +400,9 @@
       list.value = [...list.options].find((e) => e.textContent === text).value
       list.dispatchEvent(new Event('change', { bubbles: true }))
     }
+    // Mail that was moved meanwhile asked for a new pass, and it went on where the first stopped.
+    await type('input[aria-label="Search mail"]', 'beginning')
+    await showing('The beginning')
     await type('input[aria-label="Search mail"]', 'plan')
     await until('the filters', () => one('.inbox-filters'))
     choose('Look for', 'Files')

@@ -37,6 +37,8 @@ pub struct ImapState {
     pub folders: Vec<FakeFolder>,
     /// Cut the connection once, at the first command that starts with this text.
     pub cut: Option<(&'static str, Cut)>,
+    /// Leave the first command that starts with this text without an answer, and stay connected.
+    pub stall: Option<&'static str>,
     /// Answer NO to commands that start with this text.
     pub refuse: Option<&'static str>,
     /// Commands received, without the tag and without sign-in secrets.
@@ -135,6 +137,7 @@ impl FakeImap {
             capabilities: vec!["IMAP4rev1", "IDLE", "MOVE", "UIDPLUS", "CONDSTORE"],
             folders: Vec::new(),
             cut: None,
+            stall: None,
             refuse: None,
             log: Vec::new(),
             connections: 0,
@@ -202,7 +205,7 @@ impl Connection {
             let (tag, command) = line.split_once(' ')?;
             let (tag, command) = (tag.to_owned(), command.to_owned());
             let secret = command.starts_with("LOGIN") || command.starts_with("AUTHENTICATE");
-            let (cut, refuse) = {
+            let (cut, stall, refuse) = {
                 let mut state = self.state.lock().expect("state");
                 state.log.push(match secret {
                     true => "SIGN-IN".into(),
@@ -212,9 +215,15 @@ impl Connection {
                 if hit.is_some() {
                     state.cut = None;
                 }
+                let stall = state.stall.take_if(|at| command.starts_with(*at)).is_some();
                 let refuse = state.refuse.is_some_and(|at| command.starts_with(at));
-                (hit.map(|(_, when)| when), refuse)
+                (hit.map(|(_, when)| when), stall, refuse)
             };
+            if stall {
+                // Only the client can end this.
+                self.wire.line().await;
+                return None;
+            }
             if cut == Some(Cut::Before) {
                 return None;
             }

@@ -91,6 +91,14 @@ async fn servers() -> Servers {
         notes.expect("just delivered").structure = Some(
             r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 19 1 NIL NIL NIL NIL)("TEXT" "PLAIN" ("NAME" "plan.txt") NIL NIL "7BIT" 16 1 NIL ("ATTACHMENT" ("FILENAME" "plan.txt")) NIL NIL) "MIXED" ("BOUNDARY" "b") NIL NIL NIL)"#.into(),
         );
+        // One message more than a page. The page with the oldest one never comes, so that there
+        // is a download to stop; a later pass brings it.
+        state.add_folder("Letters", "");
+        state.deliver("Letters", mail("The beginning", "", "The oldest letter."));
+        for number in 1..=200 {
+            state.deliver("Letters", mail(&format!("Letter {number}"), "", "Hello."));
+        }
+        state.stall = Some("UID FETCH 1 (UID FLAGS");
     }
     Servers { imap, smtp, pop3 }
 }
