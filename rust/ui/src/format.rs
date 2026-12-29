@@ -305,6 +305,23 @@ pub fn sender(row: &InboxRow) -> String {
     person(&row.from_name, &row.from_address)
 }
 
+/// Who a row of the list is about: the sender, or the people your own message goes to.
+pub fn correspondent(row: &InboxRow) -> String {
+    match row.to.as_deref() {
+        None => sender(row),
+        Some([]) => "(no recipient)".into(),
+        Some(people) => format!("To {}", people.join(", ")),
+    }
+}
+
+/// The letter for the avatar of that row.
+pub fn row_initial(row: &InboxRow) -> String {
+    match row.to.as_deref() {
+        None => initial(&sender(row)),
+        Some(people) => initial(people.first().map_or("", String::as_str)),
+    }
+}
+
 pub fn person(name: &Option<String>, address: &Option<String>) -> String {
     let name = filled(name).or_else(|| filled(address));
     name.unwrap_or("(unknown sender)").to_owned()

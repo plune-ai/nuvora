@@ -47,7 +47,7 @@ impl MailStore {
             ],
             |row| {
                 Ok(InboxRow {
-                    highlight: row.get(13)?,
+                    highlight: row.get(14)?,
                     ..inbox_row(row)?
                 })
             },

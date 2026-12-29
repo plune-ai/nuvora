@@ -14,6 +14,9 @@ pub struct InboxRow {
     pub subject: Option<String>,
     pub from_name: Option<String>,
     pub from_address: Option<String>,
+    /// Only for mail in Sent and Drafts: the names of the people it goes to, or their addresses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Vec<String>>,
     pub date: Option<i64>,
     pub seen: bool,
     pub flagged: bool,

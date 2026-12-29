@@ -106,7 +106,16 @@ fn every_lane_shows_its_own_mail_and_counts_it() {
             ..Flags::default()
         };
     };
-    let sent = [mail(1, "question", seen), mail(2, "unanswered", seen)];
+    let to_two = |envelope: &mut Envelope| {
+        seen(envelope);
+        let person = |name: Option<&str>, address: &str| Address {
+            name: name.map(Into::into),
+            address: address.into(),
+        };
+        let people = [person(Some("Ann"), "ann@x"), person(None, "bob@x")];
+        envelope.headers.to.extend(people);
+    };
+    let sent = [mail(1, "question", seen), mail(2, "unanswered", to_two)];
     fill(&mut store, mine, "Sent", Some(FolderRole::Sent), &sent);
     let drafts = [mail(1, "draft", seen)];
     fill(
@@ -151,6 +160,15 @@ fn every_lane_shows_its_own_mail_and_counts_it() {
         assert_eq!(subjects(&lane(name)), expected, "{name:?}");
     }
     assert_eq!(lane(Lane::Inbox).len(), 6);
+    // Your own mail says who it goes to; mail from others does not.
+    let to = |name| lane(name).remove(0).to;
+    let people = vec!["Ann".to_owned(), "bob@x".to_owned()];
+    assert_eq!(to(Lane::Waiting), Some(people.clone()));
+    assert_eq!((to(Lane::Drafts), to(Lane::Mentions)), (Some(vec![]), None));
+    let found = store
+        .search_messages("unanswered", &Default::default())
+        .unwrap();
+    assert_eq!(found[0].to, Some(people));
 
     let counts = store.lane_counts(DAY).unwrap();
     assert_eq!(counts.len(), Lane::ALL.len());

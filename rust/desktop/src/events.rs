@@ -231,6 +231,7 @@ mod tests {
             subject: Some(subject.into()),
             from_name: name.map(Into::into),
             from_address: Some("ann@example.test".into()),
+            to: None,
             date: None,
             seen: false,
             flagged: false,

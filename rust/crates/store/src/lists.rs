@@ -1,7 +1,10 @@
 //! What the interface lists: the inbox, folders, labels and smart lanes, and the sidebar.
 
 use crate::{MailStore, StoreError};
-use nuvora_core::view::{InboxRow, Lane, MailAccount, MailFolder, MailLabel};
+use nuvora_core::{
+    Address,
+    view::{InboxRow, Lane, MailAccount, MailFolder, MailLabel},
+};
 use rusqlite::{Row, params};
 use std::collections::BTreeMap;
 
@@ -72,7 +75,9 @@ pub(crate) const COLUMNS: &str =
     "m.id, m.account_id, m.thread_id, m.subject, m.from_name, m.from_address,
     m.date, m.seen, m.flagged, m.has_attachments, m.snippet, m.snooze_until,
     (SELECT json_group_array(l.name ORDER BY l.name) FROM message_labels ml
-         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = m.id)";
+         JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = m.id),
+    (SELECT coalesce(m.to_addresses, '[]') FROM folders own
+         WHERE own.id = m.folder_id AND own.role IN ('sent', 'drafts'))";
 pub(crate) const MAIL: &str =
     "messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id";
 const INBOX: &str = "f.name = 'INBOX' AND m.snooze_until IS NULL";
@@ -330,8 +335,21 @@ impl MailStore {
     }
 }
 
+fn recipients(list: &str) -> Vec<String> {
+    // Imported mail has a plain list here instead of JSON.
+    let Ok(people) = serde_json::from_str::<Vec<Address>>(list) else {
+        return vec![list.to_owned()];
+    };
+    let name = |person: Address| {
+        let name = person.name.filter(|name| !name.trim().is_empty());
+        name.unwrap_or(person.address)
+    };
+    people.into_iter().map(name).collect()
+}
+
 pub(crate) fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
     let labels: String = row.get(12)?;
+    let to: Option<String> = row.get(13)?;
     Ok(InboxRow {
         id: row.get(0)?,
         account_id: row.get(1)?,
@@ -339,6 +357,7 @@ pub(crate) fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
         subject: row.get(3)?,
         from_name: row.get(4)?,
         from_address: row.get(5)?,
+        to: to.map(|list| recipients(&list)),
         date: row.get(6)?,
         seen: row.get(7)?,
         flagged: row.get(8)?,

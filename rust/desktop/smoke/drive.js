@@ -393,6 +393,8 @@
     // Sending waits for the undo time; then the copy goes to the Sent folder.
     await openFolder('Sent')
     await showing('Smoke answer')
+    const whom = row('Smoke answer').querySelector('.msg-row__sender').textContent
+    if (!whom.startsWith('To ')) throw new Error(`a sent message is shown as from ${whom}`)
 
     await openTab('General')
     await click('the system theme', () => themeButton('System'))

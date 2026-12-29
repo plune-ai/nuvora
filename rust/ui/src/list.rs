@@ -248,7 +248,7 @@ fn Row(
             parts.push("Starred".to_owned());
         }
         parts.extend([
-            get(format::sender)(),
+            get(format::correspondent)(),
             get(|row| format::subject(&row.subject))(),
         ]);
         parts.extend(time());
@@ -372,7 +372,7 @@ fn Row(
         >
             <span class="msg-row__face">
                 <span class="msg-row__avatar" style=colour aria-hidden="true">
-                    {get(|row| format::initial(&format::sender(row)))}
+                    {get(format::row_initial)}
                 </span>
                 <Show when=move || sorting.get()>
                 <input
@@ -398,7 +398,7 @@ fn Row(
                     <Show when=move || !seen.get()>
                         <span class="msg-row__dot"></span>
                     </Show>
-                    <span class="msg-row__sender">{get(format::sender)}</span>
+                    <span class="msg-row__sender">{get(format::correspondent)}</span>
                     <Show when=move || flagged.get()>
                         <Glyph icon=Icon::Star size=13 class="msg-row__star" />
                     </Show>
