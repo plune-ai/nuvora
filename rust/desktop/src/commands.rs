@@ -469,7 +469,8 @@ async fn save_as(window: &WebviewWindow, name: &str, content: &[u8]) -> Result<S
     })
 }
 
-/// A name without anything that is a path or a control character on some system.
+/// A name without anything that is a path or a control character on some system. Windows also
+/// takes no dot or space at the end, and some names are devices there.
 fn file_name(name: &str) -> String {
     let clean: String = name
         .chars()
@@ -480,8 +481,26 @@ fn file_name(name: &str) -> String {
         })
         .take(120)
         .collect();
-    let clean = clean.trim().trim_start_matches('.');
-    if clean.is_empty() { "message" } else { clean }.to_owned()
+    let clean = clean.trim_start().trim_start_matches('.');
+    let clean = clean.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    match clean {
+        "" => "message".into(),
+        clean if is_device(clean) => format!("_{clean}"),
+        clean => clean.into(),
+    }
+}
+
+/// `CON`, `nul.txt` and the like.
+fn is_device(name: &str) -> bool {
+    let name = name.split('.').next().unwrap_or_default();
+    let name = name.trim_end().to_ascii_uppercase();
+    let port = name.strip_prefix("COM").or(name.strip_prefix("LPT"));
+    let port = port.is_some_and(|port| {
+        let mut port = port.chars();
+        let number = port.next().is_some_and(|c| "123456789¹²³".contains(c));
+        number && port.next().is_none()
+    });
+    port || matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
 #[tauri::command]
@@ -1414,4 +1433,28 @@ pub async fn network_changed(mail: State<'_, Mail>, online: bool) -> Result<Rear
         mail.engine.reconnect();
     }
     Ok(Rearmed { rearmed: online })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_name;
+
+    #[test]
+    fn a_file_gets_a_name_that_every_system_takes() {
+        for (name, clean) in [
+            ("Звіт за грудень.pdf", "Звіт за грудень.pdf"),
+            ("Re: a/b\\c \"d\"?\n", "Re_ a_b_c _d___"),
+            ("..hidden", "hidden"),
+            (" report. . ", "report"),
+            ("...", "message"),
+            ("aux.txt", "_aux.txt"),
+            ("Con", "_Con"),
+            ("NUL.tar.gz", "_NUL.tar.gz"),
+            ("com¹", "_com¹"),
+            ("Contract.txt", "Contract.txt"),
+            ("COM10", "COM10"),
+        ] {
+            assert_eq!(file_name(name), clean, "{name:?}");
+        }
+    }
 }
