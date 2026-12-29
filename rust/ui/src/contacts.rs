@@ -55,6 +55,17 @@ fn typing(field: &str) -> (&str, &str) {
     field.split_at(at)
 }
 
+/// The field after a choice: `entries` in the place of what was typed. Somebody of a group may be
+/// there already.
+fn completed(field: &str, mut entries: Vec<String>) -> String {
+    let before = typing(field).0.trim_end();
+    let there = draft::recipients(before);
+    entries.retain(|entry| !there.contains(entry));
+    let gap = if before.is_empty() { "" } else { " " };
+    let entries = entries.iter().map(|entry| format!("{entry}, "));
+    format!("{before}{gap}{}", entries.collect::<String>())
+}
+
 /// Groups first, then people: those whose name or address starts with the text, and among them
 /// those who write most.
 fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
@@ -128,15 +139,9 @@ pub fn Recipients(
         at.set(None);
     };
     let open = Memo::new(move |_| !suggestions.with(Vec::is_empty));
-    let choose = move |mut entries: Vec<String>| {
+    let choose = move |entries: Vec<String>| {
         if let Some(field) = field.get_untracked() {
-            let before = field.value();
-            let before = typing(&before).0.trim_end();
-            let gap = if before.is_empty() { "" } else { " " };
-            // Somebody of a group may be there already.
-            entries.retain(|entry| !before.contains(entry.as_str()));
-            let entries = entries.iter().map(|entry| format!("{entry}, "));
-            let value = format!("{before}{gap}{}", entries.collect::<String>());
+            let value = completed(&field.value(), entries);
             field.set_value(&value);
             draft.update(|draft| set(draft, value));
         }
@@ -635,5 +640,17 @@ mod tests {
         let entries = ["Ann <ann@example.test>", "Анна Коваль <k@example.test>"];
         assert_eq!(group.entries, entries);
         assert_eq!(typing("a@b.c; d"), ("a@b.c;", " d"));
+    }
+
+    #[test]
+    fn a_chosen_person_is_added_unless_already_there() {
+        let chosen = |field: &str| completed(field, vec!["ann@x.test".into(), "bo@x.test".into()]);
+        assert_eq!(chosen("a"), "ann@x.test, bo@x.test, ");
+        // A longer address that ends the same way is another person.
+        assert_eq!(
+            chosen("joann@x.test, a"),
+            "joann@x.test, ann@x.test, bo@x.test, "
+        );
+        assert_eq!(chosen("ann@x.test, a"), "ann@x.test, bo@x.test, ");
     }
 }
