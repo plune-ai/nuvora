@@ -62,12 +62,19 @@ pub fn save_app(host: AppHandle, mail: State<'_, Mail>, mut app: WebApp) -> Resu
     }
     app.url = address(&app.url)?.into();
     app.icon = app.icon.trim().into();
+    let address = || {
+        let apps = mail.engine.store(|store| store.web_apps()).map_err(text)?;
+        let known = apps.into_iter().find(|known| known.id == app.id);
+        Ok::<_, String>(known.map(|known| known.url))
+    };
+    let before = address()?;
     mail.engine
         .store(|store| store.save_web_app(&app))
         .map_err(text)?;
+    let moved = address()? != before;
     match app.id {
-        // It must not go on running where nobody can reach it.
-        Some(id) if !app.enabled => close(&host, &id),
+        // It must not go on running where nobody can reach it, or at the old address.
+        Some(id) if !app.enabled || moved => close(&host, &id),
         _ => Ok(()),
     }
 }
