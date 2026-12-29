@@ -24,6 +24,9 @@ pub struct InboxRow {
     pub snippet: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snooze_until: Option<i64>,
+    /// Your own message: when to remind about it if nobody replies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind_at: Option<i64>,
     pub labels: Vec<String>,
     /// Only in search results: the text around the match, with `<mark>` and `</mark>` around the
     /// found words. Everything else in it is the sender's text, so it is never HTML.

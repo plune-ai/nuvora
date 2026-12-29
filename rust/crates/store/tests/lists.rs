@@ -359,3 +359,56 @@ fn a_message_that_gmail_has_in_several_folders_is_shown_once() {
         [all[1]]
     );
 }
+
+#[test]
+fn a_message_without_a_reply_comes_back_until_somebody_replies() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let sent = Some(FolderRole::Sent);
+    // Set while the message is written: its copy in Sent comes later.
+    store.set_follow_up(mine, "<quote@x>", Some(500)).unwrap();
+    assert!(store.take_due_follow_ups(900).unwrap().is_empty());
+    let page = [mail(1, "quote", |_| {}), mail(2, "visit", |_| {})];
+    let ids = fill(&mut store, mine, "Sent", sent, &page);
+    let news = [mail(9, "news", |_| {})];
+    let inbox = fill(&mut store, mine, "INBOX", None, &news);
+    store.rebuild_threads(mine).unwrap();
+    assert!(store.remind_about(ids[1], Some(1000)).unwrap());
+    assert!(
+        !store.remind_about(inbox[0], Some(1000)).unwrap(),
+        "not yours"
+    );
+
+    let due = |store: &MailStore, now| store.take_due_follow_ups(now).unwrap();
+    let shown = |store: &MailStore| {
+        let rows = store.list_inbox(None).unwrap();
+        subjects(&rows).join(", ")
+    };
+    assert!(due(&store, 499).is_empty());
+    assert_eq!(shown(&store), "news");
+    assert_eq!(subjects(&due(&store, 999)), ["quote"]);
+    assert!(due(&store, 999).is_empty(), "told once");
+    assert_eq!(
+        shown(&store),
+        "quote, news",
+        "it is older, and stands first"
+    );
+    assert_eq!(store.list_inbox(None).unwrap()[0].remind_at, Some(500));
+
+    // Later, then due again.
+    assert!(store.remind_about(ids[0], Some(2000)).unwrap());
+    assert_eq!(shown(&store), "news");
+    assert_eq!(subjects(&due(&store, 2000)), ["quote", "visit"]);
+
+    // No longer waiting for one, and a reply to the other.
+    assert!(store.remind_about(ids[1], None).unwrap());
+    assert_eq!(shown(&store), "quote, news");
+    let reply = mail(10, "re", |m| {
+        m.headers.in_reply_to = Some("<quote@x>".into());
+    });
+    fill(&mut store, mine, "INBOX", None, &[news[0].clone(), reply]);
+    store.rebuild_threads(mine).unwrap();
+    assert_eq!(shown(&store), "re, news");
+    assert!(due(&store, 9000).is_empty());
+    assert_eq!(store.message_row(ids[0]).unwrap().unwrap().remind_at, None);
+}

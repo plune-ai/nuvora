@@ -238,6 +238,7 @@ mod tests {
             has_attachments: false,
             snippet: None,
             snooze_until: None,
+            remind_at: None,
             labels: Vec::new(),
             highlight: None,
         }

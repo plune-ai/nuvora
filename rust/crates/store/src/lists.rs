@@ -77,7 +77,9 @@ pub(crate) const COLUMNS: &str =
     (SELECT json_group_array(l.name ORDER BY l.name) FROM message_labels ml
          JOIN labels l ON l.id = ml.label_id WHERE ml.message_id = m.id),
     (SELECT coalesce(m.to_addresses, '[]') FROM folders own
-         WHERE own.id = m.folder_id AND own.role IN ('sent', 'drafts'))";
+         WHERE own.id = m.folder_id AND own.role IN ('sent', 'drafts')),
+    (SELECT r.remind_at FROM follow_ups r JOIN folders own ON own.id = m.folder_id
+         WHERE r.account_id = m.account_id AND r.message_id = m.message_id AND own.role = 'sent')";
 pub(crate) const MAIL: &str =
     "messages m JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id";
 const INBOX: &str = "f.name = 'INBOX' AND m.snooze_until IS NULL";
@@ -90,7 +92,7 @@ pub(crate) const BEST: &str =
     "f.name <> 'INBOX', coalesce(f.role IN ('archive', 'junk', 'trash'), 0), m.id";
 /// A draft reply is yours, not an answer. The same message filed in two folders is no answer
 /// to itself either.
-const WAITING: &str = "f.role = 'sent' AND NOT EXISTS (
+pub(crate) const WAITING: &str = "f.role = 'sent' AND NOT EXISTS (
     SELECT 1 FROM messages r JOIN folders rf ON rf.id = r.folder_id
     WHERE r.thread_id = m.thread_id AND r.deleted = 0
         AND (rf.role IS NULL OR rf.role NOT IN ('sent', 'drafts'))
@@ -210,7 +212,11 @@ impl MailStore {
         if lane == Lane::Attachments {
             condition = once(&format!("{MAIL} WHERE m.deleted = 0 AND {condition}"), BEST);
         }
-        self.rows(&condition, order, [account])
+        let mut rows = self.rows(&condition, order, [account])?;
+        if lane == Lane::Inbox {
+            rows.splice(0..0, self.unanswered(account)?);
+        }
+        Ok(rows)
     }
 
     // ponytail: one scan over all mail per sidebar refresh. Partial indexes per lane if a
@@ -282,7 +288,7 @@ impl MailStore {
         )
     }
 
-    fn rows(
+    pub(crate) fn rows(
         &self,
         condition: &str,
         order: &str,
@@ -364,6 +370,7 @@ pub(crate) fn inbox_row(row: &Row<'_>) -> rusqlite::Result<InboxRow> {
         has_attachments: row.get(9)?,
         snippet: row.get(10)?,
         snooze_until: row.get(11)?,
+        remind_at: row.get(14)?,
         labels: serde_json::from_str(&labels).unwrap_or_default(),
         highlight: None,
     })

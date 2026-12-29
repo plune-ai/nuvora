@@ -8,6 +8,7 @@ mod backup;
 mod bodies;
 mod calendar;
 mod contacts;
+mod follow_ups;
 mod lists;
 mod mailbox;
 mod outbox;
@@ -119,6 +120,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "held_moves",
         include_str!("../migrations/023_held_moves.sql"),
     ),
+    (
+        "follow_ups",
+        include_str!("../migrations/024_follow_ups.sql"),
+    ),
 ];
 /// The first ones, which a database of the earlier app has too.
 const LEGACY: usize = 17;
@@ -224,7 +229,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 23);
+        assert_eq!(verify_shipped_schema().unwrap(), 24);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],
