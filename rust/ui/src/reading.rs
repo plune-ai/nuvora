@@ -217,7 +217,7 @@ fn Entry(
                 {chips}
             </button>
             <Show when=move || expanded.get()>
-                <Content mail id from=from.get_value() to account labels follow />
+                <Content mail id date=row.date from=from.get_value() to account labels follow />
             </Show>
         </article>
     }
@@ -360,6 +360,7 @@ fn Silence(mail: Mail, id: i64, follow: FollowUp) -> impl IntoView {
 fn Content(
     mail: Mail,
     id: i64,
+    date: Option<i64>,
     from: Option<String>,
     to: RwSignal<Vec<Address>>,
     account: i64,
@@ -397,7 +398,7 @@ fn Content(
             };
             // Printing shows the images that are on screen, and no others.
             let trusted = from.as_deref().is_some_and(privacy::is_trusted);
-            let images = RwSignal::new(trusted || privacy::is_shown(id));
+            let images = RwSignal::new(trusted || privacy::is_shown(id, date));
             let words = speed::words(body.body_text.as_deref().unwrap_or_default());
             let invitation = calendar_file(&body.attachments);
             let files = body.attachments.clone();
@@ -412,7 +413,7 @@ fn Content(
                 <div class="thread-msg__content">
                     {follow.map(|follow| view! { <Silence mail id follow /> })}
                     <Actions mail id words images account labels follow />
-                    <Frame body from=from.clone() images />
+                    <Frame body date from=from.clone() images />
                     {invitation.map(|file| view! { <InviteCard mail file /> })}
                     {files}
                     {notice.map(|text| view! { <p class="thread-msg__notice">{text}</p> })}
@@ -518,7 +519,12 @@ fn Actions(
 /// The message itself, in a frame that can run nothing and reach nothing. A link asks for a new
 /// window, and the host opens it in the browser instead.
 #[component]
-fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> impl IntoView {
+fn Frame(
+    body: MessageBody,
+    date: Option<i64>,
+    from: Option<String>,
+    images: RwSignal<bool>,
+) -> impl IntoView {
     let id = body.id;
     // A comma would add a second address to the stored list.
     let from = from.filter(|from| !from.trim().is_empty() && !from.contains(','));
@@ -546,7 +552,7 @@ fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> imp
                             type="button"
                             class="msg-body__show"
                             on:click=move |_| {
-                                privacy::show(id);
+                                privacy::show(id, date);
                                 images.set(true);
                             }
                         >

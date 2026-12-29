@@ -29,12 +29,18 @@ fn set(key: &str, value: String, on: bool) {
     }
 }
 
-pub fn is_shown(message: i64) -> bool {
-    list(SHOWN).contains(&message.to_string())
+/// The number of a deleted message goes to the next new one. That one has another time, and must
+/// not load its pictures unasked.
+fn key(message: i64, date: Option<i64>) -> String {
+    format!("{message}@{}", date.unwrap_or_default())
 }
 
-pub fn show(message: i64) {
-    set(SHOWN, message.to_string(), true);
+pub fn is_shown(message: i64, date: Option<i64>) -> bool {
+    list(SHOWN).contains(&key(message, date))
+}
+
+pub fn show(message: i64, date: Option<i64>) {
+    set(SHOWN, key(message, date), true);
 }
 
 pub fn is_trusted(address: &str) -> bool {
@@ -55,4 +61,15 @@ pub fn blocked(trackers: &Trackers) -> String {
     let hosts = trackers.hosts.iter().map(String::as_str);
     let hosts = hosts.collect::<Vec<_>>().join(", ");
     format!("Blocked {pixels} ({hosts}). Images would tell the sender that you opened this mail.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_message_with_an_old_number_is_not_shown() {
+        assert_eq!(key(7, Some(1)), key(7, Some(1)));
+        assert_ne!(key(7, Some(1)), key(7, Some(2)));
+    }
 }

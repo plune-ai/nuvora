@@ -13,6 +13,7 @@ pub(crate) struct ThreadInput {
     pub message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
+    pub from: Option<String>,
     pub subject: Option<String>,
     pub date: Option<i64>,
     pub seen: bool,
@@ -27,7 +28,8 @@ impl MailStore {
         let tx = self.db.transaction()?;
         let messages: Vec<ThreadInput> = tx
             .prepare(
-                "SELECT id, message_id, in_reply_to, reference_ids, subject, date, seen, thread_id
+                "SELECT id, message_id, in_reply_to, reference_ids, subject, date, seen, thread_id,
+                     lower(from_address)
                  FROM messages WHERE account_id = ?1 ORDER BY id",
             )?
             .query_map([account], |row| {
@@ -40,6 +42,7 @@ impl MailStore {
                     date: row.get(5)?,
                     seen: row.get(6)?,
                     thread: row.get(7)?,
+                    from: row.get(8)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -151,10 +154,27 @@ pub(crate) fn group(messages: &[ThreadInput]) -> Vec<Vec<usize>> {
     for bucket in by_subject.values_mut() {
         let date = |index: usize| messages[index].date.unwrap_or(0);
         bucket.sort_by_key(|index| date(*index));
-        for pair in bucket.windows(2) {
-            if date(pair[1]).saturating_sub(date(pair[0])) <= SUBJECT_WINDOW_MS {
-                sets.union(pair[0], pair[1]);
+        // Two people who both write "Invoice" are not in one conversation. A reply belongs to
+        // what came before it, and anything else only to mail of the same sender.
+        let (mut last, mut last_from) = (None, HashMap::<&str, usize>::new());
+        for &index in bucket.iter() {
+            let subject = messages[index]
+                .subject
+                .as_deref()
+                .unwrap_or_default()
+                .trim();
+            let from = messages[index].from.as_deref();
+            let own = from.and_then(|from| last_from.insert(from, index));
+            let before = match without_prefixes(subject).len() < subject.len() {
+                true => last,
+                false => own,
+            };
+            if let Some(before) = before
+                && date(index).saturating_sub(date(before)) <= SUBJECT_WINDOW_MS
+            {
+                sets.union(before, index);
             }
+            last = Some(index);
         }
     }
 
@@ -177,8 +197,8 @@ fn bare_id(id: &str) -> Option<&str> {
     (!id.is_empty()).then_some(id)
 }
 
-/// Drop reply and forward prefixes (`Re:`, `Fwd:`, `Re[2]:`), case and extra spaces.
-fn normalize_subject(subject: &str) -> String {
+/// The subject after `Re:`, `Fwd:`, `Re[2]:` and the like.
+fn without_prefixes(subject: &str) -> &str {
     let mut rest = subject.trim();
     while let Some((prefix, tail)) = rest.split_once(':') {
         let prefix = prefix.trim_end();
@@ -200,7 +220,13 @@ fn normalize_subject(subject: &str) -> String {
         }
         rest = tail.trim_start();
     }
-    rest.split_whitespace()
+    rest
+}
+
+/// Drop the prefixes, case and extra spaces.
+fn normalize_subject(subject: &str) -> String {
+    without_prefixes(subject)
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
@@ -235,6 +261,7 @@ mod tests {
         ThreadInput {
             message_id: (!id.is_empty()).then(|| format!("<{id}>")),
             in_reply_to: (!reply_to.is_empty()).then(|| format!("<{reply_to}>")),
+            from: Some("ann@x".into()),
             subject: Some(subject.into()),
             date: Some(day * 24 * 60 * 60 * 1000),
             ..ThreadInput::default()
@@ -256,6 +283,25 @@ mod tests {
             group(&messages),
             [vec![0, 1, 2, 4], vec![3], vec![5], vec![6]]
         );
+    }
+
+    #[test]
+    fn strangers_with_the_same_subject_stay_apart() {
+        let from = |from: &str, subject, day| ThreadInput {
+            from: Some(from.into()),
+            ..message("", "", subject, day)
+        };
+        let messages = [
+            from("ann@x", "Invoice", 0),
+            from("bo@x", "Invoice", 1),
+            from("ann@x", "invoice", 2),
+            from("cy@x", "Re: Invoice", 3),
+            ThreadInput {
+                from: None,
+                ..message("", "", "Invoice", 3)
+            },
+        ];
+        assert_eq!(group(&messages), [vec![0, 2, 3], vec![1], vec![4]]);
     }
 
     #[test]
