@@ -1662,9 +1662,37 @@ p.rules__status {
   background: var(--nv-hover);
 }
 
-.thread-msg__sender {
+/* The head of the open message: who, to whom, and when at the right edge. */
+.thread-msg--open .thread-msg__header {
+  align-items: center;
+  gap: 12px;
+}
+
+.thread-msg--open .thread-msg__who {
+  flex: 1 1 auto;
+}
+
+.thread-msg__who {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.thread-msg__sender {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 600;
+}
+
+.thread-msg__people {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--nv-text-muted);
+  font-size: 12px;
 }
 
 .thread-msg__time {

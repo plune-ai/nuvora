@@ -421,6 +421,7 @@ pub async fn message_body(
             .as_deref()
             .map(nuvora_mime::trackers)
             .unwrap_or_default(),
+        to: message.to,
         body_unavailable: message.fetched && message.html.is_none() && message.text.is_none(),
         body_html,
         body_text: message.text,

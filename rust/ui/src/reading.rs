@@ -15,7 +15,10 @@ use crate::{
     writing::Summary,
 };
 use leptos::{prelude::*, task::spawn_local};
-use nuvora_core::view::{AttachmentMeta, InboxRow, MessageBody};
+use nuvora_core::{
+    Address,
+    view::{AttachmentMeta, InboxRow, MessageBody},
+};
 
 #[component]
 pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
@@ -127,7 +130,26 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
     let id = row.id;
     let expanded = Memo::new(move |_| open.get() == Some(id));
     let date = row.date.map(Local::at);
-    let time = move || date.map(|date| format::message_time(date, Local::at(mail.now.get())));
+    let time = move || {
+        let now = Local::at(mail.now.get());
+        date.map(|date| match expanded.get() {
+            true => format::day_and_time(date, now),
+            false => format::message_time(date, now),
+        })
+    };
+    // They come with the text.
+    let to = RwSignal::new(Vec::<Address>::new());
+    let address = row.from_address.clone().unwrap_or_default();
+    let people = move || {
+        let parts = [address.clone(), to.with(|to| format::recipients(to))];
+        let parts = parts.into_iter().filter(|part| !part.is_empty());
+        parts.collect::<Vec<_>>().join(" · ")
+    };
+    let sender = format::sender(&row);
+    let face = (
+        format::account_colour(row.account_id),
+        format::initial(&sender),
+    );
     let snippet = row.snippet.clone();
     let collapsed = move || {
         let snippet = snippet.clone().filter(|_| !expanded.get());
@@ -144,8 +166,9 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
         });
     });
     let chips = move || {
+        // The editor under the head of an open message shows them too.
         let labels = labels.get();
-        (!labels.is_empty())
+        (!expanded.get() && !labels.is_empty())
             .then(|| view! { <span class="thread-msg__labels"><Chips labels /></span> })
     };
     view! {
@@ -156,14 +179,32 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
                 aria-expanded=move || expanded.get().to_string()
                 on:click=move |_| open.update(|open| *open = (*open != Some(id)).then_some(id))
             >
-                <span class="thread-msg__sender">{format::sender(&row)}</span>
+                <Show when=move || expanded.get()>
+                    <span class="msg-row__avatar" style=face.0.clone() aria-hidden="true">
+                        {face.1.clone()}
+                    </span>
+                </Show>
+                <span class="thread-msg__who">
+                    <span class="thread-msg__sender">{sender}</span>
+                    <Show when=move || expanded.get()>
+                        <span
+                            class="thread-msg__people"
+                            title=move || {
+                                let to = to.get().into_iter().map(|to| to.address);
+                                to.collect::<Vec<_>>().join(", ")
+                            }
+                        >
+                            {people.clone()}
+                        </span>
+                    </Show>
+                </span>
                 <span class="thread-msg__time">{time}</span>
                 {collapsed}
                 {chips}
             </button>
             <Show when=move || expanded.get()>
                 <LabelEditor mail id account labels />
-                <Content mail id from=from.get_value() />
+                <Content mail id from=from.get_value() to />
             </Show>
         </article>
     }
@@ -238,8 +279,13 @@ fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>)
 }
 
 #[component]
-fn Content(mail: Mail, id: i64, from: Option<String>) -> impl IntoView {
+fn Content(mail: Mail, id: i64, from: Option<String>, to: RwSignal<Vec<Address>>) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
+    Effect::new(move |_| {
+        if let Some(Ok(body)) = body.get() {
+            to.set(body.to);
+        }
+    });
     move || match body.get() {
         None => view! {
             <div class="thread-msg__content thread-msg__content--state" role="status">

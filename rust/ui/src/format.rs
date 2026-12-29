@@ -1,6 +1,9 @@
 //! How values read on screen. No DOM here, so plain tests cover it.
 
-use nuvora_core::view::{CalendarEvent, InboxRow, MailAccount, Rsvp};
+use nuvora_core::{
+    Address,
+    view::{CalendarEvent, InboxRow, MailAccount, Rsvp},
+};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -80,6 +83,29 @@ pub fn message_time(date: Local, now: Local) -> String {
         date.day_month()
     } else {
         format!("{} {}", date.day_month(), date.year)
+    }
+}
+
+/// The day and the time: `Today, 09:05`, `Thu, 3 Dec, 09:05`.
+pub fn day_and_time(date: Local, now: Local) -> String {
+    let day = match now.day_number - date.day_number {
+        0 => "Today".into(),
+        1 => "Yesterday".into(),
+        _ => {
+            let weekday = WEEKDAYS.get(date.weekday as usize).unwrap_or(&"");
+            format!("{weekday}, {}", message_time(date, now))
+        }
+    };
+    format!("{day}, {}", date.time())
+}
+
+/// Two addresses, and how many more there are.
+pub fn recipients(to: &[Address]) -> String {
+    let named: Vec<_> = to.iter().take(2).map(|to| to.address.as_str()).collect();
+    match to.len() {
+        0 => String::new(),
+        all @ 3.. => format!("to {} and {} more", named.join(", "), all - 2),
+        _ => format!("to {}", named.join(", ")),
     }
 }
 
@@ -376,6 +402,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn many_recipients_are_counted() {
+        let to: Vec<_> = ["a@x.test", "b@x.test", "c@x.test", "d@x.test"]
+            .map(|address| Address {
+                name: None,
+                address: address.into(),
+            })
+            .into();
+        assert_eq!(recipients(&to[..0]), "");
+        assert_eq!(recipients(&to[..2]), "to a@x.test, b@x.test");
+        assert_eq!(recipients(&to), "to a@x.test, b@x.test and 2 more");
+    }
+
+    #[test]
     fn next_week_is_the_coming_monday_and_never_today() {
         assert_eq!([0, 1, 2, 6].map(to_monday), [1, 7, 6, 2]);
     }
@@ -398,6 +437,10 @@ mod tests {
         assert_eq!(message_time(now, now), "09:05");
         assert_eq!(message_time(local(2026, 11, 3, 81), now), "3 Dec");
         assert_eq!(message_time(local(2025, 11, 3, -284), now), "3 Dec 2025");
+        assert_eq!(day_and_time(now, now), "Today, 09:05");
+        let day = |year, before| day_and_time(local(year, 11, 3, before), now);
+        assert!(day(2026, 81).ends_with(", 3 Dec, 09:05"));
+        assert!(day(2025, -284).ends_with(", 3 Dec 2025, 09:05"));
         assert_eq!(past_time(now, now), "today at 09:05");
         assert_eq!(past_time(local(2026, 11, 3, 81), now), "on 3 Dec at 09:05");
         let future = |days: i64| future_time(local(2026, 11, 22, 100 + days), now);

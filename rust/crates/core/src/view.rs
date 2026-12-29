@@ -621,6 +621,7 @@ pub struct Trackers {
 #[serde(rename_all = "camelCase")]
 pub struct MessageBody {
     pub id: i64,
+    pub to: Vec<Address>,
     pub body_html: Option<String>,
     pub body_text: Option<String>,
     pub fetched: bool,
