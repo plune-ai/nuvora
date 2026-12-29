@@ -602,8 +602,11 @@
       () => document.activeElement === open() || getComputedStyle(open()).visibility === 'hidden'
     )
     await until('its text', () => one('.thread-msg__actions'))
+    const had = document.activeElement
     press('к', 'KeyR')
-    await until('the reply field', () => one('.inline-reply__text'))
+    await until('the reply field', () => document.activeElement.matches('.inline-reply__text'))
+    press('Escape', 'Escape')
+    await until('the focus to come back', () => document.activeElement === had)
   }
 
   // The queue needs no server: a message is on disk first, and it can be taken back.

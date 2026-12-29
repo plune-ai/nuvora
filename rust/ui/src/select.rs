@@ -303,7 +303,7 @@ fn focus_list() {
 #[component]
 pub fn UndoAction(mail: Mail, undo: Undo) -> impl IntoView {
     let left = undo.until - js_sys::Date::now() as i64;
-    let timer = set_timeout_with_handle(
+    let timer = set_timeout(
         move || mail.undo.set(None),
         Duration::from_millis(left.max(0) as u64),
     );

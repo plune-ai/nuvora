@@ -10,7 +10,7 @@ use crate::{
     format::{self, Local},
     host,
     icons::{Glyph, Icon, IconButton},
-    modal::{Modal, focused},
+    modal::{Modal, focused, return_focus},
     select::{Choice, ContextMenu, Menu, Reminder},
     templates::{insert, point_at},
     writing::{Failure, Writer, joined},
@@ -578,6 +578,7 @@ pub fn QuickReply(
     /// Whether the box is shown.
     open: RwSignal<bool>,
 ) -> impl IntoView {
+    return_focus();
     let field = NodeRef::<html::Textarea>::new();
     let text = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
@@ -831,7 +832,7 @@ pub fn QuickReply(
 #[component]
 pub fn UndoBar(mail: Mail, sent: Leaving) -> impl IntoView {
     let left = RwSignal::new(sent.until - now());
-    let timer = set_interval_with_handle(
+    let timer = set_interval(
         move || {
             left.set(sent.until - now());
             if left.get_untracked() <= 0 {

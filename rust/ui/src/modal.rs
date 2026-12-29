@@ -12,6 +12,23 @@ pub fn focused(element: web_sys::Element) {
     });
 }
 
+/// For a box that is no dialog: when the calling component goes away together with the focus, the
+/// element that had it before gets it back.
+pub fn return_focus() {
+    let before = StoredValue::new_local(document().active_element());
+    on_cleanup(move || {
+        let before = before.try_get_value().flatten();
+        crate::app::soon(move || {
+            // Somebody may have gone on elsewhere meanwhile.
+            let now = document().active_element();
+            let lost = now.is_none_or(|now| now.tag_name() == "BODY");
+            if let Some(before) = before.filter(|_| lost) {
+                let _ = before.unchecked_into::<web_sys::HtmlElement>().focus();
+            }
+        });
+    });
+}
+
 /// The dialog itself, without a look of its own.
 #[component]
 pub fn Dialog(

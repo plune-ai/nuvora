@@ -4,7 +4,7 @@ use crate::{
     app::soon,
     icons::{Glyph, Icon},
 };
-use leptos::{html, leptos_dom::helpers::set_timeout_with_handle, prelude::*};
+use leptos::{html, prelude::*};
 use std::time::Duration;
 use wasm_bindgen::JsCast;
 
@@ -77,6 +77,12 @@ pub fn SpeedReader(words: Vec<Word>, #[prop(into)] leave: Callback<()>) -> impl 
             let _ = dialog.show_modal();
         });
     });
+    // The browser gives the focus back when a dialog closes, not when it is taken away.
+    on_cleanup(move || {
+        if let Some(dialog) = dialog.get_untracked() {
+            dialog.close();
+        }
+    });
     let total = words.len();
     let words = StoredValue::new(words);
     let (at, playing, speed) = (
@@ -92,7 +98,7 @@ pub fn SpeedReader(words: Vec<Word>, #[prop(into)] leave: Callback<()>) -> impl 
         }
         let stay = words.with_value(|words| words.get(now).map(|word| stay(word, speed)));
         let next = move || at.set(now + 1);
-        if let Some(Ok(timer)) = stay.map(|stay| set_timeout_with_handle(next, stay)) {
+        if let Some(Ok(timer)) = stay.map(|stay| set_timeout(next, stay)) {
             on_cleanup(move || timer.clear());
         }
     });
