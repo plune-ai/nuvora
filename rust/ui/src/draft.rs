@@ -247,18 +247,32 @@ impl Draft {
 /// How mail programs know a signature (RFC 3676).
 const SEPARATOR: &str = "\n\n-- \n";
 
+/// A comma inside a quoted name does not end the entry: `"Lee, Bo" <bo@example.test>`.
 pub fn recipients(list: &str) -> Vec<String> {
-    list.split([',', ';', '\n'])
+    let (mut quoted, mut escaped) = (false, false);
+    let ends = move |c: char| {
+        let literal = escaped;
+        escaped = quoted && !literal && c == '\\';
+        quoted ^= c == '"' && !literal;
+        matches!(c, ',' | ';') && !quoted || c == '\n'
+    };
+    list.split(ends)
         .map(str::trim)
         .filter(|address| !address.is_empty())
         .map(str::to_owned)
         .collect()
 }
 
-/// `Ann <ann@example.test>`. A name that would split the list is left out.
+/// `Ann <ann@example.test>`. A name with signs that mean something in an address is quoted, or
+/// the message could not be sent.
 pub fn addresses(list: &[Address]) -> String {
     let one = |person: &Address| match person.name.as_deref().map(str::trim) {
-        Some(name) if !name.is_empty() && !name.contains([',', ';', '\n']) => {
+        Some(name) if !name.is_empty() && !name.contains(char::is_control) => {
+            let special = |c| r#"()<>[]:;@\,""#.contains(c);
+            if name.starts_with('.') || name.contains(special) {
+                let name = name.replace('\\', r"\\").replace('"', r#"\""#);
+                return format!("\"{name}\" <{}>", person.address);
+            }
             format!("{name} <{}>", person.address)
         }
         _ => person.address.clone(),
@@ -367,7 +381,10 @@ mod tests {
 
         // Not to the person who answers, and to nobody twice.
         let all = Draft::answer(original(), Reply::All, None);
-        assert_eq!(all.cc, "bo@example.test, Cy <cy@example.test>");
+        assert_eq!(
+            all.cc,
+            r#""Lee, Bo" <bo@example.test>, Cy <cy@example.test>"#
+        );
 
         // Once more after a message of one's own.
         let mine = ReplyContext {
@@ -387,6 +404,32 @@ mod tests {
         let all = Draft::answer(list, Reply::All, None);
         assert_eq!(all.to, "list@example.test");
         assert!(all.note.is_some());
+    }
+
+    #[test]
+    fn a_name_with_special_signs_stays_one_recipient() {
+        let names = [
+            "Lee, Bo",
+            "Help (EU)",
+            "ann@x.test",
+            r#"Bo \ "B;" Lee"#,
+            ".NET",
+        ];
+        let people = names.map(|name| person(name, "a@example.test"));
+        let entries = recipients(&addresses(&people));
+        // The same texts are read back in the tests of `nuvora-smtp`.
+        let expected = [
+            r#""Lee, Bo" <a@example.test>"#,
+            r#""Help (EU)" <a@example.test>"#,
+            r#""ann@x.test" <a@example.test>"#,
+            r#""Bo \\ \"B;\" Lee" <a@example.test>"#,
+            r#"".NET" <a@example.test>"#,
+        ];
+        assert_eq!(entries, expected);
+        assert_eq!(
+            addresses(&[person("J. Ivaş-Li", "a@x.test")]),
+            "J. Ivaş-Li <a@x.test>"
+        );
     }
 
     #[test]

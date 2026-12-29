@@ -166,3 +166,27 @@ fn mailbox(text: &str) -> Result<Mailbox, ComposeError> {
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_name_is_read_as_it_was_written() {
+        for (text, name) in [
+            (r#""Lee, Bo" <a@example.test>"#, "Lee, Bo"),
+            (r#""Help (EU)" <a@example.test>"#, "Help (EU)"),
+            (r#""ann@x.test" <a@example.test>"#, "ann@x.test"),
+            (r#""Bo \\ \"B;\" Lee" <a@example.test>"#, r#"Bo \ "B;" Lee"#),
+            (r#"".NET" <a@example.test>"#, ".NET"),
+            ("J. Ivaş-Li <a@example.test>", "J. Ivaş-Li"),
+        ] {
+            let person = mailbox(text).unwrap();
+            assert_eq!(person.name.as_deref(), Some(name));
+            assert_eq!(person.email.to_string(), "a@example.test");
+        }
+        // Without quotes it is not clear who is meant: a comma may be missing.
+        assert!(mailbox("Help (EU) <a@example.test>").is_err());
+        assert!(mailbox("ann@x.test Bo <a@example.test>").is_err());
+    }
+}

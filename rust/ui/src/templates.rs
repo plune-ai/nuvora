@@ -39,7 +39,7 @@ fn fields(text: &str) -> Vec<String> {
 /// The name of the only recipient. With several there is no name that is right for all of them.
 fn recipient(to: &str, contacts: &[Contact]) -> Option<String> {
     let [person] = <[String; 1]>::try_from(recipients(to)).ok()?;
-    let (name, address) = match person.split_once('<') {
+    let (name, address) = match person.rsplit_once('<') {
         Some((name, address)) => (name, address.trim_end_matches('>')),
         None => ("", person.as_str()),
     };
@@ -50,8 +50,9 @@ fn recipient(to: &str, contacts: &[Contact]) -> Option<String> {
     };
     let name = Some(name.trim()).filter(|name| !name.is_empty());
     let name = name.or_else(known)?.trim().trim_matches('"').trim();
+    let name = name.replace(r#"\""#, "\"").replace(r"\\", r"\");
     // Many programs give the address as the name.
-    (!name.is_empty() && !name.contains('@')).then(|| name.to_owned())
+    (!name.is_empty() && !name.contains('@')).then_some(name)
 }
 
 impl Draft {
@@ -380,6 +381,10 @@ mod tests {
         }];
         let name = |to| recipient(to, &contacts);
         assert_eq!(name("Bo@example.test").as_deref(), Some("Bo Lee"));
+        assert_eq!(
+            name(r#""Lee, \"Bo\" <EU>" <bo@example.test>"#).as_deref(),
+            Some(r#"Lee, "Bo" <EU>"#)
+        );
         assert_eq!(
             name("\"Ann E\" <ann@example.test>").as_deref(),
             Some("Ann E")
