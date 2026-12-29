@@ -103,8 +103,22 @@ impl Form {
         }
     }
 
-    /// Take over what was found. What a person typed stays.
-    pub fn fill(&mut self, found: &Autoconfig) {
+    /// Take over what was found. What a person typed stays; what was found for the address
+    /// `before` does not.
+    pub fn fill(&mut self, found: &Autoconfig, before: Option<&Autoconfig>) {
+        let blank = Self::default();
+        let old = before.and_then(|before| before.imap.as_ref());
+        if !self.pop3 && old == Some(&self.server(true)) {
+            self.imap_host = blank.imap_host;
+            self.imap_port = blank.imap_port;
+            self.imap_tls = blank.imap_tls;
+        }
+        let old = before.and_then(|before| before.smtp.as_ref());
+        if old == Some(&self.server(false)) {
+            self.smtp_host = blank.smtp_host;
+            self.smtp_port = blank.smtp_port;
+            self.smtp_tls = blank.smtp_tls;
+        }
         // The lists know IMAP servers only.
         if let Some(server) = found.imap.as_ref().filter(|_| !self.pop3)
             && self.imap_host.trim().is_empty()
@@ -380,7 +394,7 @@ mod tests {
         };
         let mut form = form();
         form.set(Field::SmtpHost, String::new());
-        form.fill(&found);
+        form.fill(&found, None);
         assert_eq!(form.text(Field::ImapHost), "imap.example.test");
         assert_eq!(form.text(Field::ImapPort), "993");
         assert_eq!(form.text(Field::SmtpHost), "found.example.test");
@@ -392,6 +406,36 @@ mod tests {
         form.set(Field::ImapPort, "2995".into());
         form.receive_with(false);
         assert_eq!(form.text(Field::ImapPort), "2995");
+    }
+
+    #[test]
+    fn a_corrected_address_does_not_keep_the_servers_of_the_first_one() {
+        let known = |host: &str| {
+            let server = Server {
+                host: host.into(),
+                port: 143,
+                secure: false,
+            };
+            Autoconfig {
+                found: true,
+                imap: Some(server.clone()),
+                smtp: Some(server),
+                ..Autoconfig::default()
+            }
+        };
+        let (first, second) = (known("first.example.test"), known("second.example.test"));
+        let mut form = Form::default();
+        form.fill(&first, None);
+        form.set(Field::SmtpHost, "mine.example.test".into());
+        form.fill(&second, Some(&first));
+        assert_eq!(form.text(Field::ImapHost), "second.example.test");
+        assert_eq!(form.text(Field::SmtpHost), "mine.example.test");
+
+        form.fill(&Autoconfig::default(), Some(&second));
+        assert_eq!(form.text(Field::ImapHost), "");
+        assert_eq!(form.text(Field::ImapPort), "993");
+        assert!(form.imap_tls);
+        assert_eq!(form.text(Field::SmtpHost), "mine.example.test");
     }
 
     #[test]
