@@ -2,7 +2,7 @@
 //! plain tests cover it.
 
 use nuvora_core::{
-    Address, ComposedAttachment, ComposedMessage,
+    Address, ComposedAttachment, ComposedMessage, StoredDraft,
     view::{PickedFile, ReplyContext, Signature, UnsentSend},
 };
 
@@ -25,8 +25,8 @@ pub struct Draft {
     pub remind_at: Option<i64>,
     /// The fields that came with templates and wait for a person: `{month}`.
     pub blanks: Vec<String>,
-    /// The stored draft that a newly saved one replaces.
-    pub origin: Option<i64>,
+    /// The stored draft that this message replaces, saved or sent.
+    pub origin: Option<StoredDraft>,
     /// What a person should know before they go on.
     pub note: Option<&'static str>,
 }
@@ -118,7 +118,10 @@ impl Draft {
                 .map(str::to_owned),
             references: stored.references,
             // Saving must not replace a draft that could not be read whole.
-            origin: (!stored.partial).then_some(id),
+            origin: (!stored.partial).then_some(StoredDraft {
+                id,
+                message_id: stored.message_id,
+            }),
             note: stored.partial.then_some(PARTIAL),
             signature: Signed::Without,
             remind_at: None,
@@ -126,7 +129,7 @@ impl Draft {
         }
     }
 
-    pub fn from_queue(send: UnsentSend, origin: Option<i64>) -> Self {
+    pub fn from_queue(send: UnsentSend) -> Self {
         let message = send.message;
         let file = |file: ComposedAttachment| {
             Some(PickedFile {
@@ -145,7 +148,7 @@ impl Draft {
             files: message.attachments.into_iter().filter_map(file).collect(),
             in_reply_to: message.in_reply_to,
             references: message.references,
-            origin,
+            origin: message.draft,
             note: None,
             signature: Signed::Without,
             remind_at: message.remind_at,
@@ -219,6 +222,7 @@ impl Draft {
             in_reply_to: self.in_reply_to.clone(),
             references: self.references.clone(),
             remind_at: self.remind_at,
+            draft: self.origin.clone(),
             ..ComposedMessage::default()
         }
     }
@@ -461,7 +465,10 @@ mod tests {
         let mut draft = Draft {
             to: "ann@example.test; Bo <bo@example.test>,, ".into(),
             bcc: "cy@example.test".into(),
-            origin: Some(5),
+            origin: Some(StoredDraft {
+                id: 5,
+                message_id: Some("<5@x>".into()),
+            }),
             remind_at: Some(9),
             ..Draft::answer(original(), Reply::Sender, None).with_text(" Yes. ")
         };
@@ -472,17 +479,14 @@ mod tests {
         draft.signature = Signed::Without;
         let message = draft.message(&[]);
         assert_eq!(message.to, ["ann@example.test", "Bo <bo@example.test>"]);
-        let back = Draft::from_queue(
-            UnsentSend {
-                id: 1,
-                account_id: 7,
-                send_at: 0,
-                state: SendState::Scheduled,
-                error: None,
-                message,
-            },
-            Some(5),
-        );
+        let back = Draft::from_queue(UnsentSend {
+            id: 1,
+            account_id: 7,
+            send_at: 0,
+            state: SendState::Scheduled,
+            error: None,
+            message,
+        });
         draft.to = "ann@example.test, Bo <bo@example.test>".into();
         assert_eq!(back, draft);
     }
@@ -490,7 +494,11 @@ mod tests {
     #[test]
     fn a_draft_read_only_in_part_is_not_replaced() {
         let whole = Draft::resume(5, original(), Vec::new());
-        assert_eq!((whole.origin, whole.note), (Some(5), None));
+        let stored = StoredDraft {
+            id: 5,
+            message_id: Some("<2@x>".into()),
+        };
+        assert_eq!((whole.origin, whole.note), (Some(stored), None));
         assert_eq!(whole.subject, "RE: re: Plan");
         assert_eq!(whole.in_reply_to.as_deref(), Some("<1@x>"));
         let partial = ReplyContext {

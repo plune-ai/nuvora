@@ -162,6 +162,18 @@ pub struct ComposedMessage {
     /// itself says nothing about that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remind_at: Option<i64>,
+    /// The stored draft it was written in. That one goes away once the message is sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<StoredDraft>,
+}
+
+/// A draft on the server.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StoredDraft {
+    /// The local number. Another message may have it later, so it is not enough to delete by.
+    pub id: i64,
+    pub message_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

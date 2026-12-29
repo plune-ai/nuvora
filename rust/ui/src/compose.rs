@@ -37,7 +37,6 @@ const TEMPLATES: [&str; 4] = [
 pub struct Leaving {
     id: i64,
     until: i64,
-    origin: Option<i64>,
 }
 
 fn now() -> i64 {
@@ -60,21 +59,17 @@ impl Mail {
         let account = draft.account.ok_or("Choose an account to send from.")?;
         let until = now() + UNDO;
         let id = host::schedule(account, self.finished(draft), until).await?;
-        self.leaving.set(Some(Leaving {
-            id,
-            until,
-            origin: draft.origin,
-        }));
+        self.leaving.set(Some(Leaving { id, until }));
         Ok(())
     }
 
     /// Take a queued message back and open it for writing.
-    fn take_back(self, id: i64, origin: Option<i64>) {
+    fn take_back(self, id: i64) {
         self.run(async move {
             let send = host::take_back(id).await?;
             self.refresh();
             let send = send.ok_or("This message is already on its way.")?;
-            let draft = Draft::from_queue(send, origin);
+            let draft = Draft::from_queue(send);
             self.compose(self.unsigned(draft));
             Ok(())
         });
@@ -131,7 +126,7 @@ enum Busy {
 pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
     let text = NodeRef::<html::Textarea>::new();
     let opened = now();
-    let title = match (draft.origin, draft.in_reply_to.is_some()) {
+    let title = match (&draft.origin, draft.in_reply_to.is_some()) {
         (Some(_), _) => "Edit draft",
         (None, true) => "Reply",
         (None, false) => "New message",
@@ -204,7 +199,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                 Ok(()) => {
                     close();
                     if let (Busy::Saving, Some(old)) = (how, written.origin) {
-                        mail.run(host::delete_draft(old));
+                        mail.run(host::delete_draft(old.id));
                     }
                     if let Some(at) = at {
                         let when = format::future_time(Local::at(at), Local::at(now()));
@@ -860,7 +855,7 @@ pub fn UndoBar(mail: Mail, sent: Leaving) -> impl IntoView {
                 class="undo-bar__btn"
                 on:click=move |_| {
                     mail.leaving.set(None);
-                    mail.take_back(sent.id, sent.origin);
+                    mail.take_back(sent.id);
                 }
             >
                 "Undo"
@@ -936,12 +931,8 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
         )
     });
     // It opens for writing instead of vanishing: this could be its only copy.
-    let back = (send.state != SendState::Sending).then(|| {
-        action(
-            "Take back",
-            Callback::new(move |()| mail.take_back(id, None)),
-        )
-    });
+    let back = (send.state != SendState::Sending)
+        .then(|| action("Take back", Callback::new(move |()| mail.take_back(id))));
     view! {
         <li class="scheduled-row">
             <span

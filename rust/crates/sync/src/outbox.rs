@@ -273,10 +273,29 @@ impl Engine {
                         .await?;
                 }
             }
+            // After the copy, which may need the files of the draft.
+            self.drop_draft(&send.message).await;
             self.store(|store| store.delete_send(send.id))?;
             self.sync(account.id);
         }
         Ok(())
+    }
+
+    /// The draft of a message that was sent. One that is a different message by now stays.
+    // ponytail: without a connection at this moment the draft stays and a person deletes it.
+    pub(crate) async fn drop_draft(&self, message: &ComposedMessage) {
+        let Some(draft) = &message.draft else {
+            return;
+        };
+        let stored = self.store(|store| store.message(draft.id));
+        let same = stored.is_ok_and(|stored| {
+            stored.is_some_and(|stored| {
+                stored.message_id.is_some() && stored.message_id == draft.message_id
+            })
+        });
+        if same {
+            let _ = self.delete_draft(draft.id).await;
+        }
     }
 
     /// Something was put into the outbox: show it, and try to send it.

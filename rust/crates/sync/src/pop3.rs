@@ -54,12 +54,13 @@ impl Engine {
                     store.finish_operation(queued.id)?;
                 }
             }
-            // And there is no Sent folder that needs a copy.
-            for send in store.delivered_sends(account.id)? {
-                store.delete_send(send.id)?;
-            }
             Ok::<_, nuvora_store::StoreError>(())
         })?;
+        // And there is no Sent folder that needs a copy.
+        for send in self.store(|store| store.delivered_sends(account.id))? {
+            self.drop_draft(&send.message).await;
+            self.store(|store| store.delete_send(send.id))?;
+        }
         if !signals.sweep.swap(false, Ordering::Relaxed) {
             return Ok(());
         }

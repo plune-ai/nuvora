@@ -3,7 +3,7 @@
 use nuvora_auth::{Auth, Endpoints, Error as AuthError, Provider, Secret, SecretStore};
 use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{
-    ComposedAttachment, ComposedMessage, FolderRole,
+    ComposedAttachment, ComposedMessage, FolderRole, StoredDraft,
     view::{
         CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
         RuleOperator, RuleValue,
@@ -748,6 +748,35 @@ async fn sent_mail_goes_out_once_and_is_filed() {
     })
     .await;
     assert_eq!(world.imap.state().uids("Drafts").len(), 1);
+
+    // A sent message takes its draft away, but never another message that has the number now.
+    let (id, message_id) = engine.store(|store| {
+        let folder = store.folder_named(account, "Drafts").unwrap().unwrap();
+        let id = store.list_folder(folder.id, ALL).unwrap()[0].id;
+        (id, store.message(id).unwrap().unwrap().message_id)
+    });
+    let finished = |subject: &str, message_id| ComposedMessage {
+        draft: Some(StoredDraft { id, message_id }),
+        ..draft(subject)
+    };
+    assert!(message_id.is_some());
+    for (subject, message_id, left) in [
+        ("other", Some("<other@x>".into()), 1),
+        ("unnamed", None, 1),
+        ("finished", message_id, 0),
+    ] {
+        let sent = engine.send(account, finished(subject, message_id)).await;
+        assert_eq!(sent.unwrap(), SendResult::Sent);
+        until("the message is filed and its draft is looked at", || {
+            engine.store(|store| store.delivered_sends(account).unwrap().is_empty())
+        })
+        .await;
+        assert_eq!(world.imap.state().uids("Drafts").len(), left, "{subject}");
+    }
+    until("the draft is gone here too", || {
+        subjects(&engine, account, "Drafts").is_empty()
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
