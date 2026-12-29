@@ -1,7 +1,7 @@
 //! Contacts in vCard files, versions 2.1 to 4.0: the name, the addresses and the categories. Phone
 //! numbers and the like are carried along as they are.
 
-use crate::lines::{escape, filled, lines, split, value_start};
+use crate::lines::{escape, filled, fold, lines, split, value_start};
 use mail_parser::decoders::charsets::charset_decoder;
 use std::fmt::Write;
 
@@ -120,21 +120,25 @@ fn carried(name: &str, parameters: &[&str], value: &str) -> Option<String> {
 
 /// All cards as one file that other programs read.
 pub fn write_vcards(cards: &[Card]) -> String {
-    let mut file = String::new();
+    let mut text = String::new();
     for card in cards {
         // `N` has to be there in version 3, and nothing here knows which word is the family name.
         let name = escape(card.name.as_deref().unwrap_or(&card.email));
         let _ = write!(
-            file,
+            text,
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{name}\r\nN:;{name};;;\r\nEMAIL:{}\r\n",
             escape(&card.email)
         );
         if !card.categories.is_empty() {
             let names: Vec<_> = card.categories.iter().map(|name| escape(name)).collect();
-            let _ = write!(file, "CATEGORIES:{}\r\n", names.join(","));
+            let _ = write!(text, "CATEGORIES:{}\r\n", names.join(","));
         }
-        file.push_str(&card.details);
-        file.push_str("END:VCARD\r\n");
+        text.push_str(&card.details);
+        text.push_str("END:VCARD\r\n");
+    }
+    let mut file = String::with_capacity(text.len());
+    for line in text.lines() {
+        fold(&mut file, line);
     }
     file
 }
@@ -227,6 +231,19 @@ mod tests {
             parse_vcards(write_vcards(&cards).as_bytes()).0[1].details,
             details[1]
         );
+    }
+
+    #[test]
+    fn a_long_line_is_folded_and_read_whole() {
+        let card = Card {
+            name: Some("Довге ім'я, ".repeat(20).trim().into()),
+            email: "a@example.test".into(),
+            details: format!("NOTE:{}\r\n", "Подзвонити після обіду. ".repeat(20).trim()),
+            ..Card::default()
+        };
+        let file = write_vcards(std::slice::from_ref(&card));
+        assert!(file.split("\r\n").all(|line| line.len() <= 75), "{file}");
+        assert_eq!(parse_vcards(file.as_bytes()).0, [card]);
     }
 
     #[test]

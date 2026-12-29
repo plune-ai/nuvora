@@ -63,6 +63,20 @@ pub fn split(value: &str, separator: Option<char>) -> Vec<String> {
     parts
 }
 
+/// A line has at most 75 bytes. The rest goes on after a space.
+pub fn fold(file: &mut String, line: &str) {
+    let mut width = 0;
+    for c in line.chars() {
+        if width + c.len_utf8() > 74 {
+            file.push_str("\r\n ");
+            width = 1;
+        }
+        file.push(c);
+        width += c.len_utf8();
+    }
+    file.push_str("\r\n");
+}
+
 /// The other way round: text that cannot end its value or its line.
 pub fn escape(text: &str) -> String {
     let text = text.replace('\\', "\\\\").replace(',', "\\,");
