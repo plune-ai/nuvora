@@ -799,6 +799,8 @@ pub enum SendState {
     Waiting,
     /// It is being handed over now.
     Sending,
+    /// Somebody replied before its time, so it was not sent.
+    Answered,
     /// It was not sent, and will not be without a person.
     Failed,
     /// The connection broke at the worst moment: it may have been delivered.

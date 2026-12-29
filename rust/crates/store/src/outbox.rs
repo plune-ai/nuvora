@@ -133,7 +133,7 @@ impl MailStore {
         let mut stmt = self.db.prepare(
             "SELECT id, account_id, coalesce(send_at, 0), status, last_error, payload
              FROM outbox_queue WHERE type = 'send' AND status <> 'delivered'
-             ORDER BY status NOT IN ('failed', 'delivery_unknown'), send_at, id",
+             ORDER BY status NOT IN ('failed', 'delivery_unknown', 'answered'), send_at, id",
         )?;
         let rows = stmt.query_map([], |row| {
             let payload: String = row.get(5)?;
@@ -146,6 +146,7 @@ impl MailStore {
                     "pending" => SendState::Waiting,
                     "claimed_unsent" | "sending" => SendState::Sending,
                     "failed" => SendState::Failed,
+                    "answered" => SendState::Answered,
                     _ => SendState::Unknown,
                 },
                 error: row.get(4)?,
@@ -165,7 +166,7 @@ impl MailStore {
         // The status is checked again: an attempt may have begun a moment ago.
         let removed = self.db.execute(
             "DELETE FROM outbox_queue WHERE id = ?1 AND type = 'send'
-               AND status IN ('scheduled', 'pending', 'failed', 'delivery_unknown')",
+               AND status IN ('scheduled', 'pending', 'failed', 'delivery_unknown', 'answered')",
             [id],
         )?;
         Ok((removed == 1).then_some(send))
@@ -177,7 +178,8 @@ impl MailStore {
         Ok(self.db.execute(
             "UPDATE outbox_queue SET status = 'pending', last_error = NULL,
                  updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?1 AND type = 'send' AND status IN ('failed', 'delivery_unknown')",
+             WHERE id = ?1 AND type = 'send'
+               AND status IN ('failed', 'delivery_unknown', 'answered')",
             [id],
         )? == 1)
     }
@@ -203,7 +205,7 @@ impl MailStore {
         Ok(self.db.query_row(
             "SELECT count(*) FILTER (WHERE status = 'pending'),
                     count(*) FILTER (WHERE status IN ('claimed_unsent', 'sending')),
-                    count(*) FILTER (WHERE status IN ('failed', 'delivery_unknown'))
+                    count(*) FILTER (WHERE status IN ('failed', 'delivery_unknown', 'answered'))
              FROM outbox_queue WHERE type = 'send'",
             [],
             |row| {
@@ -241,13 +243,71 @@ impl MailStore {
     }
     /// Move due sends to pending in one SQLite statement. A missing time follows
     /// the legacy scheduler's epoch-zero fallback. This never invokes transport.
+    /// A send that a reply can stop is left out: see [`Self::release_unanswered`].
     pub fn release_due_sends(&self, now_ms: i64) -> Result<Vec<i64>, StoreError> {
         self.transition_sends(
             "UPDATE outbox_queue SET status = 'pending', updated_at = CURRENT_TIMESTAMP
              WHERE type = 'send' AND status = 'scheduled' AND coalesce(send_at, 0) <= ?1
+               AND CASE WHEN json_valid(payload)
+                   THEN json_extract(payload, '$.unlessReply') IS NULL ELSE 1 END
              RETURNING id",
             params![now_ms],
         )
+    }
+
+    /// Let a scheduled send go although a reply could have stopped it: there is none.
+    pub fn release_unanswered(&self, id: i64) -> Result<(), StoreError> {
+        self.transition_sends(
+            "UPDATE outbox_queue SET status = 'pending', updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1 AND type = 'send' AND status = 'scheduled' RETURNING id",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// Keep a scheduled send back, because `who` replied first. Only a person can send it now.
+    pub fn hold_answered(&self, id: i64, who: &str) -> Result<bool, StoreError> {
+        Ok(self.db.execute(
+            "UPDATE outbox_queue SET status = 'answered', last_error = ?2,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1 AND type = 'send' AND status = 'scheduled'",
+            params![id, format!("{who} replied first")],
+        )? == 1)
+    }
+
+    /// The newest message from somebody else in the conversation that `message` continues: its
+    /// date and its sender. Drafts and what the account wrote itself are no reply.
+    // ponytail: the date is the sender's clock. One that is behind the previous message hides a
+    // reply; remember the known Message-IDs instead if that happens to someone.
+    pub fn newest_reply(
+        &self,
+        account: i64,
+        message: &ComposedMessage,
+    ) -> Result<Option<(i64, String)>, StoreError> {
+        // The message itself may be deleted by now, so any earlier one will do.
+        let ids: Vec<&str> = [&message.in_reply_to, &message.references]
+            .into_iter()
+            .flatten()
+            .flat_map(|ids| ids.split_whitespace())
+            .collect();
+        let ids = serde_json::to_string(&ids).map_err(|_| StoreError::Missing)?;
+        Ok(self
+            .db
+            .query_row(
+                "SELECT r.date, coalesce(nullif(r.from_name, ''), r.from_address, 'Somebody')
+                 FROM messages r JOIN folders rf ON rf.id = r.folder_id
+                     JOIN accounts me ON me.id = r.account_id
+                 WHERE r.thread_id IN (SELECT m.thread_id FROM messages m
+                         WHERE m.account_id = ?1
+                             AND m.message_id IN (SELECT value FROM json_each(?2)))
+                     AND r.deleted = 0 AND r.date IS NOT NULL
+                     AND (rf.role IS NULL OR rf.role NOT IN ('sent', 'drafts'))
+                     AND lower(coalesce(r.from_address, '')) <> lower(me.email)
+                 ORDER BY r.date DESC, r.id DESC LIMIT 1",
+                params![account, ids],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     }
 
     /// Reserve a pending send without granting permission to contact the provider.

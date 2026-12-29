@@ -93,8 +93,10 @@ pub fn Sidebar(mail: Mail) -> impl IntoView {
     // The badge counts only what waits for a person.
     let stuck = Signal::derive(move || {
         mail.unsent.with(|unsent| {
-            let stuck =
-                |send: &&UnsentSend| matches!(send.state, SendState::Failed | SendState::Unknown);
+            let stuck = |send: &&UnsentSend| {
+                use SendState::{Answered, Failed, Unknown};
+                matches!(send.state, Answered | Failed | Unknown)
+            };
             i64::try_from(unsent.iter().filter(stuck).count()).unwrap_or(0)
         })
     });

@@ -898,7 +898,7 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
         ),
         SendState::Waiting => (Icon::Clock, "Waiting for the server".into()),
         SendState::Sending => (Icon::Send, "Sending…".into()),
-        SendState::Failed => (Icon::Alert, "Not sent".into()),
+        SendState::Failed | SendState::Answered => (Icon::Alert, "Not sent".into()),
         SendState::Unknown => (Icon::Alert, "May have been sent".into()),
     };
     let why = match send.state {
@@ -909,7 +909,11 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
         ),
         _ => send.error,
     };
-    let stuck = matches!(send.state, SendState::Failed | SendState::Unknown);
+    let again = match send.state {
+        SendState::Failed | SendState::Unknown => Some("Send again"),
+        SendState::Answered => Some("Send anyway"),
+        _ => None,
+    };
     let subject = format::subject(&Some(send.message.subject));
     let from = mail.accounts.with_untracked(|accounts| {
         let mut accounts = accounts.iter().flatten();
@@ -928,9 +932,9 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
             </button>
         }
     };
-    let again = stuck.then(|| {
+    let again = again.map(|name| {
         action(
-            "Send again",
+            name,
             Callback::new(move |()| mail.run(host::retry_send(id))),
         )
     });

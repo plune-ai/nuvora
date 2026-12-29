@@ -162,6 +162,10 @@ pub struct ComposedMessage {
     /// itself says nothing about that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remind_at: Option<i64>,
+    /// Do not send it at its time if somebody replies in the conversation first. The value is the
+    /// date (epoch milliseconds) of the newest message known then; the engine fills it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unless_reply: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
