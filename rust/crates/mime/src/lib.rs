@@ -113,12 +113,20 @@ fn attachment(part: MessagePart<'_>) -> ParsedAttachment {
     ParsedAttachment {
         filename: part.attachment_name().map(str::to_owned),
         mime_type: part.content_type().map(|kind| {
-            format!(
-                "{}/{}",
-                kind.ctype(),
-                kind.subtype().unwrap_or("octet-stream")
-            )
-            .to_ascii_lowercase()
+            let subtype = kind.subtype().unwrap_or("octet-stream");
+            let mut name = format!("{}/{subtype}", kind.ctype());
+            // For the preview. The file itself keeps its bytes.
+            let charset = kind.attribute("charset").filter(|charset| {
+                let word = |c: char| c.is_ascii_alphanumeric() || "-_.:".contains(c);
+                kind.ctype().eq_ignore_ascii_case("text")
+                    && !subtype.eq_ignore_ascii_case("calendar")
+                    && charset.chars().all(word)
+            });
+            if let Some(charset) = charset {
+                name.push_str(";charset=");
+                name.push_str(charset);
+            }
+            name.to_ascii_lowercase()
         }),
         content_id: part.content_id().map(bare),
         embedded: false,
@@ -370,6 +378,23 @@ Content-Type: multipart/mixed; boundary=mix\r\n\r\n\
             ));
         }
         let _ = parse_message(raw.as_bytes());
+    }
+
+    #[test]
+    fn a_text_file_keeps_its_bytes_and_the_name_of_its_letters() {
+        let raw = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/plain\r\n\r\nHi\r\n\
+            --b\r\nContent-Type: Text/CSV; charset=\"Windows-1251\"; name=a.csv\r\n\
+            Content-Disposition: attachment\r\n\r\n\xcf\xeb\xe0\xed\r\n\
+            --b\r\nContent-Type: text/plain; charset=\"a,b;c\"; name=b.txt\r\n\
+            Content-Disposition: attachment\r\n\r\nPlan\r\n--b--\r\n";
+        let files = parse_message(raw).unwrap().attachments;
+        let kinds: Vec<_> = files.iter().map(|file| file.mime_type.as_deref()).collect();
+        assert_eq!(
+            kinds,
+            [Some("text/csv;charset=windows-1251"), Some("text/plain")]
+        );
+        assert_eq!(files[0].content, b"\xcf\xeb\xe0\xed");
     }
 
     /// Some programs send the calendar part only as another form of the text.
