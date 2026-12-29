@@ -10,6 +10,7 @@ use crate::{
     invite::{InviteCard, calendar_file},
     list::Chips,
     privacy,
+    select::{Action, Menu, SnoozeBar},
     speed::{self, SpeedReader, Word},
     writing::Summary,
 };
@@ -20,6 +21,7 @@ use nuvora_core::view::{AttachmentMeta, InboxRow, MessageBody};
 pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
     let thread = LocalResource::new(move || host::thread(message));
     let close = move |_| mail.open.set(None);
+    let picking = RwSignal::new(false);
     move || match thread.get() {
         None => view! {
             <section class="thread-view thread-view--state" role="status">
@@ -39,6 +41,7 @@ pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
         Some(Ok(messages)) => {
             let subject = messages.first().and_then(|first| first.subject.clone());
             let count = (messages.len() > 1).then_some(messages.len());
+            let account = messages.first().map(|first| first.account_id);
             let open = RwSignal::new(messages.first().map(|first| first.id));
             let messages = messages
                 .into_iter()
@@ -59,12 +62,57 @@ pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
                         {count.map(|count| view! {
                             <span class="thread-view__count">{count}</span>
                         })}
+                        {account.map(|account| view! {
+                            <Filing mail message account picking />
+                        })}
                     </header>
+                    <Show when=move || picking.get()>
+                        <SnoozeBar
+                            mail
+                            ids=vec![message]
+                            leave=move |()| picking.set(false)
+                        />
+                    </Show>
                     <div class="thread-view__messages">{messages}</div>
                 </section>
             }
             .into_any()
         }
+    }
+}
+
+/// Where the open message goes, whatever is selected in the list.
+#[component]
+fn Filing(mail: Mail, message: i64, account: i64, picking: RwSignal<bool>) -> impl IntoView {
+    view! {
+        <div class="thread-view__filing">
+            <IconButton
+                tip="Move to folder"
+                icon=Icon::Folder
+                class="icon-btn icon-btn--outline"
+                attr:aria-haspopup="menu"
+                on:click=move |event| {
+                    mail.menu.set(Menu::below(&event, mail.move_choices(account, message)));
+                }
+            />
+            <IconButton
+                tip="Snooze"
+                icon=Icon::Clock
+                class="icon-btn icon-btn--outline"
+                attr:aria-haspopup="menu"
+                on:click=move |event| {
+                    let choices =
+                        mail.snooze_choices("", vec![message], move || picking.set(true));
+                    mail.menu.set(Menu::below(&event, choices));
+                }
+            />
+            <IconButton
+                tip="Delete"
+                icon=Icon::Trash
+                class="icon-btn icon-btn--outline icon-btn--danger"
+                on:click=move |_| mail.apply(Action::Move("trash"), vec![message])
+            />
+        </div>
     }
 }
 

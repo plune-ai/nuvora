@@ -597,7 +597,9 @@ fn Mails(mail: Mail, field: NodeRef<html::Input>, split: Signal<bool>) -> impl I
             </Show>
             {move || {
                 let ids = mail.snoozing.get();
-                (!ids.is_empty()).then(|| view! { <SnoozeBar mail ids /> })
+                (!ids.is_empty()).then(|| view! {
+                    <SnoozeBar mail ids leave=move |()| mail.snoozing.set(Vec::new()) />
+                })
             }}
             <Show when=move || choosing.get()>
                 <BulkBar mail />

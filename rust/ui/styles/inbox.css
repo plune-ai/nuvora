@@ -1782,6 +1782,19 @@ p.rules__status {
   color: var(--nv-action);
 }
 
+.icon-btn--outline {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--nv-border-strong);
+  background: var(--nv-raised);
+}
+
+.thread-view__filing {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 .icon-btn--danger:hover {
   color: var(--nv-danger-ink);
 }

@@ -3,11 +3,11 @@
 use crate::{
     app::{Mail, soon},
     format::{self, Local},
-    host,
+    host::{self, Scope},
     icons::{Glyph, Icon, IconButton},
 };
 use leptos::{html, prelude::*};
-use nuvora_core::view::{FlagChanges, MailFolder};
+use nuvora_core::view::{FlagChanges, Lane, MailFolder};
 use std::{collections::BTreeSet, sync::Arc};
 use wasm_bindgen::JsCast;
 
@@ -141,6 +141,47 @@ impl Mail {
         });
     }
 
+    /// When a message may come back. `pick` lets a person choose another time.
+    pub fn snooze_choices(
+        self,
+        prefix: &str,
+        ids: Vec<i64>,
+        pick: impl Fn() + Send + Sync + 'static,
+    ) -> Vec<Choice> {
+        let until = |name: String, at| {
+            let ids = ids.clone();
+            Choice::new(name, move || self.apply(Action::Snooze(at), ids.clone()))
+        };
+        if self.scope.get_untracked() == Scope::Lane(Lane::Snoozed) {
+            return vec![until("Show again now".into(), None)];
+        }
+        let times = format::snooze_times(js_sys::Date::now() as i64).into_iter();
+        let mut choices: Vec<_> = times
+            .map(|(name, at)| until(format!("{prefix}{name}"), Some(at)))
+            .collect();
+        let own = match prefix {
+            "" => "Pick a time…".into(),
+            prefix => format!("{prefix}pick a time…"),
+        };
+        choices.push(Choice::new(own, pick));
+        choices
+    }
+
+    /// Where a message of the account can go. The folder on screen is not one of the places.
+    pub fn move_choices(self, account: i64, id: i64) -> Vec<Choice> {
+        let here = self.scope.get_untracked();
+        let mut folders = untrack(move || self.folders(account));
+        folders.retain(|folder| here != Scope::Folder(folder.id));
+        let folders = folders.into_iter();
+        folders
+            .map(|folder| {
+                Choice::new(folder.name, move || {
+                    self.apply(Action::Folder(folder.id), vec![id]);
+                })
+            })
+            .collect()
+    }
+
     fn folders(self, account: i64) -> Vec<MailFolder> {
         self.accounts.with(|accounts| {
             let mut accounts = accounts.iter().flatten();
@@ -206,7 +247,7 @@ fn focus_list() {
 
 /// The time to come back, when none of the offered ones fits.
 #[component]
-pub fn SnoozeBar(mail: Mail, ids: Vec<i64>) -> impl IntoView {
+pub fn SnoozeBar(mail: Mail, ids: Vec<i64>, #[prop(into)] leave: Callback<()>) -> impl IntoView {
     const HOUR: i64 = 3_600_000;
     let field = NodeRef::<html::Input>::new();
     field.on_load(|field| soon(move || focus(Some(field.into()))));
@@ -216,7 +257,7 @@ pub fn SnoozeBar(mail: Mail, ids: Vec<i64>) -> impl IntoView {
         1 => "Snooze until".to_owned(),
         many => format!("Snooze {many} messages until"),
     };
-    let close = move || mail.snoozing.set(Vec::new());
+    let close = move || leave.run(());
     view! {
         <form
             class="inbox-snoozebar"
@@ -374,6 +415,21 @@ impl Menu {
             width: 240,
             choices,
         }
+    }
+
+    /// Under a button, from its right edge to the left.
+    pub fn below(event: &web_sys::MouseEvent, choices: Vec<Choice>) -> Option<Self> {
+        let button = event
+            .current_target()?
+            .dyn_into::<web_sys::Element>()
+            .ok()?;
+        let (place, width) = (button.get_bounding_client_rect(), 240);
+        Some(Self {
+            x: place.right() as i32 - width,
+            y: place.bottom() as i32 + 4,
+            width,
+            choices,
+        })
     }
 
     /// Over an element and as wide as it is.

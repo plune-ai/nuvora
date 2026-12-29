@@ -469,7 +469,13 @@
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
     await openFolder('Projects')
     await showing('Roadmap notes')
-    await menu(row('Roadmap notes'), 'Archive')
+    // From where it is read.
+    row('Roadmap notes').click()
+    await click('the button that moves it', () =>
+      one('.thread-view__filing [aria-label="Move to folder"]')
+    )
+    await click('the folder Archive', () => named('[role="menuitem"]', 'Archive'))
+    await until('the message to close', () => !one('.reading-pane'))
     await openFolder('Archive')
     await showing('Roadmap notes')
     await menu(named('.sidebar__folder-name', 'Projects').closest('button'), 'Delete…')
