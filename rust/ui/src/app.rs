@@ -85,7 +85,10 @@ pub struct Mail {
     pub refused: RwSignal<Option<String>>,
     /// Something worth knowing that is not a failure.
     pub notice: RwSignal<Option<String>>,
+    /// The row that was chosen in the list.
     pub open: RwSignal<Option<i64>>,
+    /// The message whose text is on screen: any one of the conversation.
+    pub expanded: RwSignal<Option<i64>>,
     pub selection: RwSignal<Selection>,
     pub menu: RwSignal<Option<Menu>>,
     /// Messages that wait for a person to pick the time they come back.
@@ -150,6 +153,7 @@ impl Mail {
             refused: RwSignal::new(None),
             notice: RwSignal::new(None),
             open: RwSignal::new(None),
+            expanded: RwSignal::new(None),
             selection: RwSignal::default(),
             menu: RwSignal::new(None),
             snoozing: RwSignal::default(),

@@ -1,7 +1,7 @@
-//! A conversation, newest message first. One message is open at a time.
+//! A conversation, newest message first. One message is open at a time, at first the chosen one.
 
 use crate::{
-    app::Mail,
+    app::{Mail, soon},
     compose::QuickReply,
     draft::Reply,
     format::{self, Local},
@@ -15,7 +15,7 @@ use crate::{
     theme::Dark,
     writing::Summary,
 };
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::{
     Address,
     view::{AttachmentMeta, InboxRow, MessageBody},
@@ -23,6 +23,7 @@ use nuvora_core::{
 
 #[component]
 pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
+    mail.expanded.set(Some(message));
     let thread = LocalResource::new(move || host::thread(message));
     let close = move |_| mail.open.set(None);
     let picking = RwSignal::new(false);
@@ -46,11 +47,10 @@ pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
             let subject = messages.first().and_then(|first| first.subject.clone());
             let count = (messages.len() > 1).then_some(messages.len());
             let account = messages.first().map(|first| first.account_id);
-            let open = RwSignal::new(messages.first().map(|first| first.id));
             let newest = messages.first().map(|first| first.id);
             let messages = messages
                 .into_iter()
-                .map(|row| view! { <Entry mail newest=newest == Some(row.id) row open /> })
+                .map(|row| view! { <Entry mail newest=newest == Some(row.id) chosen=message == row.id row /> })
                 .collect_view();
             view! {
                 <section class="thread-view" aria-label="Conversation">
@@ -133,9 +133,11 @@ fn Entry(
     row: InboxRow,
     /// Nobody has replied to it.
     newest: bool,
-    open: RwSignal<Option<i64>>,
+    /// The list has it, and the conversation was opened for it.
+    chosen: bool,
 ) -> impl IntoView {
     let id = row.id;
+    let open = mail.expanded;
     let remind_at = RwSignal::new(row.remind_at);
     // Only for a message of one's own that is the last word, or was when the reminder was set.
     let follow = (row.to.is_some() && (newest || row.remind_at.is_some())).then_some(FollowUp {
@@ -153,6 +155,22 @@ fn Entry(
     };
     // They come with the text.
     let to = RwSignal::new(Vec::<Address>::new());
+    // The newer messages stand above it and may fill the window.
+    let article = NodeRef::<html::Article>::new();
+    Effect::new(move |_| {
+        to.track();
+        if chosen && !newest {
+            soon(move || {
+                if let Some(article) = article.try_get_untracked().flatten()
+                    && let Some(list) = article.parent_element()
+                {
+                    let top = |element: &web_sys::Element| element.get_bounding_client_rect().top();
+                    let below = top(&article) - top(&list);
+                    list.set_scroll_top(list.scroll_top() + below as i32);
+                }
+            });
+        }
+    });
     let address = row.from_address.clone().unwrap_or_default();
     let people = move || {
         let parts = [address.clone(), to.with(|to| format::recipients(to))];
@@ -186,7 +204,7 @@ fn Entry(
             .then(|| view! { <span class="thread-msg__labels"><Chips labels /></span> })
     };
     view! {
-        <article class="thread-msg" class=("thread-msg--open", expanded)>
+        <article class="thread-msg" class=("thread-msg--open", expanded) node_ref=article>
             <button
                 type="button"
                 class="thread-msg__header"
