@@ -30,6 +30,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     time::Duration,
 };
+use wasm_bindgen::{JsCast, closure::Closure};
 
 /// How many rows a list has at first.
 const PAGE: usize = 500;
@@ -43,7 +44,16 @@ pub const TYPING: Duration = Duration::from_millis(200);
 /// Run `then` once the new elements are on the page. Not an animation frame: a window that is
 /// hidden or minimized draws none.
 pub fn soon(then: impl FnOnce() + 'static) {
-    set_timeout(then, Duration::ZERO);
+    after(Duration::ZERO, then);
+}
+
+/// Run something later, also when the component that asked is gone by then. A timer of the
+/// framework ends with its component.
+pub fn after(wait: Duration, then: impl FnOnce() + 'static) {
+    let wait = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+    let then = Closure::once_into_js(then);
+    let _ =
+        window().set_timeout_with_callback_and_timeout_and_arguments_0(then.unchecked_ref(), wait);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -230,17 +240,12 @@ impl Mail {
         self.query.set(text.to_owned());
         self.load.set(Load::Loading);
         self.selection.set(Selection::default());
-        set_timeout(
-            {
-                let text = text.to_owned();
-                move || {
-                    if self.query.with_untracked(|query| *query == text) {
-                        self.load_rows();
-                    }
-                }
-            },
-            TYPING,
-        );
+        let text = text.to_owned();
+        after(TYPING, move || {
+            if self.query.with_untracked(|query| *query == text) {
+                self.load_rows();
+            }
+        });
     }
 
     /// Ask for the list again. What is on screen stays until the answer is here.
@@ -337,14 +342,11 @@ impl Mail {
             return;
         }
         self.waiting.set_value(true);
-        set_timeout(
-            move || {
-                self.waiting.set_value(false);
-                self.load_accounts();
-                self.load_rows();
-            },
-            REFRESH,
-        );
+        after(REFRESH, move || {
+            self.waiting.set_value(false);
+            self.load_accounts();
+            self.load_rows();
+        });
     }
 
     /// Run an action. The host announces what changed, so success needs nothing here.

@@ -1,6 +1,12 @@
 //! Attaching a file from Google Drive.
 
-use crate::{app::TYPING, draft::Draft, format, host, modal::Modal, modal::focused};
+use crate::{
+    app::{TYPING, after},
+    draft::Draft,
+    format, host,
+    modal::Modal,
+    modal::focused,
+};
 use leptos::{prelude::*, task::spawn_local};
 use nuvora_core::view::DriveFile;
 
@@ -57,7 +63,7 @@ pub fn DrivePicker(
     let search = move |text: String| {
         query.set(text.clone());
         let same = move || query.try_get_untracked().as_ref() == Some(&text);
-        set_timeout(move || same().then(load).unwrap_or_default(), TYPING);
+        after(TYPING, move || same().then(load).unwrap_or_default());
     };
     let connect = move |_| {
         connecting.set(true);

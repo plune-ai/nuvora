@@ -831,7 +831,7 @@ pub fn QuickReply(
 #[component]
 pub fn UndoBar(mail: Mail, sent: Leaving) -> impl IntoView {
     let left = RwSignal::new(sent.until - now());
-    let timer = set_interval_with_handle(
+    let timer = set_interval(
         move || {
             left.set(sent.until - now());
             if left.get_untracked() <= 0 {

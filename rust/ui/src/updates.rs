@@ -1,7 +1,7 @@
 //! A newer version of the app: the notice over the mail, and the same thing in the settings.
 
 use crate::{
-    app::{Mail, soon},
+    app::{Mail, after, soon},
     format::{self, Local},
     host,
 };
@@ -127,7 +127,7 @@ pub fn follow(mail: Mail) {
 }
 
 fn finish(mail: Mail, ready: Memo<bool>) {
-    let again = move || set_timeout(move || finish(mail, ready), WAIT);
+    let again = move || after(WAIT, move || finish(mail, ready));
     if !ready.get_untracked() {
         return;
     }
