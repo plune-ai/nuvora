@@ -151,6 +151,7 @@ fn main() {
             commands::snooze,
             commands::move_message,
             commands::move_to_folder,
+            commands::undo_move,
             commands::create_folder,
             commands::rename_folder,
             commands::delete_folder,

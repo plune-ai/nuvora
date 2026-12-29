@@ -7,8 +7,12 @@ use crate::{
     icons::{Icon, IconButton},
 };
 use leptos::{html, prelude::*};
-use nuvora_core::view::{FlagChanges, Lane, MailFolder};
-use std::{collections::BTreeSet, sync::Arc};
+use nuvora_core::view::{FlagChanges, Lane, MailFolder, UNDO_MS};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+    time::Duration,
+};
 use wasm_bindgen::JsCast;
 
 /// Marks a message on its way to a folder, so that a folder ignores any other thing dropped.
@@ -81,6 +85,37 @@ pub enum Action {
     Snooze(Option<i64>),
 }
 
+/// The way back for one message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Back {
+    /// To the folder it came from.
+    Move(i64, i64),
+    /// To the time it was put off to before, if any.
+    Snooze(i64, Option<i64>),
+}
+
+/// An action that can still be taken back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Undo {
+    label: String,
+    until: i64,
+    steps: Vec<Back>,
+}
+
+/// What the bar says about an action on messages with these subjects.
+fn done(action: Action, count: usize, subject: &str) -> String {
+    let done = match action {
+        Action::Move("archive") => "Archived",
+        Action::Move(_) => "Deleted",
+        Action::Snooze(_) => "Snoozed",
+        Action::Folder(_) | Action::Flags(_) => "Moved",
+    };
+    match count {
+        1 => format!("{done}: “{subject}”"),
+        many => format!("{done} {many} messages"),
+    }
+}
+
 pub const READ: Action = Action::Flags(FlagChanges {
     seen: Some(true),
     flagged: None,
@@ -119,25 +154,78 @@ impl Mail {
 
     /// Do it to every message. One refusal does not stop the others.
     pub fn apply(self, action: Action, ids: Vec<i64>) {
+        // Each message waits from its own move on, so the first one sets the time.
+        // ponytail: a very long selection uses some of the time up before the bar is there.
+        let until = js_sys::Date::now() as i64 + UNDO_MS;
+        // The rows are gone afterwards.
+        let known: HashMap<_, _> = self.rows.with_untracked(|rows| {
+            let chosen = rows.iter().filter(|row| ids.contains(&row.id));
+            chosen
+                .map(|row| (row.id, (format::subject(&row.subject), row.snooze_until)))
+                .collect()
+        });
         self.run(async move {
             let (all, mut refused, mut reason) = (ids.len(), 0, String::new());
+            let mut steps = Vec::new();
+            let mut subject = String::new();
             for id in ids {
+                let (title, before) = known.get(&id).cloned().unwrap_or_default();
                 let answer = match action {
-                    Action::Flags(changes) => host::set_flags(id, changes).await,
-                    Action::Move(target) => host::move_to(id, target).await,
-                    Action::Folder(folder) => host::move_to_folder(id, folder).await,
-                    Action::Snooze(until) => host::snooze(id, until).await,
+                    Action::Flags(changes) => host::set_flags(id, changes).await.map(|()| None),
+                    Action::Move(target) => host::move_to(id, target)
+                        .await
+                        .map(|from| from.map(|from| Back::Move(id, from))),
+                    Action::Folder(folder) => host::move_to_folder(id, folder)
+                        .await
+                        .map(|from| from.map(|from| Back::Move(id, from))),
+                    Action::Snooze(at) => host::snooze(id, at)
+                        .await
+                        .map(|()| at.map(|_| Back::Snooze(id, before))),
                 };
-                if let Err(error) = answer {
-                    refused += 1;
-                    reason = error;
+                match answer {
+                    Ok(None) => {}
+                    Ok(Some(back)) => {
+                        steps.push(back);
+                        subject = title;
+                    }
+                    Err(error) => {
+                        refused += 1;
+                        reason = error;
+                    }
                 }
+            }
+            if !steps.is_empty() {
+                let label = done(action, steps.len(), &subject);
+                self.undo.set(Some(Undo {
+                    label,
+                    until,
+                    steps,
+                }));
             }
             match refused {
                 0 => Ok(()),
                 _ if all == 1 => Err(reason),
                 _ => Err(format!("{refused} of {all} messages: {reason}")),
             }
+        });
+    }
+
+    /// Undo the last move or snooze.
+    pub fn take_action_back(self) {
+        let Some(undo) = self.undo.get_untracked() else {
+            return;
+        };
+        self.undo.set(None);
+        self.run(async move {
+            let mut answer = Ok(());
+            for step in undo.steps {
+                let back = match step {
+                    Back::Move(id, from) => host::undo_move(id, from).await,
+                    Back::Snooze(id, before) => host::snooze(id, before).await,
+                };
+                answer = answer.and(back);
+            }
+            answer
         });
     }
 
@@ -202,6 +290,37 @@ fn focus_list() {
             focus(page.query_selector(".msg-list").ok().flatten());
         }
     });
+}
+
+/// Says what was done, and offers the way back.
+#[component]
+pub fn UndoAction(mail: Mail, undo: Undo) -> impl IntoView {
+    let left = undo.until - js_sys::Date::now() as i64;
+    let timer = set_timeout_with_handle(
+        move || mail.undo.set(None),
+        Duration::from_millis(left.max(0) as u64),
+    );
+    on_cleanup(move || {
+        if let Ok(timer) = timer {
+            timer.clear();
+        }
+        focus_list();
+    });
+    view! {
+        <div class="undo-bar">
+            <span class="undo-bar__label" role="status">
+                {undo.label}
+            </span>
+            <button
+                type="button"
+                class="undo-bar__btn"
+                title="Undo (Ctrl+Z)"
+                on:click=move |_| mail.take_action_back()
+            >
+                "Undo"
+            </button>
+        </div>
+    }
 }
 
 /// The time to come back, when none of the offered ones fits.
@@ -510,6 +629,17 @@ mod tests {
         assert_eq!(selection.ids(), [20, 30, 40, 50]);
         selection.toggle(30);
         assert_eq!(selection.ids(), [20, 40, 50]);
+    }
+
+    #[test]
+    fn the_bar_names_the_message_or_counts_them() {
+        let label = |action, count| done(action, count, "Design review");
+        assert_eq!(
+            label(Action::Move("archive"), 1),
+            "Archived: “Design review”"
+        );
+        assert_eq!(label(Action::Move("trash"), 3), "Deleted 3 messages");
+        assert_eq!(label(Action::Snooze(Some(1)), 2), "Snoozed 2 messages");
     }
 
     #[test]

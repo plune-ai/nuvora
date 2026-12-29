@@ -440,7 +440,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                         class="msg-row__action"
                         aria-label="Archive"
                         title="Archive"
-                        on:click=move |_| mail.run(host::move_to(id, "archive"))
+                        on:click=move |_| mail.apply(Action::Move("archive"), vec![id])
                     >
                         <Glyph icon=Icon::Inbox />
                     </button>
@@ -450,7 +450,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                     class="msg-row__action"
                     aria-label="Delete"
                     title="Delete"
-                    on:click=move |_| mail.run(host::move_to(id, "trash"))
+                    on:click=move |_| mail.apply(Action::Move("trash"), vec![id])
                 >
                     <Glyph icon=Icon::Trash />
                 </button>

@@ -1,7 +1,7 @@
 //! POP3 accounts: every new message is downloaded whole into one local inbox. The server keeps
 //! its copy, and knows neither flags nor folders, so those changes stay on this computer.
 
-use crate::{Engine, Event, Failure, Result, Signals};
+use crate::{Engine, Event, Failure, Result, Signals, outbox::now};
 use nuvora_core::{Envelope, Headers, Mailbox};
 use nuvora_mime::{MAX_MESSAGE_BYTES, ParsedMessage, parse_headers, parse_message};
 use nuvora_pop3::{Error, Pop3Client};
@@ -50,7 +50,9 @@ impl Engine {
         self.store(|store| {
             // The local change is the whole change: there is nothing to tell the server.
             for queued in store.pending_operations(account.id)? {
-                store.finish_operation(queued.id)?;
+                if queued.not_before <= now() {
+                    store.finish_operation(queued.id)?;
+                }
             }
             // And there is no Sent folder that needs a copy.
             for send in store.delivered_sends(account.id)? {

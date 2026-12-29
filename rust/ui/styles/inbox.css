@@ -2785,7 +2785,16 @@ dialog.compose-overlay::backdrop {
   box-shadow: var(--nv-shadow-md);
 }
 
+/* A message on its way and an action to take back, both at once. */
+.undo-bar + .undo-bar {
+  bottom: 76px;
+}
+
 .undo-bar__label {
+  max-width: min(420px, 60vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--nv-text);
 }

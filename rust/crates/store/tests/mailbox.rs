@@ -316,3 +316,49 @@ fn a_reply_joins_the_conversation_and_counts_unread_mail() {
     let first = store.list_folder(folder.id).unwrap()[0].id;
     assert_eq!(store.thread_messages(first).unwrap().len(), 2);
 }
+
+#[test]
+fn a_held_move_can_be_taken_back_with_everything_the_message_had() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let inbox = swept(&mut store, mine, "INBOX", &[5]);
+    swept(&mut store, mine, "Trash", &[]);
+    let id = store.list_folder(inbox.id).unwrap()[0].id;
+    store.set_flags(id, Some(true), Some(true)).unwrap();
+    let before = store.message_row(id).unwrap();
+
+    assert!(store.move_to_role(id, FolderRole::Trash).unwrap());
+    store.hold_move(id, 1_000).unwrap();
+    assert!(store.list_folder(inbox.id).unwrap().is_empty());
+    let held = store.pending_operations(mine).unwrap().pop().unwrap();
+    assert_eq!(held.not_before, 1_000);
+    // A second action on a message that is on its way does nothing.
+    assert!(!store.move_to_role(id, FolderRole::Trash).unwrap());
+
+    assert!(store.undo_move(id, inbox.id, 999).unwrap());
+    assert_eq!(store.message_row(id).unwrap(), before);
+    assert_eq!(store.pending_operations(mine).unwrap().len(), 1);
+
+    // The time is over: the server may have moved it.
+    store.move_to_role(id, FolderRole::Trash).unwrap();
+    store.hold_move(id, 1_000).unwrap();
+    assert!(!store.undo_move(id, inbox.id, 1_000).unwrap());
+    let queued = store.pending_operations(mine).unwrap().pop().unwrap();
+    store.finish_operation(queued.id).unwrap();
+    assert_eq!(store.folder_of(id).unwrap(), None);
+}
+
+#[test]
+fn a_message_the_server_does_not_move_comes_back() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let inbox = swept(&mut store, mine, "INBOX", &[5]);
+    swept(&mut store, mine, "Trash", &[]);
+    let id = store.list_folder(inbox.id).unwrap()[0].id;
+    store.move_to_role(id, FolderRole::Trash).unwrap();
+    let queued = store.pending_operations(mine).unwrap().pop().unwrap();
+    store.fail_operation(queued.id, "refused", false).unwrap();
+    assert!(store.list_folder(inbox.id).unwrap().is_empty());
+    store.fail_operation(queued.id, "refused", true).unwrap();
+    assert_eq!(store.list_folder(inbox.id).unwrap().len(), 1);
+}

@@ -333,6 +333,11 @@ pub fn listen(mail: Mail, field: NodeRef<html::Input>) {
             event.prevent_default();
             mail.choose_all();
         }
+        let back = (event.ctrl_key() || event.meta_key()) && !event.alt_key() && key == "z";
+        if back && mail.undo.with_untracked(Option::is_some) {
+            event.prevent_default();
+            mail.take_action_back();
+        }
         if modified {
             return;
         }

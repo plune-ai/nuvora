@@ -585,6 +585,42 @@ async fn actions_reach_the_server_and_never_bounce_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_held_move_waits_for_its_time_and_can_be_taken_back() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Archive", "\\Archive");
+    world.imap.state().deliver("INBOX", mail("one"));
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let id = only_message(&engine, account);
+    let inbox = engine.store(|store| store.folder_of(id).unwrap().unwrap());
+    let move_until = |until| {
+        engine.store(|store| {
+            assert!(store.move_to_role(id, FolderRole::Archive).unwrap());
+            store.hold_move(id, until).unwrap();
+        });
+    };
+
+    // A pass in the meantime neither moves the message nor brings it back into the list.
+    move_until(i64::MAX);
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    assert!(subjects(&engine, account, "INBOX").is_empty());
+    assert_eq!(world.imap.state().uids("INBOX").len(), 1);
+    assert!(engine.store(|store| store.undo_move(id, inbox, 0).unwrap()));
+    assert_eq!(subjects(&engine, account, "INBOX"), ["one"]);
+
+    move_until(1);
+    engine.flush(account);
+    until("the message is in the archive", || {
+        subjects(&engine, account, "Archive") == ["one"]
+    })
+    .await;
+    assert!(world.imap.state().uids("INBOX").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_folder_is_not_deleted_before_the_mail_moved_out_of_it_has_left() {
     let world = World::new().await;
     world.imap.state().add_folder("Projects", "");

@@ -13,7 +13,7 @@ use nuvora_core::{
         DriveFile, FlagChanges, FlagsChanged, Imported, InboxRow, Invitation, LabelsChanged, Lane,
         MailAccount, ManualAccount, MessageBody, OnlineCalendar, PickedFile, Removed, ReplyContext,
         Rsvp, Rule, RuleAction, RuleCondition, RuleRun, RuleValue, SendState, Server, Signature,
-        Template, UnsentSend,
+        Template, UNDO_MS, UnsentSend,
     },
 };
 use nuvora_imap::{Error as ImapError, ImapClient};
@@ -32,7 +32,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -1212,10 +1212,7 @@ pub fn snooze(
     message_id: i64,
     until: Option<i64>,
 ) -> Result<()> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_millis() as i64);
-    if until.is_some_and(|until| until <= now) {
+    if until.is_some_and(|until| until <= now()) {
         return Err("Choose a time in the future.".into());
     }
     let changed = mail
@@ -1240,34 +1237,55 @@ pub fn snooze(
     Ok(())
 }
 
-/// Move with `work`, then take the message out of the open lists.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as i64)
+}
+
+/// Move with `work`, then take the message out of the open lists. Returns the folder it came
+/// from, or `None` when there is no way back: mail from a file, deleted from the Trash.
 fn relocate(
     app: &AppHandle,
     mail: &Mail,
     message_id: i64,
+    refused: impl Into<String>,
     work: impl FnOnce(&mut nuvora_store::MailStore) -> std::result::Result<bool, StoreError>,
-) -> Result<bool> {
-    let (moved, place) = mail
+) -> Result<Option<i64>> {
+    // One second more than the interface gives, so that the last moment is not a race.
+    let hold = UNDO_MS + 1_000;
+    let done = mail
         .engine
         .store(|store| {
             let place = store.locate(message_id)?;
-            Ok::<_, StoreError>((work(store)?, place))
+            let from = store.folder_of(message_id)?;
+            if !work(store)? {
+                return Ok(None);
+            }
+            store.hold_move(message_id, now() + hold)?;
+            let from = from.filter(|_| matches!(store.folder_of(message_id), Ok(Some(_))));
+            Ok::<_, StoreError>(Some((from, place)))
         })
         .map_err(text)?;
-    if moved {
-        emit(
-            app,
-            "mail:removed",
-            Removed {
-                message_id,
-                snoozed: false,
-            },
-        );
-        if let Some(place) = place {
-            mail.engine.flush(place.account_id);
-        }
+    let Some((from, place)) = done else {
+        return Err(refused.into());
+    };
+    emit(
+        app,
+        "mail:removed",
+        Removed {
+            message_id,
+            snoozed: false,
+        },
+    );
+    if let Some(place) = place {
+        let engine = mail.engine.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(hold as u64 + 50)).await;
+            engine.flush(place.account_id);
+        });
     }
-    Ok(moved)
+    Ok(from)
 }
 
 #[tauri::command(async)]
@@ -1276,18 +1294,16 @@ pub fn move_message(
     mail: State<'_, Mail>,
     message_id: i64,
     target: String,
-) -> Result<()> {
+) -> Result<Option<i64>> {
     let role = match target.as_str() {
         "trash" => FolderRole::Trash,
         "archive" => FolderRole::Archive,
         _ => return Err("Unknown folder.".into()),
     };
-    match relocate(&app, &mail, message_id, |store| {
+    let refused = format!("This account has no {target} folder.");
+    relocate(&app, &mail, message_id, refused, |store| {
         store.move_to_role(message_id, role)
-    })? {
-        true => Ok(()),
-        false => Err(format!("This account has no {target} folder.")),
-    }
+    })
 }
 
 // ponytail: only inside one account. A move to another one needs a copy, a confirmation from
@@ -1298,13 +1314,31 @@ pub fn move_to_folder(
     mail: State<'_, Mail>,
     message_id: i64,
     folder_id: i64,
-) -> Result<()> {
-    match relocate(&app, &mail, message_id, |store| {
+) -> Result<Option<i64>> {
+    let refused = "The message cannot be moved to this folder.";
+    relocate(&app, &mail, message_id, refused, |store| {
         store.move_to_folder(message_id, folder_id)
-    })? {
-        true => Ok(()),
-        false => Err("The message cannot be moved to this folder.".into()),
+    })
+}
+
+/// Take a move back. `folder_id` is the folder the message came from.
+#[tauri::command(async)]
+pub fn undo_move(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    folder_id: i64,
+) -> Result<()> {
+    let back = mail
+        .engine
+        .store(|store| store.undo_move(message_id, folder_id, now()))
+        .map_err(text)?;
+    if !back {
+        return Err("It is too late to undo: the message has moved already.".into());
     }
+    let message_ids = [message_id];
+    emit(&app, "mail:unsnoozed", Unsnoozed { message_ids });
+    Ok(())
 }
 
 // Folders and the connection

@@ -245,8 +245,9 @@ pub async fn set_flags(message: i64, changes: FlagChanges) -> Answer<()> {
     .await
 }
 
-/// `target` is `archive` or `trash`.
-pub async fn move_to(message: i64, target: &'static str) -> Answer<()> {
+/// `target` is `archive` or `trash`. The answer is the folder the message came from, which
+/// [`undo_move`] needs; `None` when it cannot come back.
+pub async fn move_to(message: i64, target: &'static str) -> Answer<Option<i64>> {
     let target = Some(target);
     call(
         "move_message",
@@ -258,10 +259,23 @@ pub async fn move_to(message: i64, target: &'static str) -> Answer<()> {
     .await
 }
 
-pub async fn move_to_folder(message: i64, folder: i64) -> Answer<()> {
+pub async fn move_to_folder(message: i64, folder: i64) -> Answer<Option<i64>> {
     let folder_id = Some(folder);
     call(
         "move_to_folder",
+        Arguments {
+            folder_id,
+            ..about(message)
+        },
+    )
+    .await
+}
+
+/// Take a move back, for as long as the server has not heard of it.
+pub async fn undo_move(message: i64, from: i64) -> Answer<()> {
+    let folder_id = Some(from);
+    call(
+        "undo_move",
         Arguments {
             folder_id,
             ..about(message)

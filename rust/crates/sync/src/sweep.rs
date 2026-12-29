@@ -1,4 +1,4 @@
-use crate::{Engine, Event, Failure, Result, Signals};
+use crate::{Engine, Event, Failure, Result, Signals, outbox::now};
 use nuvora_core::Mailbox;
 use nuvora_imap::{Error as ImapError, ImapClient, Opened};
 use nuvora_store::{AccountSettings, FolderRecord, FolderState, MailStore, Operation, StoreError};
@@ -29,6 +29,10 @@ impl Engine {
     ) -> Result<bool> {
         let mut moved = false;
         for queued in self.store(|store| store.pending_operations(account.id))? {
+            // It can still be taken back.
+            if queued.not_before > now() {
+                continue;
+            }
             let result = match &queued.operation {
                 Operation::Flag {
                     folder,

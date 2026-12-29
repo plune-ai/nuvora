@@ -115,6 +115,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/021_calendar_servers.sql"),
     ),
     ("templates", include_str!("../migrations/022_templates.sql")),
+    (
+        "held_moves",
+        include_str!("../migrations/023_held_moves.sql"),
+    ),
 ];
 /// The first ones, which a database of the earlier app has too.
 const LEGACY: usize = 17;
@@ -220,7 +224,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 22);
+        assert_eq!(verify_shipped_schema().unwrap(), 23);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],
@@ -304,7 +308,7 @@ mod tests {
         store
             .db
             .execute(
-                "INSERT INTO schema_migrations(version,name) VALUES (23,'future')",
+                "INSERT INTO schema_migrations(version,name) VALUES (99,'future')",
                 [],
             )
             .unwrap();

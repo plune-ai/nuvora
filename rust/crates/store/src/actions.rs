@@ -43,6 +43,8 @@ pub enum Operation {
 pub struct QueuedOperation {
     pub id: i64,
     pub attempts: i64,
+    /// Not before this moment (epoch milliseconds): until then it can be taken back.
+    pub not_before: i64,
     pub operation: Operation,
 }
 
@@ -217,9 +219,9 @@ impl MailStore {
             )? > 0)
     }
 
-    /// Move a message to another folder of the same account. The row disappears now; the
-    /// target folder's next synchronization brings it back under its new UID. Mail from a file
-    /// is on no server and only changes its place here.
+    /// Move a message to another folder of the same account. It leaves every list now, and its
+    /// row goes when the server has moved it; the target folder's next synchronization brings it
+    /// back under its new UID. Mail from a file is on no server and only changes its place here.
     pub fn move_to_folder(&mut self, message: i64, target: i64) -> Result<bool, StoreError> {
         let tx = self.db.transaction()?;
         let row = tx
@@ -227,7 +229,7 @@ impl MailStore {
                 "SELECT m.account_id, src.name, m.uid, src.uid_validity, dst.name
                  FROM messages m JOIN folders src ON src.id = m.folder_id
                  JOIN folders dst ON dst.id = ?2 AND dst.account_id = m.account_id
-                 WHERE m.id = ?1 AND dst.id <> src.id",
+                 WHERE m.id = ?1 AND m.deleted = 0 AND dst.id <> src.id",
                 params![message, target],
                 |row| {
                     Ok((
@@ -251,7 +253,7 @@ impl MailStore {
             tx.commit()?;
             return Ok(true);
         };
-        tx.execute("DELETE FROM messages WHERE id = ?1", [message])?;
+        tx.execute("UPDATE messages SET deleted = 1 WHERE id = ?1", [message])?;
         enqueue(
             &tx,
             account,
@@ -263,27 +265,75 @@ impl MailStore {
                 uid_validity,
             },
         )?;
+        tx.execute(
+            "UPDATE outbox_queue SET message_id = ?1 WHERE id = last_insert_rowid()",
+            [message],
+        )?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Where a message is now, also when it is on its way to somewhere else.
+    pub fn folder_of(&self, message: i64) -> Result<Option<i64>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT folder_id FROM messages WHERE id = ?1",
+                [message],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Let the move of a message wait until `until`, so that [`Self::undo_move`] can stop it.
+    pub fn hold_move(&self, message: i64, until: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE outbox_queue SET send_at = ?2
+             WHERE message_id = ?1 AND type = 'move' AND status = 'pending'",
+            [message, until],
+        )?;
+        Ok(())
+    }
+
+    /// Put a moved message back into `from`. `false` when the server may know of the move.
+    pub fn undo_move(&mut self, message: i64, from: i64, now: i64) -> Result<bool, StoreError> {
+        let tx = self.db.transaction()?;
+        let held = tx.execute(
+            "DELETE FROM outbox_queue
+             WHERE message_id = ?1 AND type = 'move' AND status = 'pending' AND send_at > ?2",
+            [message, now],
+        )?;
+        let back = match held {
+            0 => tx.execute(
+                "UPDATE messages SET folder_id = ?2 WHERE id = ?1 AND uid IS NULL
+                     AND account_id = (SELECT account_id FROM folders WHERE id = ?2)",
+                [message, from],
+            )?,
+            _ => tx.execute("UPDATE messages SET deleted = 0 WHERE id = ?1", [message])?,
+        };
+        tx.commit()?;
+        Ok(back > 0)
     }
 
     /// Commands to run, oldest first: later ones may depend on earlier ones.
     pub fn pending_operations(&self, account: i64) -> Result<Vec<QueuedOperation>, StoreError> {
         let mut stmt = self.db.prepare(
-            "SELECT id, attempts, payload, type FROM outbox_queue
+            "SELECT id, attempts, payload, type, coalesce(send_at, 0) FROM outbox_queue
              WHERE account_id = ?1 AND type IN ('flag', 'label', 'move') AND status = 'pending' ORDER BY id",
         )?;
         let rows = stmt.query_map([account], |row| {
             let kind: String = row.get(3)?;
-            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?, kind))
+            let payload: String = row.get(2)?;
+            Ok((row.get(0)?, row.get(1)?, payload, kind, row.get(4)?))
         })?;
         let mut operations = Vec::new();
         for row in rows {
-            let (id, attempts, payload, kind) = row?;
+            let (id, attempts, payload, kind, not_before) = row?;
             match serde_json::from_str(&payload) {
                 Ok(operation) => operations.push(QueuedOperation {
                     id,
                     attempts,
+                    not_before,
                     operation: match operation {
                         Operation::Flag {
                             folder,
@@ -330,6 +380,12 @@ impl MailStore {
     }
 
     pub fn finish_operation(&self, id: i64) -> Result<(), StoreError> {
+        // The moved message is in its new folder now, under a new UID.
+        self.db.execute(
+            "DELETE FROM messages WHERE deleted = 1
+                 AND id = (SELECT message_id FROM outbox_queue WHERE id = ?1)",
+            [id],
+        )?;
         self.db.execute(
             "DELETE FROM outbox_queue WHERE id = ?1 AND type IN ('flag', 'label', 'move')",
             [id],
@@ -353,6 +409,12 @@ impl MailStore {
                  SELECT 1 FROM outbox_queue q WHERE q.id = ?1 AND q.type IN ('flag', 'label')
                      AND q.status = 'failed' AND q.account_id = folders.account_id
                      AND json_extract(q.payload, '$.folder') = folders.name)",
+            [id],
+        )?;
+        // A message that did not move is still where it was.
+        self.db.execute(
+            "UPDATE messages SET deleted = 0 WHERE id = (
+                 SELECT message_id FROM outbox_queue WHERE id = ?1 AND status = 'failed')",
             [id],
         )?;
         Ok(())

@@ -353,7 +353,12 @@
 
     row('Roadmap notes').click()
     await bodyShows('The notes are here.')
-    row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
+    const archive = () => row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
+    archive()
+    await showing('Design review')
+    await click('the way back', () => named('.undo-bar__btn', 'Undo'))
+    await showing('Design review', 'Roadmap notes')
+    archive()
     await showing('Design review')
 
     await sortMail()

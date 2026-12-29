@@ -13,7 +13,7 @@ use crate::{
     progress::SyncProgress,
     reading::Conversation,
     search::{Files, Filters, Preview},
-    select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar},
+    select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar, Undo, UndoAction},
     sidebar::{self, Sidebar},
     theme,
     updates::{self, UpdateBar},
@@ -93,6 +93,8 @@ pub struct Mail {
     pub composing: RwSignal<Option<Draft>>,
     /// The message just sent, while it can be taken back.
     pub leaving: RwSignal<Option<Leaving>>,
+    /// The last move or snooze, while it can be taken back.
+    pub undo: RwSignal<Option<Undo>>,
     /// Messages that are not delivered.
     pub unsent: RwSignal<Vec<UnsentSend>>,
     pub update: RwSignal<AppUpdate>,
@@ -144,6 +146,7 @@ impl Mail {
             events: Trigger::new(),
             composing: RwSignal::new(None),
             leaving: RwSignal::new(None),
+            undo: RwSignal::new(None),
             unsent: RwSignal::default(),
             update: RwSignal::default(),
             assistant: RwSignal::new(false),
@@ -508,6 +511,7 @@ pub fn App() -> impl IntoView {
         <AccountWindow mail connection theme />
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
+        {move || mail.undo.get().map(|undo| view! { <UndoAction mail undo /> })}
         {move || mail.menu.get().map(|menu| view! { <ContextMenu menu open=mail.menu /> })}
         <SyncStatus connection />
         <SyncProgress mail />
