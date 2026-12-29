@@ -445,6 +445,10 @@
     await everyDay()
     await click('the new event', () => named('.cal-new', 'New event'))
     await type('.cal-modal input[placeholder="Add a title"]', 'Lunch')
+    const [from, to] = all('.cal-modal input[type="time"]')
+    from.value = '08:15'
+    from.dispatchEvent(new Event('input', { bubbles: true }))
+    if (to.value !== '09:15') throw new Error(`the end does not follow the start: ${to.value}`)
     one('.cal-modal button[type="submit"]').click()
     await until('the event', () => named('.cal-card__title', 'Lunch'))
     named('.cal-card__title', 'Lunch').closest('button').click()

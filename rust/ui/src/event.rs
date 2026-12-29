@@ -7,7 +7,7 @@ use crate::{
     modal::Dialog,
     online::{Online, Place},
 };
-use leptos::{prelude::*, task::spawn_local};
+use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar, Rsvp};
 
 const ANSWERS: [(Rsvp, &str); 3] = [
@@ -310,6 +310,26 @@ pub fn Editor(
         }
         first.set(value);
     };
+    // The end goes along with the start. While a time is being typed there is none for a moment.
+    let started = StoredValue::new(from.get_untracked());
+    let end_field = NodeRef::<html::Input>::new();
+    let set_from = move |value: String| {
+        let date = first.get_untracked();
+        if let (Some(old), Some(new), Some(end)) = (
+            join(&date, &started.get_value()),
+            join(&date, &value),
+            join(&last.get_untracked(), &to.get_untracked()),
+        ) {
+            let (date, time) = split(end + new - old);
+            last.set(date);
+            if let Some(field) = end_field.get_untracked() {
+                field.set_value(&time);
+            }
+            to.set(time);
+            started.set_value(value.clone());
+        }
+        from.set(value);
+    };
     let read = move || {
         let mut event = stored.get_value();
         if !series {
@@ -538,7 +558,7 @@ pub fn Editor(
                                     class="cal-input"
                                     value=from.get_untracked()
                                     disabled=no_time
-                                    on:input:target=move |event| from.set(event.target().value())
+                                    on:input:target=move |event| set_from(event.target().value())
                                 />
                             </label>
                             <label class="cal-field">
@@ -557,6 +577,7 @@ pub fn Editor(
                                     type="time"
                                     class="cal-input"
                                     value=to.get_untracked()
+                                    node_ref=end_field
                                     disabled=no_time
                                     on:input:target=move |event| to.set(event.target().value())
                                 />
