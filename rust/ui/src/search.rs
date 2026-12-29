@@ -266,11 +266,21 @@ fn kind(mime_type: Option<&str>, size: Option<i64>) -> Kind {
 
 /// The text inside a `data:` address.
 fn decode(data_url: &str) -> Option<String> {
-    let (_, content) = data_url.split_once(',')?;
+    let (head, content) = data_url.split_once(',')?;
     // One character for every byte.
     let bytes = window().atob(content).ok()?;
     let bytes = bytes.chars().map(|byte| byte as u8).collect::<Vec<_>>();
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    // A name that the browser does not know counts as none.
+    let decoder = web_sys::TextDecoder::new_with_label(charset(head));
+    let decoder = decoder.or_else(|_| web_sys::TextDecoder::new()).ok()?;
+    decoder.decode_with_u8_array(&bytes).ok()
+}
+
+/// What the message said about the letters of the file.
+fn charset(head: &str) -> &str {
+    let mut parameters = head.split(';');
+    let named = parameters.find_map(|parameter| parameter.strip_prefix("charset="));
+    named.unwrap_or("utf-8")
 }
 
 #[component]
@@ -364,6 +374,12 @@ pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_letters_of_a_file_are_named_in_its_address() {
+        assert_eq!(charset("data:text/plain;charset=koi8-u;base64"), "koi8-u");
+        assert_eq!(charset("data:text/plain;base64"), "utf-8");
+    }
 
     #[test]
     fn only_small_images_and_text_are_shown() {

@@ -552,7 +552,7 @@
     choose('Look for', 'Files')
     await click('the file', () => one('.attach-row [aria-label="Preview plan.txt"]'))
     await until('the text of the file', () =>
-      one('.attach-preview__text')?.textContent.includes('Ship the search.')
+      one('.attach-preview__text')?.textContent.includes('Ship the search. Знайди.')
     )
     choose('Folder', 'INBOX')
     await until('no file in another folder', () => !one('.attach-row'))

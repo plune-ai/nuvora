@@ -1,7 +1,7 @@
 //! Contacts in vCard files, versions 2.1 to 4.0: the name, the addresses and the categories. Phone
 //! numbers and the like are carried along as they are.
 
-use crate::lines::{escape, filled, lines, split, value_start};
+use crate::lines::{escape, filled, fold, lines, split, value_start};
 use mail_parser::decoders::charsets::charset_decoder;
 use std::fmt::Write;
 
@@ -27,7 +27,9 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
     let mut open = false;
     let (mut full, mut parts) = (None, None);
     let (mut emails, mut categories) = (Vec::<String>::new(), Vec::new());
-    let mut details = String::new();
+    // Whole lines with their group, and the names that some of the groups have.
+    let mut details = Vec::<(String, String)>::new();
+    let mut labels = Vec::<(String, String)>::new();
     for line in lines(raw) {
         let Some(colon) = value_start(&line) else {
             continue;
@@ -36,16 +38,18 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
         let head = String::from_utf8_lossy(head).to_uppercase();
         let mut head = head.split(';');
         // `item1.EMAIL`: a group that only ties lines together.
-        let property = head.next().unwrap_or_default().rsplit('.').next();
+        let property = head.next().unwrap_or_default().trim();
+        let (group, property) = property.rsplit_once('.').unwrap_or(("", property));
         let parameters: Vec<_> = head.collect();
         let value = decode(value, &parameters);
-        match property.unwrap_or_default().trim() {
+        match property {
             "BEGIN" if value.trim().eq_ignore_ascii_case("VCARD") => {
                 open = true;
                 (full, parts) = (None, None);
                 emails.clear();
                 categories.clear();
                 details.clear();
+                labels.clear();
             }
             "END" if open => {
                 open = false;
@@ -55,7 +59,7 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                     name: name.clone(),
                     email,
                     categories: categories.clone(),
-                    details: details.clone(),
+                    details: named(&details, &labels),
                 }));
             }
             "FN" => full = filled(split(&value, None).concat()),
@@ -85,12 +89,35 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                 categories.extend(names.filter_map(filled));
             }
             name if CARRIED.contains(&name) => {
-                details.extend(carried(name, &parameters, &value));
+                let line = carried(name, &parameters, &value);
+                details.extend(line.map(|line| (group.to_owned(), line)));
+            }
+            // How some address books name a number in the words of a person.
+            "X-ABLABEL" => {
+                let word = |c: char| c.is_ascii_alphanumeric() || c == '-';
+                if !group.is_empty() && group.chars().all(word) {
+                    let line = carried("X-ABLabel", &[], &value);
+                    labels.extend(line.map(|line| (group.to_owned(), line)));
+                }
             }
             _ => {}
         }
     }
     (cards, empty)
+}
+
+/// The lines of one card. A group stays only where it ties a line to its name.
+fn named(details: &[(String, String)], labels: &[(String, String)]) -> String {
+    let mut text = String::new();
+    for (group, line) in details {
+        match labels.iter().find(|(name, _)| name == group) {
+            Some((_, label)) => {
+                let _ = write!(text, "{group}.{line}{group}.{label}");
+            }
+            None => text.push_str(line),
+        }
+    }
+    text
 }
 
 /// One line for a version 3 file. `None` when it says nothing.
@@ -120,21 +147,25 @@ fn carried(name: &str, parameters: &[&str], value: &str) -> Option<String> {
 
 /// All cards as one file that other programs read.
 pub fn write_vcards(cards: &[Card]) -> String {
-    let mut file = String::new();
+    let mut text = String::new();
     for card in cards {
         // `N` has to be there in version 3, and nothing here knows which word is the family name.
         let name = escape(card.name.as_deref().unwrap_or(&card.email));
         let _ = write!(
-            file,
+            text,
             "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{name}\r\nN:;{name};;;\r\nEMAIL:{}\r\n",
             escape(&card.email)
         );
         if !card.categories.is_empty() {
             let names: Vec<_> = card.categories.iter().map(|name| escape(name)).collect();
-            let _ = write!(file, "CATEGORIES:{}\r\n", names.join(","));
+            let _ = write!(text, "CATEGORIES:{}\r\n", names.join(","));
         }
-        file.push_str(&card.details);
-        file.push_str("END:VCARD\r\n");
+        text.push_str(&card.details);
+        text.push_str("END:VCARD\r\n");
+    }
+    let mut file = String::with_capacity(text.len());
+    for line in text.lines() {
+        fold(&mut file, line);
     }
     file
 }
@@ -226,6 +257,34 @@ mod tests {
         assert_eq!(
             parse_vcards(write_vcards(&cards).as_bytes()).0[1].details,
             details[1]
+        );
+    }
+
+    #[test]
+    fn a_long_line_is_folded_and_read_whole() {
+        let card = Card {
+            name: Some("Довге ім'я, ".repeat(20).trim().into()),
+            email: "a@example.test".into(),
+            details: format!("NOTE:{}\r\n", "Подзвонити після обіду. ".repeat(20).trim()),
+            ..Card::default()
+        };
+        let file = write_vcards(std::slice::from_ref(&card));
+        assert!(file.split("\r\n").all(|line| line.len() <= 75), "{file}");
+        assert_eq!(parse_vcards(file.as_bytes()).0, [card]);
+    }
+
+    #[test]
+    fn a_number_keeps_the_name_that_a_person_gave_it() {
+        let raw = "BEGIN:VCARD\nEMAIL:a@example.test\nitem1.X-ABLabel:Дача\nitem1.TEL:+1 555\n\
+            item2.TEL:+1 556\nitem3.EMAIL:b@example.test\nitem3.X-ABLabel:Old\nEND:VCARD\n\
+            BEGIN:VCARD\nEMAIL:c@example.test\nitem1.TEL:+1 557\nEND:VCARD";
+        let (cards, _) = parse_vcards(raw.as_bytes());
+        let kept = "ITEM1.TEL:+1 555\r\nITEM1.X-ABLabel:Дача\r\nTEL:+1 556\r\n";
+        let details: Vec<_> = cards.iter().map(|card| &*card.details).collect();
+        assert_eq!(details, [kept, kept, "TEL:+1 557\r\n"]);
+        assert_eq!(
+            parse_vcards(write_vcards(&cards).as_bytes()).0[0].details,
+            kept
         );
     }
 

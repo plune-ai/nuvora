@@ -3,6 +3,7 @@
 use crate::commands::{Mail, text};
 use crate::events::emit;
 use nuvora_core::view::Letter;
+use nuvora_store::StoredMessage;
 use std::path::{Path, PathBuf};
 use tauri::{
     AppHandle, Manager, UriSchemeContext, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -90,13 +91,16 @@ pub fn follow(app: &AppHandle, url: &Url) {
 
 /// The recipient and the subject. The text is left out: a page must not write for a person.
 fn letter(url: &Url) -> Letter {
-    let subject = url
-        .query_pairs()
+    // Not `query_pairs`: a plus is a plus here (RFC 6068, section 5), and a space in a web form.
+    let fields = url.query().unwrap_or_default().split('&');
+    let subject = fields
+        .filter_map(|field| field.split_once('='))
         .find(|(name, _)| name.eq_ignore_ascii_case("subject"));
     Letter {
         // The field has one line, and an address has no control characters.
         to: nuvora_mime::percent_decode(url.path()).replace(char::is_control, ""),
-        subject: subject.map(|(_, value)| value.into_owned()),
+        subject: subject
+            .map(|(_, value)| nuvora_mime::percent_decode(value).replace(char::is_control, "")),
     }
 }
 
@@ -223,11 +227,17 @@ pub fn print_page(
         *missing.status_mut() = http::StatusCode::NOT_FOUND;
         return missing;
     };
-    let images = if uri.query() == Some("images") {
-        "data: https:"
-    } else {
-        "data:"
-    };
+    let (policy, page) = paper(message, uri.query() == Some("images"));
+    let response = http::Response::builder()
+        .header(http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(http::header::CONTENT_SECURITY_POLICY, policy)
+        .body(page.into_bytes());
+    response.unwrap_or_default()
+}
+
+/// What the page of a message may load, and the page.
+fn paper(message: StoredMessage, images: bool) -> (String, String) {
+    let images = if images { "data: https:" } else { "data:" };
     let policy = format!(
         "default-src 'none'; img-src {images}; style-src 'unsafe-inline'; font-src data:; \
          form-action 'none'; base-uri 'none'"
@@ -245,11 +255,7 @@ pub fn print_page(
          <style>{PRINT_STYLE}</style><header><h1>{subject}</h1><p>{}</p></header>{body}",
         escape(&from),
     );
-    let response = http::Response::builder()
-        .header(http::header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .header(http::header::CONTENT_SECURITY_POLICY, policy)
-        .body(page.into_bytes());
-    response.unwrap_or_default()
+    (policy, page)
 }
 
 const PRINT_STYLE: &str = "@page{margin:16mm}\
@@ -266,6 +272,39 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_printed_message_runs_nothing_and_loads_only_what_is_allowed() {
+        let message = |html: Option<&str>| StoredMessage {
+            account_id: 1,
+            message_id: None,
+            references: None,
+            subject: Some("<b>Plan</b> & more".into()),
+            from: vec![nuvora_core::Address {
+                name: Some("Ann <script>".into()),
+                address: "ann@example.test".into(),
+            }],
+            to: Vec::new(),
+            date: None,
+            text: Some("One\nTwo <i>".into()),
+            html: html.map(str::to_owned),
+            fetched: true,
+            seen: true,
+            attachments: Vec::new(),
+        };
+        let html = "<p onclick=x()>Hello</p><script>x()</script>";
+        let (policy, page) = paper(message(Some(html)), false);
+        assert!(policy.starts_with("default-src 'none'; img-src data:;"));
+        assert!(!policy.contains("https:") && !policy.contains("script-src"));
+        assert!(page.contains("<h1>&lt;b>Plan&lt;/b> &amp; more</h1>"));
+        assert!(page.contains("<p>Ann &lt;script>, ann@example.test</p>"));
+        assert!(page.contains("<p>Hello</p>"));
+        assert!(!page.contains("<script") && !page.contains("onclick"));
+
+        let (policy, page) = paper(message(Some(" ")), true);
+        assert!(policy.contains("img-src data: https:;"));
+        assert!(page.ends_with("<pre>One\nTwo &lt;i></pre>"));
+    }
 
     #[test]
     fn a_window_keeps_its_page() {
@@ -287,6 +326,12 @@ mod tests {
                 subject: Some("About it".into()),
             }
         );
+        let subject = |url: &str| letter(&url.parse().unwrap()).subject;
+        assert_eq!(
+            subject("mailto:a@example.test?Subject=C++%20%D1%82%D0%B0%0D%0ABcc:%20%26").as_deref(),
+            Some("C++ таBcc: &")
+        );
+        assert_eq!(subject("mailto:a@example.test?subject"), None);
         let to = |url: &str| letter(&url.parse().unwrap()).to;
         assert_eq!(
             to("mailto:news%2Bid=7%3D@example.test"),

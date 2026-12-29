@@ -11,7 +11,7 @@ use jiff::{
     tz::TimeZone,
 };
 use nuvora_core::{Address, view::Rsvp};
-use nuvora_mime::lines::{escape, filled, lines, split, value_start};
+use nuvora_mime::lines::{escape, filled, fold, lines, split, value_start};
 use std::{collections::HashMap, fmt::Write};
 
 /// Components inside components. Real files use three levels.
@@ -495,18 +495,4 @@ fn person(person: &Address) -> String {
     }
     let _ = write!(text, ":mailto:{}", person.address);
     text
-}
-
-/// A line has at most 75 bytes. The rest goes on after a space.
-fn fold(file: &mut String, line: &str) {
-    let mut width = 0;
-    for c in line.chars() {
-        if width + c.len_utf8() > 74 {
-            file.push_str("\r\n ");
-            width = 1;
-        }
-        file.push(c);
-        width += c.len_utf8();
-    }
-    file.push_str("\r\n");
 }
