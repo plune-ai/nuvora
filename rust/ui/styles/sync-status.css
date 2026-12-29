@@ -61,9 +61,3 @@
   }
 }
 
-/* Respect reduced-motion: hold the dot steady rather than pulse it. */
-@media (prefers-reduced-motion: reduce) {
-  .sync-status--syncing .sync-status__dot {
-    animation: none;
-  }
-}

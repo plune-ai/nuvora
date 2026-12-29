@@ -162,6 +162,19 @@ fn Rows(mail: Mail) -> impl IntoView {
             ids.skip(first).take(last - first).collect::<Vec<_>>()
         })
     };
+    // `Tab` stops once in the list: at the row that had the focus, else at the open message, and
+    // at the first row on screen when neither is there.
+    let focused = RwSignal::new(None::<i64>);
+    let stop = Memo::new(move |_| {
+        let (first, last) = shown.get();
+        let (focused, open) = (focused.get(), mail.open.get());
+        mail.rows.with(|rows| {
+            let near = rows.get(first..last).unwrap_or_default();
+            let here = |id: &i64| near.iter().any(|row| row.id == *id);
+            let top = || rows.get(top.get().div_ceil(ROW_HEIGHT)).map(|row| row.id);
+            focused.filter(here).or(open.filter(here)).or_else(top)
+        })
+    });
     view! {
         <div
             class="msg-list"
@@ -176,7 +189,7 @@ fn Rows(mail: Mail) -> impl IntoView {
                 format!("position: relative; height: {}px", total.get() * ROW_HEIGHT)
             }>
                 <For each=visible key=|(index, id)| (*index, *id) let:entry>
-                    <Row mail index=entry.0 id=entry.1 total />
+                    <Row mail index=entry.0 id=entry.1 total stop focused />
                 </For>
             </div>
         </div>
@@ -184,7 +197,15 @@ fn Rows(mail: Mail) -> impl IntoView {
 }
 
 #[component]
-fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
+fn Row(
+    mail: Mail,
+    index: usize,
+    id: i64,
+    total: Memo<usize>,
+    stop: Memo<Option<i64>>,
+    focused: RwSignal<Option<i64>>,
+) -> impl IntoView {
+    let tab = move || if stop.get() == Some(id) { "0" } else { "-1" };
     // Only this row runs again when its message changes. While the list is being replaced the
     // place may hold another message for a moment; the row keeps its own until it is gone.
     let row = Memo::new(move |previous: Option<&Option<InboxRow>>| {
@@ -318,7 +339,8 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
             aria-posinset=index + 1
             aria-setsize=total
             aria-current=move || selected.get().then_some("true")
-            tabindex="0"
+            tabindex=tab
+            on:focusin=move |_| focused.set(Some(id))
             draggable=move || sorting.get().to_string()
             on:dragstart=move |event| {
                 if let Some(data) = event.data_transfer() {
@@ -356,6 +378,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 <input
                     type="checkbox"
                     class="msg-row__select"
+                    tabindex=tab
                     title="Select"
                     aria-label=move || {
                         format!("Select {}", get(|row| format::subject(&row.subject))())
@@ -410,6 +433,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                     type="button"
                     class="msg-row__action"
                     class=("msg-row__action--on", flagged)
+                    tabindex=tab
                     aria-label=star
                     title=star
                     on:click=move |_| flag(FlagChanges {
@@ -422,6 +446,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 <button
                     type="button"
                     class="msg-row__action"
+                    tabindex=tab
                     aria-label=read
                     title=read
                     on:click=move |_| flag(FlagChanges {
@@ -438,6 +463,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                     <button
                         type="button"
                         class="msg-row__action"
+                        tabindex=tab
                         aria-label="Archive"
                         title="Archive"
                         on:click=move |_| mail.apply(Action::Move("archive"), vec![id])
@@ -448,6 +474,7 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 <button
                     type="button"
                     class="msg-row__action"
+                    tabindex=tab
                     aria-label="Delete"
                     title="Delete"
                     on:click=move |_| mail.apply(Action::Move("trash"), vec![id])

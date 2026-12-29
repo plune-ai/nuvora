@@ -348,7 +348,7 @@ pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: b
     const STYLE: &str = "html{color-scheme:light}\
         body{margin:0;padding:12px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",\
         Roboto,sans-serif;color:#2b2f36;background:#fff;word-break:break-word;overflow-wrap:anywhere}\
-        img{max-width:100%;height:auto}table{max-width:100%}a{color:#4c8dff}\
+        img{max-width:100%;height:auto}table{max-width:100%}a{color:#275ee4}\
         .nv-plain{white-space:pre-wrap;font:inherit;margin:0}";
     // Where a link leads, as a browser shows it. Important rules of the first layer win over
     // every rule of the message, so a sender cannot hide or change the address.

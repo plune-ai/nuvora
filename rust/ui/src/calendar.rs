@@ -529,7 +529,7 @@ fn month_view(
                 <button
                     type="button"
                     class="cal-month__day"
-                    aria-label=format::day_heading(at, shown.now)
+                    aria-label=format!("{}, {}", local.day, format::day_heading(at, shown.now))
                     aria-current=(at == today).then_some("date")
                     on:click=move |_| open_day.run(at)
                 >

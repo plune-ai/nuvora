@@ -39,3 +39,14 @@ body {
   outline: 2px solid var(--nv-action);
   outline-offset: 2px;
 }
+
+/* Nothing moves for a person who asked for that: a spinner stands still, a change is at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

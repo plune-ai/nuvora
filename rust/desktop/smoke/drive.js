@@ -353,6 +353,7 @@
 
     row('Roadmap notes').click()
     await bodyShows('The notes are here.')
+    await until('one stop for Tab in the list', () => all('.msg-row[tabindex="0"]').length === 1)
     const archive = () => row('Roadmap notes').querySelector('[aria-label="Archive"]').click()
     archive()
     await showing('Design review')

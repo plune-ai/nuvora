@@ -18,6 +18,7 @@ const HELP: [(&str, &[&str]); 5] = [
             "Snooze hides a message until the time you choose.",
             "Right-click a message or a folder for more: labels, moving, blocking a sender, renaming.",
             "Ctrl or Shift with a click selects several messages, and Ctrl + A selects them all.",
+            "Ctrl with ↑ or ↓ goes through the list without opening a message.",
             "Rules sort new mail as it arrives.",
             "The tab Shortcuts lists the keys, and you can change them.",
         ],

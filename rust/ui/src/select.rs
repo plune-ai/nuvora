@@ -308,9 +308,7 @@ pub fn UndoAction(mail: Mail, undo: Undo) -> impl IntoView {
     });
     view! {
         <div class="undo-bar">
-            <span class="undo-bar__label" role="status">
-                {undo.label}
-            </span>
+            <span class="undo-bar__label">{undo.label}</span>
             <button
                 type="button"
                 class="undo-bar__btn"

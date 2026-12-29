@@ -2537,18 +2537,12 @@ dialog.compose-overlay::backdrop {
   padding: 0 1px;
   border-radius: 2px;
   background: var(--nv-highlight);
-  color: inherit;
+  color: var(--nv-text);
 }
 
 @keyframes inbox-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .inbox-state__spinner {
-    animation: none;
   }
 }
 
@@ -2814,7 +2808,7 @@ dialog.compose-overlay::backdrop {
 }
 
 /* A message on its way and an action to take back, both at once. */
-.undo-bar + .undo-bar {
+.undo-bar + [role='status'] > .undo-bar {
   bottom: 76px;
 }
 

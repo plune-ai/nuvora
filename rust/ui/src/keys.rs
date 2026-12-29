@@ -235,8 +235,8 @@ impl Mail {
         match command {
             Command::Down | Command::Up => {
                 // Opening a draft would start writing.
-                if untrack(move || self.in_drafts()) {
-                    return;
+                if untrack(move || self.in_drafts()) || present(".attach-row") {
+                    return walk(command == Command::Down);
                 }
                 let ids = self
                     .rows
@@ -286,6 +286,30 @@ impl Mail {
             }
             Command::Help => self.window.set(Window::Keys),
         }
+    }
+}
+
+/// To the next row, or the one before, without opening it. From elsewhere, into the list.
+fn walk(forward: bool) {
+    let page = document();
+    let find = |selector: &str| page.query_selector(selector).ok().flatten();
+    let row = page
+        .active_element()
+        .and_then(|now| now.closest(".msg-row, .attach-row").ok().flatten());
+    let next = match row {
+        None => find(".msg-row[tabindex=\"0\"], .attach-row"),
+        // Not every message is on the page, and those that are have no fixed order there.
+        Some(row) => match row.get_attribute("aria-posinset") {
+            Some(at) => {
+                let at = at.parse::<i64>().unwrap_or(0) + if forward { 1 } else { -1 };
+                find(&format!(".msg-row[aria-posinset=\"{at}\"]"))
+            }
+            None if forward => row.next_element_sibling(),
+            None => row.previous_element_sibling(),
+        },
+    };
+    if let Some(next) = next {
+        let _ = next.unchecked_into::<web_sys::HtmlElement>().focus();
     }
 }
 
@@ -339,6 +363,10 @@ pub fn listen(mail: Mail, field: NodeRef<html::Input>) {
             mail.take_action_back();
         }
         if modified {
+            if event.ctrl_key() && matches!(key.as_str(), "ArrowDown" | "ArrowUp") {
+                event.prevent_default();
+                walk(key == "ArrowDown");
+            }
             return;
         }
         if key == "Escape" {

@@ -511,7 +511,10 @@ pub fn App() -> impl IntoView {
         <AccountWindow mail connection theme />
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
-        {move || mail.undo.get().map(|undo| view! { <UndoAction mail undo /> })}
+        // It is always there: a screen reader reads what changes in it, not what comes with it.
+        <div role="status">
+            {move || mail.undo.get().map(|undo| view! { <UndoAction mail undo /> })}
+        </div>
         {move || mail.menu.get().map(|menu| view! { <ContextMenu menu open=mail.menu /> })}
         <SyncStatus connection />
         <SyncProgress mail />

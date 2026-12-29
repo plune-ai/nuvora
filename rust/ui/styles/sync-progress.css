@@ -67,9 +67,3 @@
   background: var(--nv-hover);
 }
 
-/* Respect reduced-motion: freeze the spinner rather than animate it. */
-@media (prefers-reduced-motion: reduce) {
-  .sync-progress__spinner {
-    animation: none;
-  }
-}
