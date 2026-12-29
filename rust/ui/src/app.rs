@@ -424,11 +424,14 @@ pub fn App() -> impl IntoView {
         if removed.snoozed && !(inbox && mail.query.with_untracked(String::is_empty)) {
             return mail.refresh();
         }
+        let open = mail.open.get_untracked() == Some(removed.message_id);
+        let next = open.then(|| mail.after(removed.message_id)).flatten();
         mail.rows
             .update(|rows| rows.retain(|row| row.id != removed.message_id));
         mail.forget_gone();
-        if mail.open.get_untracked() == Some(removed.message_id) {
-            mail.open.set(None);
+        if open {
+            mail.open.set(next);
+            keys::keep_focus();
         }
         mail.refresh();
     });

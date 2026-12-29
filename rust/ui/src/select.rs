@@ -96,9 +96,21 @@ impl Mail {
             .rows
             .with_untracked(|rows| rows.iter().map(|row| row.id).collect::<Vec<_>>());
         self.selection.update(|selection| match range {
-            true => selection.extend(id, &shown),
+            true => {
+                // A range also starts at the open message.
+                selection.anchor = selection.anchor.or(self.open.get_untracked());
+                selection.extend(id, &shown);
+            }
             false => selection.toggle(id),
         });
+    }
+
+    /// Every message of the list, also those that are not on screen.
+    pub fn choose_all(self) {
+        let ids = self
+            .rows
+            .with_untracked(|rows| rows.iter().map(|row| row.id).collect());
+        self.selection.update(|selection| selection.ids = ids);
     }
 
     pub fn targets(self, id: i64) -> Vec<i64> {
@@ -219,6 +231,7 @@ pub fn SnoozeBar(mail: Mail, ids: Vec<i64>) -> impl IntoView {
             }
             on:keydown=move |event| {
                 if event.key() == "Escape" {
+                    event.prevent_default();
                     close();
                 }
             }
@@ -358,7 +371,7 @@ impl Menu {
         Self {
             x: event.client_x(),
             y: event.client_y(),
-            width: 200,
+            width: 240,
             choices,
         }
     }

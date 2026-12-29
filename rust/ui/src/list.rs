@@ -327,7 +327,14 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                     menu(event);
                 }
             }
-            on:click=move |_| mail.open_row(id)
+            on:click=move |event| {
+                let range = event.shift_key();
+                if sorting.get_untracked() && (range || event.ctrl_key() || event.meta_key()) {
+                    mail.choose(id, range);
+                } else {
+                    mail.open_row(id);
+                }
+            }
             on:keydown=move |event| {
                 // A key pressed on a button inside the row belongs to that button.
                 let own = event.target() == event.current_target();

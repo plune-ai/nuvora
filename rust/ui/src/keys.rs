@@ -6,7 +6,7 @@ use crate::{
     draft::{Draft, Reply},
     host::Scope,
     modal::Modal,
-    select::Action,
+    select::{Action, Selection},
     theme,
 };
 use leptos::{ev, html, prelude::*};
@@ -135,7 +135,7 @@ fn latin(key: String, code: &str, shift: bool) -> String {
     }
 }
 
-/// The arrows always work, unless a person gave them to something else.
+/// The arrows and `Delete` always work, unless a person gave them to something else.
 fn command(key: &str, keys: &Keys) -> Option<Command> {
     let bound = |shortcut: &&Shortcut| keys.get(shortcut.name).is_some_and(|bound| bound == key);
     let shortcut = SHORTCUTS.iter().find(bound);
@@ -143,7 +143,8 @@ fn command(key: &str, keys: &Keys) -> Option<Command> {
         let mut arrows = SHORTCUTS.iter().take(2);
         arrows.find(|shortcut| shortcut.key == key)
     });
-    shortcut.map(|shortcut| shortcut.command)
+    let shortcut = shortcut.map(|shortcut| shortcut.command);
+    shortcut.or_else(|| (key == "Delete").then_some(Command::Delete))
 }
 
 /// Give `key` to `name`. Returns the label of the command that had it.
@@ -173,6 +174,15 @@ fn step(ids: &[i64], open: Option<i64>, forward: bool) -> Option<i64> {
     next.and_then(|next| ids.get(next)).copied()
 }
 
+/// What opens when `gone` leaves the list: the next message, or the last one before it. A message
+/// that waits to leave with it is passed over, because opening marks as read.
+fn heir(ids: &[i64], gone: i64, leaving: impl Fn(i64) -> bool) -> Option<i64> {
+    let at = ids.iter().position(|id| *id == gone)?;
+    let stays = |id: &&i64| !leaving(**id);
+    let next = ids[at + 1..].iter().find(stays);
+    next.or_else(|| ids[..at].iter().rev().find(stays)).copied()
+}
+
 /// A field takes the letters, and a window or a menu has its own keys.
 fn busy(target: Option<web_sys::EventTarget>) -> bool {
     const BUSY: &str = "input:not([type=checkbox]), textarea, select, dialog, [role=menu]";
@@ -181,6 +191,26 @@ fn busy(target: Option<web_sys::EventTarget>) -> bool {
 }
 
 impl Mail {
+    pub fn after(self, gone: i64) -> Option<i64> {
+        let ids = self
+            .rows
+            .with_untracked(|rows| rows.iter().map(|row| row.id).collect::<Vec<_>>());
+        self.selection
+            .with_untracked(|chosen| heir(&ids, gone, |id| chosen.contains(id)))
+    }
+
+    /// One step back: first the selection, then what is open.
+    fn escape(self) {
+        if self.selection.with_untracked(|chosen| !chosen.is_empty()) {
+            self.selection.set(Selection::default());
+        } else if self.preview.get_untracked().is_some() {
+            self.preview.set(None);
+        } else if !present(".inline-reply") {
+            // An answer being written would go away with the message.
+            self.open.set(None);
+        }
+    }
+
     fn press(self, command: Command, field: NodeRef<html::Input>) {
         // What is selected, or else the open message.
         let targets = || {
@@ -270,25 +300,46 @@ fn focus_open() {
     }
 }
 
+/// The row that had the focus is gone, and the next key would start from nowhere.
+pub fn keep_focus() {
+    soon(|| {
+        let page = document();
+        if page.active_element() == page.body().map(Into::into) {
+            focus_open();
+        }
+    });
+}
+
+fn present(selector: &str) -> bool {
+    document().query_selector(selector).ok().flatten().is_some()
+}
+
 /// Listen for as long as the mail is on screen. `field` is where a search is typed.
 pub fn listen(mail: Mail, field: NodeRef<html::Input>) {
     let listener = window_event_listener(ev::keydown, move |event| {
         // `AltGr` is how some keyboards type `#` and `[`; it also reports `Ctrl` and `Alt`.
         let typed = event.get_modifier_state("AltGraph");
         let modified = event.meta_key() || (!typed && (event.ctrl_key() || event.alt_key()));
-        if modified
-            || event.is_composing()
+        if event.is_composing()
             || event.default_prevented()
             || busy(event.target())
-            || document()
-                .query_selector("dialog[open]")
-                .ok()
-                .flatten()
-                .is_some()
+            || present("dialog[open]")
         {
             return;
         }
         let key = latin(event.key(), &event.code(), event.shift_key());
+        let all = (event.ctrl_key() || event.meta_key()) && !event.alt_key() && key == "a";
+        if all && untrack(move || mail.sorting()) {
+            event.prevent_default();
+            mail.choose_all();
+        }
+        if modified {
+            return;
+        }
+        if key == "Escape" {
+            event.prevent_default();
+            return mail.escape();
+        }
         if let Some(command) = mail.keys.with_untracked(|keys| command(&key, keys)) {
             event.prevent_default();
             mail.press(command, field);
@@ -435,6 +486,9 @@ mod tests {
         assert_eq!(command("e", &keys), Some(Command::Star));
         assert_eq!(command("x", &keys), None);
         assert_eq!(bind(&mut keys, "star", "e"), None);
+        assert_eq!(command("Delete", &keys), Some(Command::Delete));
+        assert_eq!(bind(&mut keys, "star", "Delete"), None);
+        assert_eq!(command("Delete", &keys), Some(Command::Star));
         assert!(usable("ї") && usable("Delete"));
         assert!(!usable("Shift") && !usable("Enter") && !usable(" "));
     }
@@ -449,5 +503,15 @@ mod tests {
         assert_eq!(step(&ids, Some(3), false), None);
         assert_eq!(step(&ids, Some(9), true), Some(3));
         assert_eq!(step(&[], None, true), None);
+    }
+
+    #[test]
+    fn the_next_message_opens_and_never_one_that_leaves_too() {
+        let ids = [4, 3, 2, 1];
+        assert_eq!(heir(&ids, 3, |_| false), Some(2));
+        assert_eq!(heir(&ids, 1, |_| false), Some(2));
+        assert_eq!(heir(&ids, 3, |id| id != 4), Some(4));
+        assert_eq!(heir(&ids, 3, |_| true), None);
+        assert_eq!(heir(&ids, 9, |_| false), None);
     }
 }
