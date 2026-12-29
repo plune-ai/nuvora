@@ -548,7 +548,7 @@ button.cal-chip {
 }
 
 .cal-chip--past {
-  opacity: 0.6;
+  color: var(--nv-text-muted);
 }
 
 .cal-chip__time {
@@ -642,7 +642,7 @@ button.cal-row--online:hover {
 }
 
 .cal-row--past {
-  opacity: 0.6;
+  color: var(--nv-text-muted);
 }
 
 .cal-row__when {
