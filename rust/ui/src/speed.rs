@@ -77,6 +77,12 @@ pub fn SpeedReader(words: Vec<Word>, #[prop(into)] leave: Callback<()>) -> impl 
             let _ = dialog.show_modal();
         });
     });
+    // The browser gives the focus back when a dialog closes, not when it is taken away.
+    on_cleanup(move || {
+        if let Some(dialog) = dialog.get_untracked() {
+            dialog.close();
+        }
+    });
     let total = words.len();
     let words = StoredValue::new(words);
     let (at, playing, speed) = (
