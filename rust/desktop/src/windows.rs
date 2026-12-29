@@ -36,6 +36,11 @@ pub fn window<'a, M: Manager<Wry>>(
             follow(&app, &url);
             NewWindowResponse::Deny
         });
+    #[cfg(feature = "smoke")]
+    let window = window
+        .visible(false)
+        // macOS suspends the timers of a page whose window is not on screen.
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     in_profile(window, profile)
 }
 
