@@ -90,13 +90,16 @@ pub fn follow(app: &AppHandle, url: &Url) {
 
 /// The recipient and the subject. The text is left out: a page must not write for a person.
 fn letter(url: &Url) -> Letter {
-    let subject = url
-        .query_pairs()
+    // Not `query_pairs`: a plus is a plus here (RFC 6068, section 5), and a space in a web form.
+    let fields = url.query().unwrap_or_default().split('&');
+    let subject = fields
+        .filter_map(|field| field.split_once('='))
         .find(|(name, _)| name.eq_ignore_ascii_case("subject"));
     Letter {
         // The field has one line, and an address has no control characters.
         to: nuvora_mime::percent_decode(url.path()).replace(char::is_control, ""),
-        subject: subject.map(|(_, value)| value.into_owned()),
+        subject: subject
+            .map(|(_, value)| nuvora_mime::percent_decode(value).replace(char::is_control, "")),
     }
 }
 
@@ -287,6 +290,12 @@ mod tests {
                 subject: Some("About it".into()),
             }
         );
+        let subject = |url: &str| letter(&url.parse().unwrap()).subject;
+        assert_eq!(
+            subject("mailto:a@example.test?Subject=C++%20%D1%82%D0%B0%0D%0ABcc:%20%26").as_deref(),
+            Some("C++ таBcc: &")
+        );
+        assert_eq!(subject("mailto:a@example.test?subject"), None);
         let to = |url: &str| letter(&url.parse().unwrap()).to;
         assert_eq!(
             to("mailto:news%2Bid=7%3D@example.test"),
