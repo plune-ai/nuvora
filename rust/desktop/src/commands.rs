@@ -927,10 +927,11 @@ pub fn list_signatures(mail: State<'_, Mail>) -> Result<Vec<Signature>> {
 #[tauri::command(async)]
 pub fn save_signature(mail: State<'_, Mail>, mut signature: Signature) -> Result<()> {
     signature.text = signature.text.trim().to_owned();
-    if signature.text.is_empty() {
+    signature.html = nuvora_mime::sanitize_html(&signature.html);
+    // A logo is enough.
+    if signature.text.is_empty() && !nuvora_mime::has_picture(&signature.html) {
         return Err("Write something in the signature first.".into());
     }
-    signature.html = nuvora_mime::sanitize_html(&signature.html);
     if signature.name.trim().is_empty() {
         signature.name = "Untitled signature".into();
     }

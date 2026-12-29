@@ -5,7 +5,7 @@ mod html;
 pub mod lines;
 mod vcard;
 
-pub use html::{sanitize_html, trackers};
+pub use html::{has_picture, sanitize_html, trackers};
 pub use vcard::{Card, parse_vcards, write_vcards};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
