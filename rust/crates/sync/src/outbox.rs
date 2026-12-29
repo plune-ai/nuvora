@@ -15,6 +15,8 @@ use tokio::{task::JoinSet, time::sleep};
 const CHECK: Duration = Duration::from_secs(30);
 const RETRY_FIRST: Duration = Duration::from_secs(10);
 const RETRY_MAX: Duration = Duration::from_secs(15 * 60);
+/// What a recipient has at least, when the message left after the time of its reminder.
+const TO_ANSWER: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SendResult {
@@ -89,6 +91,18 @@ impl Engine {
         send_at: Option<i64>,
     ) -> Result<i64> {
         let account = self.account(account)?;
+        if message.remind_at.is_some() {
+            if message.remind_at <= Some(send_at.unwrap_or_else(now)) {
+                let why = "Choose a time for the reminder after the message is sent.";
+                return Err(Failure::Refused(why.into()));
+            }
+            let sent = self.store(|store| store.folder_with_role(account.id, FolderRole::Sent))?;
+            if sent.is_none() {
+                let why = "This account has no Sent folder, so Nuvora cannot see whether \
+                           anybody has replied. Send it without the reminder.";
+                return Err(Failure::Refused(why.into()));
+            }
+        }
         // Fixed before the first attempt, so a repeated one is recognizably the same message.
         message.message_id = Some(message_id(&account.email)?);
         Ok(self.store(|store| store.queue_send(account.id, &message, send_at))?)
@@ -156,6 +170,17 @@ impl Engine {
         };
         self.store(|store| {
             store.record_delivery_outcome(claim, outcome)?;
+            if result == SendResult::Sent {
+                let message = &send.message;
+                // Only now: a message that was taken back must not leave a reminder behind.
+                if let (Some(id), Some(at)) = (&message.message_id, message.remind_at) {
+                    let at = if at > now() { at } else { now() + TO_ANSWER };
+                    store.set_follow_up(account, id, Some(at))?;
+                }
+                if let Some(before) = &message.in_reply_to {
+                    store.end_due_follow_up(account, before)?;
+                }
+            }
             match reason {
                 Some(why) => store.note_send_error(id, why),
                 None => Ok(()),

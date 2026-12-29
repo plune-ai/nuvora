@@ -395,6 +395,10 @@
     await showing('Smoke answer')
     const whom = row('Smoke answer').querySelector('.msg-row__sender').textContent
     if (!whom.startsWith('To ')) throw new Error(`a sent message is shown as from ${whom}`)
+    row('Smoke answer').click()
+    await click('the reminder', () => named('.thread-msg .remind', 'Remind me'))
+    await click('three days', () => [...document.querySelectorAll('.inbox-ctxmenu__item')].find((item) => item.textContent.startsWith('In 3 days')))
+    await until('the reminder to be kept', () => one('.thread-msg .remind--on'))
 
     await openTab('General')
     await click('the system theme', () => themeButton('System'))

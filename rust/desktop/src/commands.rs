@@ -1238,7 +1238,29 @@ pub fn snooze(
     Ok(())
 }
 
-fn now() -> i64 {
+/// Remind about a message of one's own if nobody replies by `until`, or not any more.
+#[tauri::command(async)]
+pub fn remind_about(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    message_id: i64,
+    until: Option<i64>,
+) -> Result<()> {
+    if until.is_some_and(|until| until <= now()) {
+        return Err("Choose a time in the future.".into());
+    }
+    let kept = mail
+        .engine
+        .store(|store| store.remind_about(message_id, until));
+    if !kept.map_err(text)? {
+        return Err("This message is not in the Sent folder.".into());
+    }
+    let message_ids = [message_id];
+    emit(&app, "mail:unsnoozed", Unsnoozed { message_ids });
+    Ok(())
+}
+
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as i64)

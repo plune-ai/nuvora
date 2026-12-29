@@ -11,7 +11,7 @@ use crate::{
     host,
     icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused},
-    select::{Choice, ContextMenu, Menu},
+    select::{Choice, ContextMenu, Menu, Reminder},
     templates::{insert, point_at},
     writing::{Failure, Writer, joined},
 };
@@ -90,10 +90,10 @@ impl Mail {
         }
     }
 
-    pub fn answer(self, message: i64, reply: Reply, text: String) {
+    pub fn answer(self, message: i64, reply: Reply, text: String, remind_at: Option<i64>) {
         self.run(async move {
-            let draft = answered(message, reply).await?;
-            self.compose(draft.with_text(&text));
+            let draft = answered(message, reply).await?.with_text(&text);
+            self.compose(Draft { remind_at, ..draft });
             Ok(())
         });
     }
@@ -428,6 +428,11 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                                         </button>
                                     </span>
                                 </Show>
+                                <Reminder
+                                    at=Signal::derive(move || draft.with(|draft| draft.remind_at))
+                                    choose=move |at| draft.update(|draft| draft.remind_at = at)
+                                    disabled=still
+                                />
                                 <span class="compose__spacer"></span>
                                 <button
                                     type="button"
@@ -583,6 +588,7 @@ pub fn QuickReply(
             let _ = field.focus();
         });
     });
+    let remind_at = RwSignal::new(None::<i64>);
     let writer = Writer::new(mail);
     let tone = RwSignal::new(Tone::default());
     // What was in the field before the assistant wrote there, until a person changes the text.
@@ -705,7 +711,10 @@ pub fn QuickReply(
         spawn_local(async move {
             let sent = async {
                 let draft = answered(message, Reply::Sender).await?;
-                let draft = draft.with_text(&text.get_untracked());
+                let draft = Draft {
+                    remind_at: remind_at.get_untracked(),
+                    ..draft.with_text(&text.get_untracked())
+                };
                 mail.send(&draft).await
             };
             match sent.await {
@@ -798,7 +807,8 @@ pub fn QuickReply(
                     icon=Icon::Window
                     disabled=Signal::derive(still)
                     on:click=move |_| {
-                        mail.answer(message, Reply::Sender, text.get_untracked());
+                        let (text, at) = (text.get_untracked(), remind_at.get_untracked());
+                        mail.answer(message, Reply::Sender, text, at);
                         open.set(false);
                     }
                 />
@@ -811,6 +821,7 @@ pub fn QuickReply(
                     "Cancel"
                 </button>
                 <span class="inline-reply__hint">"Ctrl+Enter to send"</span>
+                <Reminder at=remind_at choose=move |at| remind_at.set(at) disabled=busy />
             </div>
         </div>
     }

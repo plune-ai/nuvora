@@ -296,6 +296,18 @@ pub async fn snooze(message: i64, until: Option<i64>) -> Answer<()> {
     .await
 }
 
+/// Remind about a message of one's own if nobody replies until a moment, or not any more.
+pub async fn remind_about(message: i64, until: Option<i64>) -> Answer<()> {
+    call(
+        "remind_about",
+        Arguments {
+            until,
+            ..about(message)
+        },
+    )
+    .await
+}
+
 pub async fn set_label(message: i64, name: String, on: bool) -> Answer<()> {
     let arguments = Arguments {
         name: Some(name),

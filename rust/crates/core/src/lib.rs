@@ -158,6 +158,10 @@ pub struct ComposedMessage {
     /// Chosen when the message is queued, so every attempt sends the same message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// Remind about it at this time (epoch milliseconds) if nobody has replied. The message
+    /// itself says nothing about that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remind_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

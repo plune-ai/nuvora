@@ -149,6 +149,7 @@ fn main() {
             commands::set_flags,
             commands::set_label,
             commands::snooze,
+            commands::remind_about,
             commands::move_message,
             commands::move_to_folder,
             commands::undo_move,

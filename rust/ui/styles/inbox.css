@@ -1346,14 +1346,119 @@ p.rules__status {
   color: var(--nv-on-accent);
 }
 
-/* The labels of the open message, at the end of its row of actions. */
 .label-editor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* The reminder and the labels of the open message, at the end of its row of actions. */
+.thread-msg__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
   padding-left: 8px;
+}
+
+/* "Remind me", alone or with the time that was chosen. */
+.remind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-surface);
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+button.remind {
+  cursor: pointer;
+}
+
+.remind--on,
+button.remind:hover:not(:disabled) {
+  border-color: var(--nv-action);
+  color: var(--nv-action);
+}
+
+.remind--on {
+  padding-right: 0;
+  background: var(--nv-selected);
+}
+
+.compose__form .compose__footer .remind__x,
+.remind__x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Nobody has replied to the open message. */
+.silence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-attention-bg);
+  font-size: 13px;
+}
+
+.silence__mark,
+.msg-row__unanswered {
+  color: var(--nv-attention-ink);
+}
+
+.silence__text {
+  flex: 1 1 auto;
+  font-weight: 500;
+}
+
+.silence .remind {
+  height: 28px;
+  color: var(--nv-text);
+}
+
+.silence .compose__send {
+  height: 28px;
+  padding-block: 0;
+  font-size: 12px;
+}
+
+.msg-row__unanswered {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-attention-bg);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* The subject gives way first: half a label says nothing. */
+.msg-row__unanswered + .msg-row__labels {
+  flex-shrink: 0;
+  max-width: 40%;
 }
 
 /* An editable chip carries a close icon after its name, so it lays out as a flex row and drops the
@@ -2526,6 +2631,26 @@ dialog.compose-overlay::backdrop {
   color: var(--nv-action);
 }
 
+.inbox-ctxmenu[data-head]::before {
+  content: attr(data-head);
+  display: block;
+  padding: 8px 12px 4px;
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.inbox-ctxmenu__item:has(.inbox-ctxmenu__aside) {
+  display: flex;
+  align-items: baseline;
+}
+
+.inbox-ctxmenu__aside {
+  margin-left: auto;
+  color: var(--nv-text-muted);
+  font-size: 12px;
+}
+
 .inbox-ctxmenu__item:hover {
   background: var(--nv-hover);
 }
@@ -3006,6 +3131,29 @@ label + .templates__hint {
   gap: 16px;
   font-size: 13px;
   line-height: 20px;
+}
+
+/* The time stands between the words and the switch, and is no part of the switch's name. */
+.settings-modal__pair {
+  position: relative;
+}
+
+.settings-modal__pair:has(.settings-modal__time) .settings-modal__copy {
+  padding-right: 104px;
+}
+
+.settings-modal__time {
+  position: absolute;
+  top: 0;
+  right: 52px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-raised);
+  color: var(--nv-text);
+  font: inherit;
+  font-size: 13px;
 }
 
 .settings-modal__choice--faint {

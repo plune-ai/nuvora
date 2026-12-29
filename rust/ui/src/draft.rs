@@ -21,6 +21,8 @@ pub struct Draft {
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
     pub signature: Signed,
+    /// When to remind about the message if nobody has replied.
+    pub remind_at: Option<i64>,
     /// The fields that came with templates and wait for a person: `{month}`.
     pub blanks: Vec<String>,
     /// The stored draft that a newly saved one replaces.
@@ -67,7 +69,13 @@ impl Draft {
         }
         draft.subject = format!("Re: {}", without_prefix(subject, &["re:"]));
         draft.body = quoted(&original, date);
+        // Writing again after one's own message is not writing to oneself.
+        let own = original.from.iter().any(|from| {
+            let me = &original.account_email;
+            from.address.eq_ignore_ascii_case(me) && !original.to.is_empty()
+        });
         let to = match original.reply_to.is_empty() {
+            _ if own => &original.to,
             true => &original.from,
             false => &original.reply_to,
         };
@@ -113,6 +121,7 @@ impl Draft {
             origin: (!stored.partial).then_some(id),
             note: stored.partial.then_some(PARTIAL),
             signature: Signed::Without,
+            remind_at: None,
             blanks: Vec::new(),
         }
     }
@@ -139,6 +148,7 @@ impl Draft {
             origin,
             note: None,
             signature: Signed::Without,
+            remind_at: message.remind_at,
             blanks: Vec::new(),
         }
     }
@@ -208,6 +218,7 @@ impl Draft {
                 .collect(),
             in_reply_to: self.in_reply_to.clone(),
             references: self.references.clone(),
+            remind_at: self.remind_at,
             ..ComposedMessage::default()
         }
     }
@@ -358,6 +369,16 @@ mod tests {
         let all = Draft::answer(original(), Reply::All, None);
         assert_eq!(all.cc, "bo@example.test, Cy <cy@example.test>");
 
+        // Once more after a message of one's own.
+        let mine = ReplyContext {
+            from: vec![person("", "ME@example.test")],
+            ..original()
+        };
+        let people = addresses(&mine.to);
+        let again = Draft::answer(mine, Reply::All, None);
+        assert_eq!(again.to, people);
+        assert!(!again.cc.contains("me@example.test"), "{}", again.cc);
+
         let list = ReplyContext {
             reply_to: vec![person("", "list@example.test")],
             partial: true,
@@ -398,6 +419,7 @@ mod tests {
             to: "ann@example.test; Bo <bo@example.test>,, ".into(),
             bcc: "cy@example.test".into(),
             origin: Some(5),
+            remind_at: Some(9),
             ..Draft::answer(original(), Reply::Sender, None).with_text(" Yes. ")
         };
         draft.attach(vec![file.clone(), file]);

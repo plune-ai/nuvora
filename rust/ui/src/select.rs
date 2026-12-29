@@ -373,6 +373,106 @@ pub fn SnoozeBar(mail: Mail, ids: Vec<i64>, #[prop(into)] leave: Callback<()>) -
     }
 }
 
+/// "Remind me if there is no reply": a button with the times, then the time that was chosen.
+#[component]
+pub fn Reminder(
+    #[prop(into)] at: Signal<Option<i64>>,
+    #[prop(into)] choose: Callback<Option<i64>>,
+    /// What the button says while no time is chosen.
+    #[prop(default = "Remind me")]
+    name: &'static str,
+    #[prop(into, default = Signal::stored(false))] disabled: Signal<bool>,
+) -> impl IntoView {
+    const HOUR: i64 = 3_600_000;
+    let now = || js_sys::Date::now() as i64;
+    let time = move |at| format::day_and_hour(Local::at(at), Local::at(now()));
+    let menu = RwSignal::new(None::<Menu>);
+    let picking = RwSignal::new(false);
+    let field = NodeRef::<html::Input>::new();
+    field.on_load(|field| soon(move || focus(Some(field.into()))));
+    let open = move |event: web_sys::MouseEvent| {
+        let times = format::reminder_times(now()).into_iter();
+        let mut choices: Vec<_> = times
+            .map(|(name, at)| Choice::new(name, move || choose.run(Some(at))).with(time(at)))
+            .collect();
+        choices.push(Choice::new("Pick a time…", move || picking.set(true)));
+        let below = Menu::below(&event, choices);
+        menu.set(below.map(|menu| menu.headed("If there is no reply")));
+    };
+    let set = move || {
+        let value = field.get_untracked().map(|field| field.value());
+        let at = value.and_then(|value| format::from_local_input(&value));
+        if let Some(at) = at.filter(|at| *at > now()) {
+            picking.set(false);
+            choose.run(Some(at));
+        }
+    };
+    let chosen = move |at| {
+        view! {
+            <span class="remind remind--on">
+                <Glyph icon=Icon::Bell size=13 />
+                {format!("If no reply: {}", time(at))}
+                <button
+                    type="button"
+                    class="remind__x"
+                    aria-label="Remove the reminder"
+                    disabled=disabled
+                    on:click=move |_| choose.run(None)
+                >
+                    <Glyph icon=Icon::Close size=12 />
+                </button>
+            </span>
+        }
+    };
+    view! {
+        {move || match (at.get(), picking.get()) {
+            (_, true) => view! {
+                <span
+                    class="compose__schedule"
+                    on:keydown=move |event| {
+                        // Not a key for the form around it.
+                        match event.key().as_str() {
+                            "Enter" => set(),
+                            "Escape" => picking.set(false),
+                            _ => return,
+                        }
+                        event.prevent_default();
+                        event.stop_propagation();
+                    }
+                >
+                    <input
+                        type="datetime-local"
+                        aria-label="Remind me if there is no reply until"
+                        min=format::local_input(Local::at(now()))
+                        value=format::local_input(Local::at(now() + 24 * HOUR))
+                        node_ref=field
+                    />
+                    <button type="button" class="remind" on:click=move |_| set()>"Set"</button>
+                    <button type="button" class="remind" on:click=move |_| picking.set(false)>
+                        "Cancel"
+                    </button>
+                </span>
+            }
+            .into_any(),
+            (Some(at), false) => chosen(at).into_any(),
+            (None, false) => view! {
+                <button
+                    type="button"
+                    class="remind"
+                    aria-haspopup="menu"
+                    disabled=disabled
+                    on:click=open
+                >
+                    {(name == "Remind me").then(|| view! { <Glyph icon=Icon::Bell size=13 /> })}
+                    {name}
+                </button>
+            }
+            .into_any(),
+        }}
+        {move || menu.get().map(|shown| view! { <ContextMenu menu=shown open=menu /> })}
+    }
+}
+
 /// The bar over the list, while something is chosen.
 #[component]
 pub fn BulkBar(mail: Mail) -> impl IntoView {
@@ -437,6 +537,8 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
 #[derive(Clone)]
 pub struct Choice {
     label: String,
+    /// What stands at the end of the line: when that is.
+    aside: String,
     /// The class of a line that looks different.
     look: &'static str,
     /// A thing that is on or off, with the style of its dot. The menu stays open for the next one.
@@ -448,6 +550,7 @@ impl Choice {
     pub fn new(label: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
             label: label.into(),
+            aside: String::new(),
             look: "",
             mark: None,
             run: Arc::new(run),
@@ -459,6 +562,10 @@ impl Choice {
             mark: Some((dot, on)),
             ..self
         }
+    }
+
+    pub fn with(self, aside: String) -> Self {
+        Self { aside, ..self }
     }
 
     pub fn danger(self) -> Self {
@@ -484,6 +591,8 @@ pub struct Menu {
     y: i32,
     width: i32,
     choices: Vec<Choice>,
+    /// What the lines are about.
+    head: &'static str,
 }
 
 /// The height of a line.
@@ -498,6 +607,7 @@ impl Menu {
             y: event.client_y(),
             width: 240,
             choices,
+            head: "",
         }
     }
 
@@ -513,7 +623,12 @@ impl Menu {
             y: place.bottom() as i32 + 4,
             width,
             choices,
+            head: "",
         })
+    }
+
+    pub fn headed(self, head: &'static str) -> Self {
+        Self { head, ..self }
     }
 
     /// Over an element and as wide as it is.
@@ -524,6 +639,7 @@ impl Menu {
             y: place.top() as i32 - height(&choices),
             width: place.width() as i32,
             choices,
+            head: "",
         }
     }
 }
@@ -547,7 +663,8 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
     };
     let width = menu.width;
     let left = menu.x.min(edge(window().inner_width()) - width).max(0);
-    let top = edge(window().inner_height()) - height(&menu.choices);
+    let head = if menu.head.is_empty() { 0 } else { LINE };
+    let top = edge(window().inner_height()) - height(&menu.choices) - head;
     let top = menu.y.min(top).max(0);
     let close = move || {
         if let Some(popover) = popover.get_untracked() {
@@ -558,6 +675,9 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
         <div
             class="inbox-ctxmenu"
             role="menu"
+            // The style sheet draws it: only the lines are children, for the arrow keys.
+            aria-label=(head > 0).then_some(menu.head)
+            data-head=(head > 0).then_some(menu.head)
             popover="auto"
             style=format!("inset: auto; left: {left}px; top: {top}px; width: {width}px")
             node_ref=popover
@@ -618,6 +738,9 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
                                 </Show>
                             })}
                             {choice.label}
+                            {(!choice.aside.is_empty()).then(|| view! {
+                                <span class="inbox-ctxmenu__aside">{choice.aside}</span>
+                            })}
                         </button>
                     }
                 })

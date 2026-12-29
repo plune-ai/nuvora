@@ -238,6 +238,10 @@ fn Row(
         })
     };
     let snoozed = is(|row| row.snooze_until.is_some());
+    let unanswered = Memo::new(move |_| {
+        let at = row.with(|row| row.as_ref().and_then(|row| row.remind_at));
+        at.is_some_and(|at| at <= mail.now.get())
+    });
     // Unread and starred are only colours on screen, so the name says them.
     let name = move || {
         let mut parts = Vec::new();
@@ -252,6 +256,9 @@ fn Row(
             get(|row| format::subject(&row.subject))(),
         ]);
         parts.extend(time());
+        if unanswered.get() {
+            parts.push("No reply yet".to_owned());
+        }
         parts.join(", ")
     };
     let labels = move || {
@@ -423,6 +430,12 @@ fn Row(
                     <span class="msg-row__subject">
                         {get(|row| format::subject(&row.subject))}
                     </span>
+                    <Show when=move || unanswered.get()>
+                        <span class="msg-row__unanswered">
+                            <Glyph icon=Icon::Bell size=12 />
+                            "No reply yet"
+                        </span>
+                    </Show>
                     {labels}
                 </span>
                 {snippet}

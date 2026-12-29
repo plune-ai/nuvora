@@ -125,12 +125,20 @@ pub fn future_time(date: Local, now: Local) -> String {
     match date.day_number - now.day_number {
         ..=0 => format!("Today {time}"),
         1 => format!("Tomorrow {time}"),
-        2..7 => {
-            let weekday = WEEKDAYS.get(date.weekday as usize).unwrap_or(&"");
-            format!("{weekday} {time}")
-        }
-        _ => format!("{} {time}", date.day_month()),
+        _ => day_and_hour(date, now),
     }
+}
+
+/// `Wed 08:00`, and the date from a week on.
+pub fn day_and_hour(date: Local, now: Local) -> String {
+    let day = match date.day_number - now.day_number {
+        ..7 => WEEKDAYS
+            .get(date.weekday as usize)
+            .unwrap_or(&"")
+            .to_string(),
+        _ => date.day_month(),
+    };
+    format!("{day} {}", date.time())
 }
 
 /// When the quoted message was written. In UTC, because its reader may be anywhere.
@@ -167,6 +175,21 @@ pub fn snooze_times(now: i64) -> Vec<(&'static str, i64)> {
     ];
     times.retain(|(_, at)| *at > now);
     times
+}
+
+/// When a missing reply may be spoken about.
+pub fn reminder_times(now: i64) -> [(&'static str, i64); 3] {
+    [("Tomorrow morning", 1), ("In 3 days", 3), ("In a week", 7)]
+        .map(|(name, days)| (name, at_hour(now, days, 8)))
+}
+
+/// `No reply for 7 days`.
+pub fn silence(sent: Local, now: Local) -> String {
+    match now.day_number - sent.day_number {
+        ..=0 => "No reply yet".into(),
+        1 => "No reply for a day".into(),
+        days => format!("No reply for {days} days"),
+    }
 }
 
 /// The value of an `<input type="datetime-local">`.

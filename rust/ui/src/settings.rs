@@ -164,12 +164,12 @@ pub fn General(
             Err(why) => error.set(Some(why)),
         }
     });
-    let choose = move |change: fn(&mut Settings, bool), on: bool| {
+    let change = move |change: &dyn Fn(&mut Settings)| {
         let Some((before, tray)) = known.get_untracked() else {
             return;
         };
         let mut settings = before.clone();
-        change(&mut settings, on);
+        change(&mut settings);
         known.set(Some((settings.clone(), tray)));
         error.set(None);
         spawn_local(async move {
@@ -179,10 +179,13 @@ pub fn General(
             }
         });
     };
+    let choose =
+        move |set: fn(&mut Settings, bool), on: bool| change(&|settings| set(settings, on));
     let get = move |read: fn(&Settings) -> bool| {
         Signal::derive(move || known.get().is_some_and(|(settings, _)| read(&settings)))
     };
     let tray = Signal::derive(move || known.get().is_none_or(|(_, tray)| tray));
+    let summary = get(|settings| settings.summary);
     let keep_running = get(|settings| settings.keep_running);
     view! {
         <Modal title="General" class="settings-modal" leave>
@@ -212,6 +215,34 @@ pub fn General(
                     disabled=Signal::derive(move || known.get().is_none())
                     choose=move |on| choose(|settings, on| settings.notify = on, on)
                 />
+                <hr class="settings-modal__line" />
+                <div class="settings-modal__pair">
+                    <Choice
+                        name="A summary once a day"
+                        text="For example: “8 unread, 2 without a reply, 1 event today”. It is \
+                              made on this computer."
+                        on=summary
+                        disabled=Signal::derive(move || known.get().is_none())
+                        choose=move |on| choose(|settings, on| settings.summary = on, on)
+                    />
+                    <Show when=move || summary.get()>
+                        <input
+                            type="time"
+                            class="settings-modal__time"
+                            aria-label="Time of the summary"
+                            required
+                            prop:value=move || known.with(|known| {
+                                let at = known.as_ref().map_or(0, |known| known.0.summary_at);
+                                format!("{:02}:{:02}", at / 60, at % 60)
+                            })
+                            on:change:target=move |event| {
+                                if let Some(at) = minutes(&event.target().value()) {
+                                    change(&|settings| settings.summary_at = at);
+                                }
+                            }
+                        />
+                    </Show>
+                </div>
                 <hr class="settings-modal__line" />
                 <div class="settings-modal__choice settings-modal__choice--theme">
                     <span class="settings-modal__copy">
@@ -253,6 +284,12 @@ pub fn General(
     }
 }
 
+/// The value of an `<input type="time">`, in minutes after midnight.
+fn minutes(value: &str) -> Option<u32> {
+    let mut parts = value.split(':').map(|part| part.parse::<u32>().ok());
+    Some(parts.next()?? * 60 + parts.next()??)
+}
+
 #[component]
 pub fn Choice(
     name: &'static str,
@@ -283,6 +320,13 @@ pub fn Choice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_read_with_and_without_seconds() {
+        assert_eq!(minutes("08:30"), Some(510));
+        assert_eq!(minutes("23:59:00"), Some(1439));
+        assert_eq!(minutes(""), None);
+    }
 
     #[test]
     fn the_keys_go_round_the_tabs() {

@@ -400,6 +400,21 @@ fn a_message_without_a_reply_comes_back_until_somebody_replies() {
     assert_eq!(shown(&store), "news");
     assert_eq!(subjects(&due(&store, 2000)), ["quote", "visit"]);
 
+    // Snoozed, it is out of the way for a while.
+    store.set_snooze(ids[0], Some(9000)).unwrap();
+    assert_eq!(shown(&store), "visit, news");
+    store.set_snooze(ids[0], None).unwrap();
+
+    // Writing again ends what is due, and nothing that is still ahead.
+    assert!(store.remind_about(ids[1], Some(3000)).unwrap());
+    for id in ["<quote@x>", "<visit@x>"] {
+        store.end_due_follow_up(mine, id).unwrap();
+    }
+    assert_eq!(shown(&store), "news");
+    assert_eq!(subjects(&due(&store, 3000)), ["visit"]);
+    assert!(store.remind_about(ids[0], Some(3000)).unwrap());
+    assert_eq!(subjects(&due(&store, 3000)), ["quote"]);
+
     // No longer waiting for one, and a reply to the other.
     assert!(store.remind_about(ids[1], None).unwrap());
     assert_eq!(shown(&store), "quote, news");

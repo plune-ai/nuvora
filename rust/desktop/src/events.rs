@@ -2,14 +2,16 @@
 
 use crate::commands::Mail;
 use notify_rust::{Notification, NotificationResponse};
-use nuvora_core::view::{Connection, ConnectionState, InboxRow, Outbox, Progress};
+use nuvora_core::view::{Connection, ConnectionState, InboxRow, Lane, Outbox, Progress};
+use nuvora_store::StoreError;
 use nuvora_sync::{Engine, Event};
 use serde::Serialize;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::broadcast::error::RecvError;
 
-/// How often to look for snoozed mail that is due and for events that start soon.
+/// How often to look for snoozed mail that is due, for mail without a reply and for events that
+/// start soon.
 const CLOCK_CHECK: Duration = Duration::from_secs(20);
 /// How many senders a notification names.
 const NAMED: usize = 3;
@@ -47,9 +49,7 @@ pub fn forward(app: AppHandle, engine: &Engine) {
     });
     tauri::async_runtime::spawn(async move {
         loop {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |time| time.as_millis() as i64);
+            let now = crate::commands::now();
             // A busy database is asked again at the next check.
             if let Ok(message_ids) = snoozed.store(|store| store.wake_snoozed(now))
                 && !message_ids.is_empty()
@@ -59,6 +59,16 @@ pub fn forward(app: AppHandle, engine: &Engine) {
             if let Ok(Some((title, text))) = snoozed.due_reminders(now) {
                 let identifier = window.config().identifier.clone();
                 std::thread::spawn(move || notify(&identifier, &title, &text));
+            }
+            if let Ok(late) = snoozed.store(|store| store.take_due_follow_ups(now))
+                && let Some((title, text)) = unanswered(&late)
+            {
+                let message_ids = late.iter().map(|row| row.id).collect();
+                emit(&window, "mail:unsnoozed", Unsnoozed { message_ids });
+                tell(&window, title, text, late);
+            }
+            if let Some(text) = daily(&snoozed, now) {
+                tell(&window, "Your mail today".into(), text, Vec::new());
             }
             tokio::time::sleep(CLOCK_CHECK).await;
         }
@@ -103,20 +113,30 @@ fn notify(identifier: &str, title: &str, text: &str) -> bool {
 
 /// Tell about mail that arrived, unless a person is looking at the window.
 fn announce(app: &AppHandle, arrived: &[i64]) {
-    // The check of the real app must not show anything on the screen.
-    let wanted = crate::tray::chosen(app).notify;
-    if cfg!(feature = "smoke") || !wanted || crate::windows::in_front(app) {
+    if !crate::tray::chosen(app).notify || crate::windows::in_front(app) {
         return;
     }
     let mail = app.state::<Mail>();
     let news = mail.engine.store(|store| store.unread_in_inbox(arrived));
     let news = news.unwrap_or_default();
-    let Some((title, text)) = headline(&news) else {
+    if let Some((title, text)) = headline(&news) {
+        tell(app, title, text, news);
+    }
+}
+
+/// Show a notification about messages. A click on it leads to them.
+fn tell(app: &AppHandle, title: String, text: String, news: Vec<InboxRow>) {
+    // The check of the real app must not show anything on the screen.
+    if cfg!(feature = "smoke") {
         return;
-    };
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         if !notify(&app.config().identifier, &title, &text) {
+            return;
+        }
+        if news.is_empty() {
+            crate::windows::show_or_open(&app);
             return;
         }
         // One message opens by itself. So does the newest of several when the mail is closed.
@@ -127,6 +147,57 @@ fn announce(app: &AppHandle, arrived: &[i64]) {
             }
         }
     });
+}
+
+/// The title and the text of a notification about messages that nobody has replied to.
+fn unanswered(late: &[InboxRow]) -> Option<(String, String)> {
+    let subject = |row: &InboxRow| {
+        let subject = row.subject.clone().filter(|text| !text.trim().is_empty());
+        subject.unwrap_or_else(|| "(no subject)".into())
+    };
+    match late {
+        [] => None,
+        [row] => {
+            let to = row.to.as_deref().unwrap_or_default().join(", ");
+            Some(("No reply yet".into(), format!("To {to}: {}", subject(row))))
+        }
+        rows => {
+            let named: Vec<_> = rows.iter().take(NAMED).map(subject).collect();
+            let title = format!("{} messages without a reply", rows.len());
+            Some((title, named.join(", ")))
+        }
+    }
+}
+
+/// The summary of the day, when a person wants it and its time has come.
+fn daily(engine: &Engine, now: i64) -> Option<String> {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let found = engine.store(|store| {
+        if !store.take_summary(now)? {
+            return Ok(None);
+        }
+        let today = store.today_start()?;
+        let unread = store.lane_counts(today)?.remove(&Lane::Inbox).unwrap_or(0);
+        let waiting = store.unanswered(None)?.len() as i64;
+        Ok::<_, StoreError>(Some((today, unread, waiting)))
+    });
+    let (today, unread, waiting) = found.ok()??;
+    let events = engine.events_between(today, today + DAY).ok()?;
+    let events = events.iter().filter(|event| !event.cancelled).count() as i64;
+    summary(unread, waiting, events)
+}
+
+/// Only what there is. A day with nothing needs no notification.
+fn summary(unread: i64, waiting: i64, events: i64) -> Option<String> {
+    let events_name = if events == 1 { "event" } else { "events" };
+    let parts = [
+        (unread, "unread"),
+        (waiting, "without a reply"),
+        (events, &format!("{events_name} today")),
+    ];
+    let parts = parts.iter().filter(|(count, _)| *count > 0);
+    let parts: Vec<_> = parts.map(|(count, of)| format!("{count} {of}")).collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// The title and the text of a notification about new mail.
@@ -242,6 +313,30 @@ mod tests {
             labels: Vec::new(),
             highlight: None,
         }
+    }
+
+    #[test]
+    fn the_summary_names_only_what_there_is() {
+        let all = "8 unread, 2 without a reply, 1 event today";
+        assert_eq!(summary(8, 2, 1).unwrap(), all);
+        assert_eq!(summary(0, 0, 3).unwrap(), "3 events today");
+        assert_eq!(summary(0, 0, 0), None);
+    }
+
+    #[test]
+    fn a_reminder_says_to_whom_the_message_went() {
+        let row = InboxRow {
+            to: Some(vec!["Olena Bondar".into()]),
+            ..from(None, "Quote")
+        };
+        let (title, text) = unanswered(std::slice::from_ref(&row)).unwrap();
+        assert_eq!(
+            (&title[..], &text[..]),
+            ("No reply yet", "To Olena Bondar: Quote")
+        );
+        let (title, text) = unanswered(&[row.clone(), row]).unwrap();
+        assert_eq!(title, "2 messages without a reply");
+        assert_eq!(text, "Quote, Quote");
     }
 
     #[test]

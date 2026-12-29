@@ -203,6 +203,10 @@ pub struct Settings {
     pub notify: bool,
     /// Ask once a day whether there is a newer version.
     pub updates: bool,
+    /// Say once a day what waits for a person.
+    pub summary: bool,
+    /// When, in minutes after midnight.
+    pub summary_at: u32,
     pub assistant: Assistant,
 }
 
@@ -300,6 +304,8 @@ impl Default for Settings {
             keep_running: false,
             notify: true,
             updates: true,
+            summary: false,
+            summary_at: 8 * 60 + 30,
             assistant: Assistant::default(),
         }
     }

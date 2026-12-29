@@ -10,7 +10,7 @@ use crate::{
     invite::{InviteCard, calendar_file},
     list::Chips,
     privacy,
-    select::{Action, Choice, Menu, SnoozeBar},
+    select::{Action, Choice, Menu, Reminder, SnoozeBar},
     speed::{self, SpeedReader, Word},
     theme::Dark,
     writing::Summary,
@@ -47,9 +47,10 @@ pub fn Conversation(mail: Mail, message: i64) -> impl IntoView {
             let count = (messages.len() > 1).then_some(messages.len());
             let account = messages.first().map(|first| first.account_id);
             let open = RwSignal::new(messages.first().map(|first| first.id));
+            let newest = messages.first().map(|first| first.id);
             let messages = messages
                 .into_iter()
-                .map(|row| view! { <Entry mail row open /> })
+                .map(|row| view! { <Entry mail newest=newest == Some(row.id) row open /> })
                 .collect_view();
             view! {
                 <section class="thread-view" aria-label="Conversation">
@@ -127,8 +128,20 @@ fn Filing(mail: Mail, message: i64, account: i64, picking: RwSignal<bool>) -> im
 }
 
 #[component]
-fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoView {
+fn Entry(
+    mail: Mail,
+    row: InboxRow,
+    /// Nobody has replied to it.
+    newest: bool,
+    open: RwSignal<Option<i64>>,
+) -> impl IntoView {
     let id = row.id;
+    let remind_at = RwSignal::new(row.remind_at);
+    // Only for a message of one's own that is the last word, or was when the reminder was set.
+    let follow = (row.to.is_some() && (newest || row.remind_at.is_some())).then_some(FollowUp {
+        at: remind_at,
+        sent: row.date,
+    });
     let expanded = Memo::new(move |_| open.get() == Some(id));
     let date = row.date.map(Local::at);
     let time = move || {
@@ -204,7 +217,7 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
                 {chips}
             </button>
             <Show when=move || expanded.get()>
-                <Content mail id from=from.get_value() to account labels />
+                <Content mail id from=from.get_value() to account labels follow />
             </Show>
         </article>
     }
@@ -284,6 +297,65 @@ fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>)
     }
 }
 
+/// The reminder of a message of one's own.
+#[derive(Clone, Copy)]
+struct FollowUp {
+    at: RwSignal<Option<i64>>,
+    sent: Option<i64>,
+}
+
+impl FollowUp {
+    /// The time came, and nobody has replied.
+    fn late(self, mail: Mail) -> bool {
+        self.at.get().is_some_and(|at| at <= mail.now.get())
+    }
+
+    fn set(self, mail: Mail, id: i64, at: Option<i64>) {
+        mail.run(async move {
+            host::remind_about(id, at).await?;
+            // The message may be closed by now.
+            self.at.try_set(at);
+            Ok(())
+        });
+    }
+}
+
+/// Says that nobody has replied, and what can be done about it.
+#[component]
+fn Silence(mail: Mail, id: i64, follow: FollowUp) -> impl IntoView {
+    let text = move || {
+        let now = Local::at(mail.now.get());
+        format::silence(follow.sent.map_or(now, Local::at), now)
+    };
+    view! {
+        <Show when=move || follow.late(mail)>
+            <div class="silence" role="status">
+                <Glyph icon=Icon::Bell size=16 class="silence__mark" />
+                <span class="silence__text">{text}</span>
+                <button
+                    type="button"
+                    class="compose__send"
+                    on:click=move |_| mail.answer(id, Reply::All, String::new(), None)
+                >
+                    "Write again"
+                </button>
+                <Reminder
+                    at=Signal::stored(None)
+                    choose=move |at| follow.set(mail, id, at)
+                    name="Remind me later"
+                />
+                <button
+                    type="button"
+                    class="remind"
+                    on:click=move |_| follow.set(mail, id, None)
+                >
+                    "No longer waiting"
+                </button>
+            </div>
+        </Show>
+    }
+}
+
 #[component]
 fn Content(
     mail: Mail,
@@ -292,6 +364,7 @@ fn Content(
     to: RwSignal<Vec<Address>>,
     account: i64,
     labels: RwSignal<Vec<String>>,
+    follow: Option<FollowUp>,
 ) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
     Effect::new(move |_| {
@@ -337,7 +410,8 @@ fn Content(
             });
             view! {
                 <div class="thread-msg__content">
-                    <Actions mail id words images account labels />
+                    {follow.map(|follow| view! { <Silence mail id follow /> })}
+                    <Actions mail id words images account labels follow />
                     <Frame body from=from.clone() images />
                     {invitation.map(|file| view! { <InviteCard mail file /> })}
                     {files}
@@ -357,6 +431,7 @@ fn Actions(
     images: RwSignal<bool>,
     account: i64,
     labels: RwSignal<Vec<String>>,
+    follow: Option<FollowUp>,
 ) -> impl IntoView {
     let (words, speeding) = (StoredValue::new(words), RwSignal::new(false));
     let replying = RwSignal::new(false);
@@ -378,14 +453,14 @@ fn Actions(
                 tip="Reply all"
                 icon=Icon::ReplyAll
                 on:click=move |_| {
-                    mail.answer(id, Reply::All, String::new());
+                    mail.answer(id, Reply::All, String::new(), None);
                 }
             />
             <IconButton
                 tip="Forward"
                 icon=Icon::Forward
                 on:click=move |_| {
-                    mail.answer(id, Reply::Forward, String::new());
+                    mail.answer(id, Reply::Forward, String::new(), None);
                 }
             />
             <span class="thread-msg__gap"></span>
@@ -419,7 +494,14 @@ fn Actions(
                     on:click=move |_| speeding.set(true)
                 />
             </Show>
-            <LabelEditor mail id account labels />
+            <span class="thread-msg__chips">
+                {follow.map(|follow| view! {
+                    <Show when=move || !follow.late(mail)>
+                        <Reminder at=follow.at choose=move |at| follow.set(mail, id, at) />
+                    </Show>
+                })}
+                <LabelEditor mail id account labels />
+            </span>
         </div>
         <Show when=move || speeding.get()>
             <SpeedReader words=words.get_value() leave=move |()| speeding.set(false) />

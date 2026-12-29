@@ -26,6 +26,23 @@ impl MailStore {
         )?;
         Ok(())
     }
+
+    /// Whether it is time for the summary of this day. `true` only once a day, and later than
+    /// planned when the app was not running.
+    pub fn take_summary(&self, now: i64) -> Result<bool, StoreError> {
+        let settings = self.settings()?;
+        if !settings.summary {
+            return Ok(false);
+        }
+        let taken = self.db.execute(
+            "UPDATE settings SET summarized_on = date(?1, 'unixepoch', 'localtime')
+             WHERE summarized_on IS NOT date(?1, 'unixepoch', 'localtime')
+                 AND strftime('%H', ?1, 'unixepoch', 'localtime') * 60
+                     + strftime('%M', ?1, 'unixepoch', 'localtime') >= ?2",
+            [now / 1000, i64::from(settings.summary_at)],
+        )?;
+        Ok(taken > 0)
+    }
 }
 
 #[cfg(test)]
@@ -42,6 +59,8 @@ mod tests {
             keep_running: true,
             notify: false,
             updates: false,
+            summary: true,
+            summary_at: 9 * 60,
             assistant: Assistant {
                 on: true,
                 provider: AssistantProvider::Own,
@@ -59,5 +78,27 @@ mod tests {
         assert!(settings.keep_running && settings.notify && settings.updates);
         write("damaged").unwrap();
         assert_eq!(store.settings().unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn the_summary_comes_once_a_day_and_only_when_wanted() {
+        const HOUR: i64 = 3_600_000;
+        let store = MailStore::in_memory().unwrap();
+        let day = store.today_start().unwrap();
+        assert!(
+            !store.take_summary(day + 12 * HOUR).unwrap(),
+            "off at first"
+        );
+        let summary = Settings {
+            summary: true,
+            ..Settings::default()
+        };
+        store.save_settings(&summary).unwrap();
+        let taken = [8, 9, 10, 23, 24 + 7, 24 + 11, 24 + 12]
+            .map(|hour| store.take_summary(day + hour * HOUR).unwrap());
+        assert_eq!(taken, [false, true, false, false, false, true, false]);
+        // A change of the settings does not bring it back.
+        store.save_settings(&summary).unwrap();
+        assert!(!store.take_summary(day + 36 * HOUR).unwrap());
     }
 }

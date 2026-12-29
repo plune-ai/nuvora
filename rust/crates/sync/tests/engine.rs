@@ -750,6 +750,70 @@ async fn sent_mail_goes_out_once_and_is_filed() {
     assert_eq!(world.imap.state().uids("Drafts").len(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_travels_with_the_message_and_starts_when_it_is_sent() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let reminded = |subject: &str, remind_at| ComposedMessage {
+        remind_at: Some(remind_at),
+        ..draft(subject)
+    };
+    let (soon, later) = (now + 1500, now + 60_000);
+    let refused = engine.schedule(account, reminded("nowhere", later), soon);
+    assert!(refused.unwrap_err().to_string().contains("no Sent folder"));
+
+    world.imap.state().add_folder("Sent", "\\Sent");
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+    engine.run().unwrap();
+    let refused = engine.schedule(account, reminded("too early", soon), later);
+    assert!(refused.is_err());
+    let due = |at| {
+        let due = engine.store(|store| store.take_due_follow_ups(at).unwrap());
+        let ids = due.into_iter().map(|row| row.subject.unwrap());
+        ids.collect::<Vec<_>>()
+    };
+
+    // Taken back, it has its reminder still, and leaves none behind.
+    let id = engine
+        .schedule(account, reminded("taken back", later), now + 30_000)
+        .unwrap();
+    let back = engine.cancel_send(id).unwrap().unwrap();
+    assert_eq!(back.message.remind_at, Some(later));
+
+    engine
+        .schedule(account, reminded("quote", later), now + 2000)
+        .unwrap();
+    until("the message is filed", || {
+        subjects(&engine, account, "Sent") == ["quote"]
+    })
+    .await;
+    assert!(due(later - 1).is_empty());
+    assert_eq!(due(later), ["quote"]);
+
+    // Writing again is what a person was reminded to do.
+    let quote = engine.store(|store| store.unanswered(None).unwrap().remove(0));
+    let context = engine.reply_context(quote.id).await.unwrap().unwrap();
+    let again = ComposedMessage {
+        in_reply_to: context.message_id.clone(),
+        references: context.message_id,
+        ..draft("again")
+    };
+    engine.send(account, again).await.unwrap();
+    assert!(
+        engine
+            .store(|store| store.unanswered(None).unwrap())
+            .is_empty()
+    );
+}
+
 /// Every file under the profile, the database and its journal included.
 fn files(directory: &std::path::Path) -> Vec<PathBuf> {
     std::fs::read_dir(directory)

@@ -253,7 +253,7 @@ impl Mail {
                     _ => Reply::All,
                 };
                 if let Some(open) = open {
-                    self.answer(open, kind, String::new());
+                    self.answer(open, kind, String::new(), None);
                 }
             }
             Command::Archive => self.apply(Action::Move("archive"), targets()),

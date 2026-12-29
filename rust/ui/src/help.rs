@@ -16,6 +16,7 @@ const HELP: [(&str, &[&str]); 5] = [
         "Mail",
         &[
             "Snooze hides a message until the time you choose.",
+            "“Remind me” brings your own message back to the top of the inbox if nobody has replied.",
             "Right-click a message or a folder for more: labels, moving, blocking a sender, renaming.",
             "Ctrl or Shift with a click selects several messages, and Ctrl + A selects them all.",
             "Ctrl with ↑ or ↓ goes through the list without opening a message.",

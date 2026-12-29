@@ -7,3 +7,6 @@ CREATE TABLE follow_ups (
   due        INTEGER NOT NULL DEFAULT 0,  -- 1 = the time came and nobody had replied
   PRIMARY KEY (account_id, message_id)
 ) WITHOUT ROWID;
+
+-- The local day of the last summary, so that a restart does not show it again.
+ALTER TABLE settings ADD COLUMN summarized_on TEXT;

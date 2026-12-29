@@ -32,7 +32,17 @@ impl MailStore {
         Ok(())
     }
 
-    /// The same for a message in Sent. `false` when it is not there, or has no Message-ID.
+    /// Somebody wrote again after the message with this Message-ID. It has done its work if its
+    /// time has come; one that is still ahead stays.
+    pub fn end_due_follow_up(&self, account: i64, message_id: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "DELETE FROM follow_ups WHERE account_id = ?1 AND message_id = ?2 AND due = 1",
+            params![account, message_id],
+        )?;
+        Ok(())
+    }
+
+    /// [`Self::set_follow_up`] for a message in Sent. `false` when it is not there, or has no Message-ID.
     pub fn remind_about(&self, message: i64, at: Option<i64>) -> Result<bool, StoreError> {
         let mut stmt = self.db.prepare(&format!(
             "SELECT m.account_id, m.message_id FROM {MAIL}
@@ -83,9 +93,10 @@ impl MailStore {
     }
 
     /// What nobody has replied to in time, the oldest first.
-    pub(crate) fn unanswered(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
+    pub fn unanswered(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
         let condition = format!(
             "(?1 IS NULL OR m.account_id = ?1) AND {WAITING}
+             AND m.snooze_until IS NULL
              AND EXISTS (SELECT 1 FROM follow_ups r WHERE {ITS} AND r.due = 1)"
         );
         self.rows(&condition, "m.date, m.id", [account])
