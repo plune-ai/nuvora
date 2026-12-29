@@ -625,6 +625,7 @@ pub async fn export_contacts(window: WebviewWindow, mail: State<'_, Mail>) -> Re
         name: contact.name,
         email: contact.email,
         categories: contact.groups,
+        details: contact.details,
     });
     let cards: Vec<_> = cards.collect();
     save_as(&window, "contacts.vcf", write_vcards(&cards).as_bytes()).await

@@ -124,6 +124,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "follow_ups",
         include_str!("../migrations/024_follow_ups.sql"),
     ),
+    (
+        "contact_details",
+        include_str!("../migrations/025_contact_details.sql"),
+    ),
 ];
 /// The first ones, which a database of the earlier app has too.
 const LEGACY: usize = 17;
@@ -227,7 +231,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 24);
+        assert_eq!(verify_shipped_schema().unwrap(), 25);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],

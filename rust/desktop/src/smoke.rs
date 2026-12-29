@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-use tauri::{Manager, utils::config::BackgroundThrottlingPolicy};
+use tauri::Manager;
 
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
@@ -174,9 +174,6 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         secrets: Arc::<Memory>::default(),
         window: Box::new(move |window| {
             window
-                .visible(false)
-                // macOS suspends the timers of a page whose window is not on screen.
-                .background_throttling(BackgroundThrottlingPolicy::Disabled)
                 .initialization_script(script)
                 // The page reports through its title: a test needs no command of its own.
                 .on_document_title_changed(move |window, title| {

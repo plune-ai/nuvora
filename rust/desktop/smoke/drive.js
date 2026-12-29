@@ -177,6 +177,20 @@
     await until('the composer to close', () => !one('.compose__form'))
   }
 
+  // Nothing here reads the message again, so the mark comes from the window that shows it.
+  async function openWindow() {
+    row('Design review').click()
+    await bodyShows('Please review the layout.')
+    row('Design review').querySelector('[aria-label="Mark as unread"]').click()
+    await until('the unread message', () =>
+      row('Design review').querySelector('[aria-label="Mark as read"]')
+    )
+    await click('the window button', () => one('.icon-btn[aria-label="Open in window"]'))
+    await until('the message to be read in its own window', () =>
+      row('Design review').querySelector('[aria-label="Mark as unread"]')
+    )
+  }
+
   const ruleText = 'When Subject contains “design”: mark as read'
 
   // The rule stays for the second launch.
@@ -386,6 +400,7 @@
     archive()
     await showing('Design review')
 
+    await openWindow()
     await sortMail()
     await chooseSettings()
     await connectAssistant()
@@ -445,6 +460,10 @@
     await everyDay()
     await click('the new event', () => named('.cal-new', 'New event'))
     await type('.cal-modal input[placeholder="Add a title"]', 'Lunch')
+    const [from, to] = all('.cal-modal input[type="time"]')
+    from.value = '08:15'
+    from.dispatchEvent(new Event('input', { bubbles: true }))
+    if (to.value !== '09:15') throw new Error(`the end does not follow the start: ${to.value}`)
     one('.cal-modal button[type="submit"]').click()
     await until('the event', () => named('.cal-card__title', 'Lunch'))
     named('.cal-card__title', 'Lunch').closest('button').click()

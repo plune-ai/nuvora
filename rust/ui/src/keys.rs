@@ -69,7 +69,7 @@ const SHORTCUTS: [Shortcut; 14] = [
     shortcut(Command::Archive, "archive", "Archive", "e", "e"),
     shortcut(Command::Delete, "delete", "Move to Trash", "#", "#"),
     shortcut(Command::Read, "markRead", "Toggle read", "u", "I"),
-    shortcut(Command::Star, "star", "Toggle star", "s", "x"),
+    shortcut(Command::Star, "star", "Toggle star", "s", "s"),
     shortcut(Command::Compose, "compose", "New message", "c", "c"),
     shortcut(Command::Search, "search", "Search", "/", "/"),
     shortcut(
@@ -118,10 +118,14 @@ fn save(keys: &Keys) {
 }
 
 /// The key as a Latin keyboard has it. On a Ukrainian or Greek one the letters differ, but the
-/// place of the key is the same.
+/// place of the key is the same. Only Shift makes a capital, Caps Lock does not.
 fn latin(key: String, code: &str, shift: bool) -> String {
     if key.chars().count() != 1 || key.is_ascii() {
-        return key;
+        return match (key.len(), shift) {
+            (1, true) => key.to_ascii_uppercase(),
+            (1, false) => key.to_ascii_lowercase(),
+            _ => key,
+        };
     }
     match (code, shift) {
         ("BracketLeft", false) => "[".into(),
@@ -508,6 +512,11 @@ mod tests {
         // The letter counts where there is one: here `a` is not where a Latin keyboard has it.
         assert_eq!(press("q", "KeyA", false), None);
         assert_eq!(press("К", "KeyR", true), None);
+        // Caps Lock turns the letters round, and only Shift counts.
+        assert_eq!(press("R", "KeyR", false), Some(Command::Reply));
+        assert_eq!(press("r", "KeyR", true), None);
+        assert_eq!(press("#", "Digit3", true), Some(Command::Delete));
+        assert_eq!(press("Delete", "Delete", false), Some(Command::Delete));
     }
 
     #[test]
@@ -515,9 +524,10 @@ mod tests {
         let mut keys = preset(|shortcut| shortcut.gmail);
         assert_eq!(command("j", &keys), Some(Command::Down));
         assert_eq!(command("ArrowDown", &keys), Some(Command::Down));
+        assert_eq!(command("s", &keys), Some(Command::Star));
         assert_eq!(bind(&mut keys, "star", "e"), Some("Archive"));
         assert_eq!(command("e", &keys), Some(Command::Star));
-        assert_eq!(command("x", &keys), None);
+        assert_eq!(command("s", &keys), None);
         assert_eq!(bind(&mut keys, "star", "e"), None);
         assert_eq!(command("Delete", &keys), Some(Command::Delete));
         assert_eq!(bind(&mut keys, "star", "Delete"), None);

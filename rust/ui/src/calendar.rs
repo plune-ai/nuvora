@@ -137,10 +137,12 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
     let clock = || js_sys::Date::now() as i64;
     let mode = RwSignal::new(Mode::Week);
     let anchor = RwSignal::new(day(clock(), 0));
+    let today = Memo::new(move |_| day(mail.now.get(), 0));
     // The answer carries what it is an answer to: until the next one is here, the old view stays
     // whole.
     let stored = LocalResource::new(move || {
         mail.events.track();
+        today.track();
         let (mode, anchor) = (mode.get(), anchor.get());
         async move {
             let days = days(mode, anchor);
@@ -243,7 +245,8 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
             return;
         };
         let (now, today) = (clock(), day(clock(), 0));
-        let next_hour = (now / 3_600_000 + 1) * 3_600_000;
+        // Not every time zone is whole hours away from UTC.
+        let next_hour = format::at_time(today, Local::at(now).hour + 1, 0);
         // On another day than today, the morning is the better guess.
         let start = match anchor.get_untracked() {
             chosen if mode.get_untracked() == Mode::Day && chosen != today => {

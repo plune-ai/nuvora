@@ -177,6 +177,9 @@ pub struct Contact {
     /// How much they have written, and when they did last.
     pub messages: i64,
     pub last_seen: Option<i64>,
+    /// Lines of a contact file that have no place here. The interface never gets them.
+    #[serde(skip)]
+    pub details: String,
 }
 
 /// How far the synchronization of an account is.
