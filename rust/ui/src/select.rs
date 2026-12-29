@@ -4,7 +4,7 @@ use crate::{
     app::{Mail, soon},
     format::{self, Local},
     host::{self, Scope},
-    icons::{Glyph, Icon, IconButton},
+    icons::{Icon, IconButton},
 };
 use leptos::{html, prelude::*};
 use nuvora_core::view::{FlagChanges, Lane, MailFolder};
@@ -167,16 +167,17 @@ impl Mail {
         choices
     }
 
-    /// Where a message of the account can go. The folder on screen is not one of the places.
-    pub fn move_choices(self, account: i64, id: i64) -> Vec<Choice> {
+    /// Where messages of the account can go. The folder on screen is not one of the places.
+    pub fn move_choices(self, account: i64, ids: Vec<i64>) -> Vec<Choice> {
         let here = self.scope.get_untracked();
         let mut folders = untrack(move || self.folders(account));
         folders.retain(|folder| here != Scope::Folder(folder.id));
         let folders = folders.into_iter();
         folders
             .map(|folder| {
+                let ids = ids.clone();
                 Choice::new(folder.name, move || {
-                    self.apply(Action::Folder(folder.id), vec![id]);
+                    self.apply(Action::Folder(folder.id), ids.clone());
                 })
             })
             .collect()
@@ -190,48 +191,6 @@ impl Mail {
                 .map(|account| account.folders.clone())
                 .unwrap_or_default()
         })
-    }
-}
-
-/// The folders of one account. The host cannot move mail between accounts yet.
-#[component]
-fn Folders(mail: Mail, account: i64, placeholder: &'static str) -> impl IntoView {
-    view! {
-        <option value="" disabled selected>
-            {placeholder}
-        </option>
-        <For each=move || mail.folders(account) key=|folder| (folder.id, folder.name.clone()) let:folder>
-            <option value=folder.id.to_string()>{folder.name.clone()}</option>
-        </For>
-    }
-}
-
-/// The chosen folder. The list goes back to its first line: it is an action, not a state.
-fn chosen(event: &web_sys::Event) -> Option<i64> {
-    let list: web_sys::HtmlSelectElement = event.target()?.dyn_into().ok()?;
-    let folder = list.value().parse().ok();
-    list.set_value("");
-    folder
-}
-
-#[component]
-pub fn MoveTo(mail: Mail, id: i64, account: i64) -> impl IntoView {
-    view! {
-        <span class="msg-row__moveto">
-            <Glyph icon=Icon::Folder size=14 />
-            <select
-                class="msg-row__moveto-select"
-                aria-label="Move to folder"
-                title="Move to folder"
-                on:change=move |event| {
-                    if let Some(folder) = chosen(&event) {
-                        mail.apply(Action::Folder(folder), vec![id]);
-                    }
-                }
-            >
-                <Folders mail account placeholder="Move to folder" />
-            </select>
-        </span>
     }
 }
 
@@ -337,17 +296,15 @@ pub fn BulkBar(mail: Mail) -> impl IntoView {
                 on:click=move |_| apply(Action::Move("trash"))
             />
             {move || account.get().map(|account| view! {
-                <select
-                    class="inbox-bulkbar__move"
-                    aria-label="Move selected to folder"
-                    on:change=move |event| {
-                        if let Some(folder) = chosen(&event) {
-                            apply(Action::Folder(folder));
-                        }
+                <IconButton
+                    tip="Move to folder"
+                    icon=Icon::Folder
+                    attr:aria-haspopup="menu"
+                    on:click=move |event| {
+                        let ids = mail.selection.with_untracked(Selection::ids);
+                        mail.menu.set(Menu::below(&event, mail.move_choices(account, ids)));
                     }
-                >
-                    <Folders mail account placeholder="Move to…" />
-                </select>
+                />
             })}
             <IconButton
                 tip="Clear"
@@ -417,7 +374,7 @@ impl Menu {
         }
     }
 
-    /// Under a button, from its right edge to the left.
+    /// Under a button, from its right edge to the left. The edge of the window moves it.
     pub fn below(event: &web_sys::MouseEvent, choices: Vec<Choice>) -> Option<Self> {
         let button = event
             .current_target()?

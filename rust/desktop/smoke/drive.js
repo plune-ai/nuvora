@@ -447,11 +447,10 @@
     await openFolder('Archive')
     await showing('Roadmap notes')
     row('Roadmap notes').querySelector('.msg-row__select').click()
-    const target = await until('the folder to move to', () =>
-      all('.inbox-bulkbar__move option').find((e) => e.textContent === 'Projects')
+    await click('the button that moves them', () =>
+      one('.inbox-bulkbar [aria-label="Move to folder"]')
     )
-    target.parentElement.value = target.value
-    target.parentElement.dispatchEvent(new Event('change', { bubbles: true }))
+    await click('the folder to move to', () => named('[role="menuitem"]', 'Projects'))
     await until('the archive to be empty', () => !row('Roadmap notes'))
     if (one('.inbox-bulkbar')) throw new Error('a message that is gone is still selected')
     await openFolder('Projects')

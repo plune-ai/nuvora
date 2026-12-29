@@ -1186,18 +1186,26 @@ p.rules__status {
 
 /* ---- Message row ------------------------------------------------------ */
 .msg-row {
+  position: absolute;
+  left: 8px;
+  right: 8px;
   display: flex;
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  padding: 0 20px 0 0;
-  border-bottom: 1px solid var(--nv-border);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--nv-radius-md);
   cursor: default;
   transition: background var(--nv-duration-fast) var(--nv-ease);
 }
 
 .msg-row:hover {
   background: var(--nv-hover);
+}
+
+.msg-row:focus-visible {
+  outline-offset: -2px;
 }
 
 .msg-row__stripe {
@@ -1214,11 +1222,31 @@ p.rules__status {
   justify-content: center;
   width: 34px;
   height: 34px;
-  margin-left: 14px;
   border-radius: 50%;
   color: var(--nv-on-accent);
   font-weight: 600;
   font-size: 14px;
+}
+
+.msg-row__face {
+  position: relative;
+  flex: none;
+}
+
+.msg-row__dot {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nv-action);
+}
+
+.msg-row__star {
+  flex: none;
+  align-self: center;
+  fill: currentcolor;
+  color: var(--nv-attention);
 }
 
 .msg-row__body {
@@ -1371,6 +1399,7 @@ p.rules__status {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   width: 20px;
   height: 20px;
   border-radius: var(--nv-radius-sm);
@@ -1379,142 +1408,50 @@ p.rules__status {
 }
 
 /* ---- Row triage actions (#32): star + read/unread toggle, archive + delete -- */
+/* Over the time, and only where the pointer or the keyboard is. */
 .msg-row__actions {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-md);
+  background: var(--nv-raised);
+  opacity: 0;
+}
+
+.msg-row:hover .msg-row__actions,
+.msg-row__actions:has(:focus-visible) {
+  opacity: 1;
+}
+
+.msg-row__action {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.msg-row__flag,
-.msg-row__read {
-  flex: 0 0 auto;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
+  border-radius: var(--nv-radius-sm);
   background: none;
+  color: var(--nv-text-muted);
   cursor: pointer;
-  line-height: 1;
 }
 
-/* Star: a dim outline by default, surfacing on row hover / keyboard focus. Set is the FILLED
-   star (and aria-pressed) - amber alone would leave the state readable by hue only. */
-.msg-row__flag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--nv-text-faint);
-  opacity: 0.5;
-  transition:
-    opacity var(--nv-duration-fast) var(--nv-ease),
-    color var(--nv-duration-fast) var(--nv-ease);
+.msg-row__action:hover {
+  background: var(--nv-hover);
+  color: var(--nv-action);
 }
-.msg-row:hover .msg-row__flag,
-.msg-row__flag:focus-visible {
-  opacity: 1;
-}
-.msg-row__flag--on {
+
+.msg-row__action--on {
   color: var(--nv-attention);
-  opacity: 1;
 }
-.msg-row__flag--on svg {
+
+.msg-row__action--on svg {
   fill: currentcolor;
-}
-
-/* Read toggle occupies the old dot's slot. Read → a faint clickable ring; unread → solid dot. */
-.msg-row__read {
-  width: 12px;
-  height: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.msg-row__read::before {
-  content: '';
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid var(--nv-text-faint);
-  opacity: 0.35;
-  transition: opacity var(--nv-duration-fast) var(--nv-ease);
-}
-.msg-row:hover .msg-row__read::before,
-.msg-row__read:focus-visible::before {
-  opacity: 0.8;
-}
-.msg-row__read--unread::before {
-  border: 0;
-  background: var(--nv-action);
-  opacity: 1;
-}
-
-/* Archive / delete: icon buttons, dimmed until the row is hovered or the button focused. An icon
-   is a box, not a glyph on a text baseline, so these size by the SVG rather than by font-size and
-   have no saturation for the old grayscale dimming to take. */
-.msg-row__move {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--nv-text-faint);
-  cursor: pointer;
-  opacity: 0.45;
-  transition: opacity var(--nv-duration-fast) var(--nv-ease);
-}
-.msg-row:hover .msg-row__move,
-.msg-row__move:focus-visible {
-  opacity: 0.9;
-}
-.msg-row__move:hover {
-  opacity: 1;
-}
-
-/* Move-to-folder picker (#32.3): still a native <select>, so the folder list stays the browser's
-   own dropdown (it draws over the virtualized list, unlike a custom popover). An <option> cannot
-   hold an SVG, so the wrapper draws the folder icon and the select lies transparent over it; the
-   placeholder option names the action in words. Same dimmed-until-hover treatment as the archive
-   and delete buttons beside it. */
-.msg-row__moveto {
-  position: relative;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--nv-radius-xs);
-  color: var(--nv-text-faint);
-  opacity: 0.45;
-  transition: opacity var(--nv-duration-fast) var(--nv-ease);
-}
-.msg-row__moveto-select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0;
-  appearance: none;
-  -webkit-appearance: none;
-}
-.msg-row:hover .msg-row__moveto {
-  opacity: 0.9;
-}
-.msg-row__moveto:hover {
-  opacity: 1;
-}
-/* The select is transparent, so its focus ring has to be drawn by the wrapper. */
-.msg-row__moveto:has(:focus-visible) {
-  opacity: 1;
-  outline: 2px solid var(--nv-action);
-  outline-offset: 2px;
 }
 
 /* ---- States (loading / empty / error) -------------------------------- */
@@ -1528,6 +1465,22 @@ p.rules__status {
   padding: 24px;
   color: var(--nv-text-muted);
   text-align: center;
+}
+
+.inbox-state__mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--nv-selected);
+  color: var(--nv-action);
+}
+
+.inbox-state__line {
+  color: var(--nv-text);
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .inbox-state__spinner {
@@ -1588,6 +1541,16 @@ p.rules__status {
   flex-direction: column;
   border-left: 1px solid var(--nv-border);
   background: var(--nv-surface);
+}
+
+.reading-pane__refused {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .reading-pane__refused {
+    display: block;
+  }
 }
 
 .thread-view {
@@ -1975,8 +1938,8 @@ p.rules__status {
 /* ---- Selected row (list ↔ reading pane) ------------------------------- */
 .msg-row--selected,
 .msg-row--selected:hover {
+  border-color: var(--nv-highlight);
   background: var(--nv-selected);
-  box-shadow: inset 0 0 0 1px var(--nv-highlight);
 }
 
 /* The faint ink is under 4.5:1 on this ground. */
@@ -2241,29 +2204,52 @@ dialog.compose-overlay::backdrop {
 /* ---- Multi-select + bulk actions (#32.4) ------------------------------ */
 /* Row checkbox: hidden until the row is hovered, focused, or checked — same reveal-on-hover as the
    triage glyphs. Sits between the colour stripe and the avatar. */
+/* The check mark takes the place of the avatar. */
 .msg-row__select {
-  flex: 0 0 auto;
-  margin-left: 14px;
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  border: 2px solid var(--nv-action);
+  border-radius: 50%;
+  background: var(--nv-raised);
   cursor: pointer;
-  accent-color: var(--nv-action-solid);
   opacity: 0;
-  transition: opacity var(--nv-duration-fast) var(--nv-ease);
 }
-.msg-row:hover .msg-row__select,
+
+.msg-row__select::before {
+  content: '';
+  width: 7px;
+  height: 13px;
+  margin-top: -3px;
+  border: solid var(--nv-action);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.msg-row__select:hover,
 .msg-row__select:focus-visible,
 .msg-row__select:checked {
   opacity: 1;
 }
-/* With a checkbox present the avatar's own left margin would double the gap — drop it. */
-.msg-row__select + .msg-row__stripe + .msg-row__avatar {
-  margin-left: 8px;
+
+.msg-row__select:checked {
+  border-color: var(--nv-action-solid);
+  background: var(--nv-action-solid);
+}
+
+.msg-row__select:checked::before {
+  border-color: var(--nv-on-accent);
 }
 
 /* A checked row tints like the reading-pane selection. */
 .msg-row--checked,
 .msg-row--checked:hover {
+  border-color: var(--nv-highlight);
   background: var(--nv-selected);
 }
 
@@ -2283,8 +2269,7 @@ dialog.compose-overlay::backdrop {
 }
 
 .inbox-bulkbar__btn,
-.inbox-bulkbar__clear:not(.icon-btn),
-.inbox-bulkbar__move {
+.inbox-bulkbar__clear:not(.icon-btn) {
   flex: 0 0 auto;
   padding: 5px 12px;
   border: 1px solid var(--nv-border-strong);
@@ -2297,8 +2282,7 @@ dialog.compose-overlay::backdrop {
 }
 
 .inbox-bulkbar__btn:hover,
-.inbox-bulkbar__clear:not(.icon-btn):hover,
-.inbox-bulkbar__move:hover {
+.inbox-bulkbar__clear:not(.icon-btn):hover {
   background: var(--nv-hover);
 }
 
@@ -3421,13 +3405,5 @@ dialog.speed-reader:not([open]) {
   .inbox-menu ~ .inbox-main .inbox-search {
     width: 0;
     min-width: 60px;
-  }
-}
-
-/* The menu of a message has these too. */
-@media (max-width: 480px) {
-  .msg-row__move,
-  .msg-row__moveto {
-    display: none;
   }
 }

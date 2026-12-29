@@ -5,7 +5,8 @@ use crate::{
     format::{self, Local},
     host::{self, Scope},
     icons::{Glyph, Icon},
-    select::{Action, Choice, DRAGGED, Menu, MoveTo, READ, UNREAD},
+    select::{Action, Choice, DRAGGED, Menu, READ, UNREAD},
+    sidebar::lane_name,
 };
 use leptos::{ev, html, prelude::*};
 use nuvora_core::view::{FlagChanges, InboxRow, Lane};
@@ -15,25 +16,32 @@ pub const ROW_HEIGHT: usize = 72;
 const SPARE: usize = 6;
 
 /// What an empty list says, and what a person should know about it.
-fn empty(scope: Scope) -> (&'static str, Option<&'static str>) {
+fn empty(scope: Scope) -> (Icon, &'static str, Option<&'static str>) {
+    const COMES: Option<&str> = Some("New mail appears here by itself.");
     const KEYWORDS: Option<&str> =
         Some("Matched by English keywords in the subject and sender, on this machine only.");
-    let Scope::Lane(lane) = scope else {
-        return ("No messages yet.", None);
+    let lane = match scope {
+        Scope::Inbox(_) => Lane::Inbox,
+        Scope::Lane(lane) => lane,
+        _ => return (Icon::Folder, "No messages here.", None),
     };
-    match lane {
-        Lane::Inbox => ("The inbox is empty.", None),
-        Lane::Today => ("Nothing has arrived today.", None),
+    let (line, detail) = match lane {
+        Lane::Inbox => ("The inbox is empty.", COMES),
+        Lane::Today => ("Nothing has arrived today.", COMES),
         Lane::Waiting => ("Nothing is waiting on a reply.", None),
         Lane::Sent => ("Nothing sent yet.", None),
         Lane::Drafts => ("No drafts saved.", None),
-        Lane::Snoozed => ("Nothing is snoozed.", None),
+        Lane::Snoozed => (
+            "Nothing is snoozed.",
+            Some("A snoozed message waits here until its time comes."),
+        ),
         Lane::Mentions => ("No mail addressed directly to you.", None),
         Lane::Attachments => ("No mail with attachments.", None),
         Lane::Newsletters => ("No newsletters yet.", None),
         Lane::Purchases => ("No orders or receipts found.", KEYWORDS),
         Lane::Travel => ("No trips or bookings found.", KEYWORDS),
-    }
+    };
+    (lane_name(lane).1, line, detail)
 }
 
 /// The rows to render: `first..last`.
@@ -84,13 +92,16 @@ pub fn Nothing(mail: Mail) -> impl IntoView {
             }
             .into_any();
         }
-        let (line, detail) = match mail.query.with(String::is_empty) {
+        let (icon, line, detail) = match mail.query.with(String::is_empty) {
             true => empty(mail.scope.get()),
-            false => ("No results.", None),
+            false => (Icon::Mail, "No results.", None),
         };
         view! {
             <div class="inbox-state">
-                <span>{line}</span>
+                <span class="inbox-state__mark">
+                    <Glyph icon size=26 />
+                </span>
+                <span class="inbox-state__line">{line}</span>
                 {detail.map(|detail| view! { <span class="inbox-state__detail">{detail}</span> })}
             </div>
         }
@@ -241,7 +252,6 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
     };
     let sorting = Memo::new(move |_| mail.sorting());
     let chosen = Memo::new(move |_| mail.selection.with(|chosen| chosen.contains(id)));
-    let account = Memo::new(move |_| row.with(|row| row.as_ref().map_or(0, |row| row.account_id)));
     let menu = move |event: web_sys::MouseEvent| {
         let choice =
             |label: &str, action| Choice::new(label, move || mail.apply(action, mail.targets(id)));
@@ -299,8 +309,9 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
             class=("msg-row--selected", selected)
             class=("msg-row--checked", chosen)
             style=format!(
-                "position: absolute; left: 0; width: 100%; top: {}px; height: {ROW_HEIGHT}px",
-                index * ROW_HEIGHT,
+                "top: {}px; height: {}px",
+                index * ROW_HEIGHT + 1,
+                ROW_HEIGHT - 2,
             )
             role="listitem"
             aria-label=name
@@ -337,10 +348,15 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 }
             }
         >
-            <Show when=move || sorting.get()>
+            <span class="msg-row__face">
+                <span class="msg-row__avatar" style=colour aria-hidden="true">
+                    {get(|row| format::initial(&format::sender(row)))}
+                </span>
+                <Show when=move || sorting.get()>
                 <input
                     type="checkbox"
                     class="msg-row__select"
+                    title="Select"
                     aria-label=move || {
                         format!("Select {}", get(|row| format::subject(&row.subject))())
                     }
@@ -352,14 +368,27 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                         event.target().set_checked(chosen.get_untracked());
                     }
                 />
-            </Show>
-            <span class="msg-row__stripe" style=colour aria-hidden="true"></span>
-            <span class="msg-row__avatar" style=colour aria-hidden="true">
-                {get(|row| format::initial(&format::sender(row)))}
+                </Show>
             </span>
             <span class="msg-row__body">
                 <span class="msg-row__top">
+                    <Show when=move || !seen.get()>
+                        <span class="msg-row__dot"></span>
+                    </Show>
                     <span class="msg-row__sender">{get(format::sender)}</span>
+                    <Show when=move || flagged.get()>
+                        <Glyph icon=Icon::Star size=13 class="msg-row__star" />
+                    </Show>
+                    <Show when=move || attached.get()>
+                        <span
+                            class="msg-row__attach"
+                            title="Has attachments"
+                            role="img"
+                            aria-label="Has attachments"
+                        >
+                            <Glyph icon=Icon::Paperclip size=13 />
+                        </span>
+                    </Show>
                     <span class="msg-row__time">
                         <Show when=move || snoozed.get()>
                             <Glyph icon=Icon::Clock size=12 />
@@ -375,22 +404,12 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                 </span>
                 {snippet}
             </span>
-            <Show when=move || attached.get()>
-                <span
-                    class="msg-row__attach"
-                    title="Has attachments"
-                    role="img"
-                    aria-label="Has attachments"
-                >
-                    <Glyph icon=Icon::Paperclip size=13 />
-                </span>
-            </Show>
             // The row opens on a click; its buttons do not.
             <span class="msg-row__actions" on:click=move |event| event.stop_propagation()>
                 <button
                     type="button"
-                    class="msg-row__flag"
-                    class=("msg-row__flag--on", flagged)
+                    class="msg-row__action"
+                    class=("msg-row__action--on", flagged)
                     aria-label=star
                     title=star
                     on:click=move |_| flag(FlagChanges {
@@ -398,42 +417,43 @@ fn Row(mail: Mail, index: usize, id: i64, total: Memo<usize>) -> impl IntoView {
                         ..FlagChanges::default()
                     })
                 >
-                    <Glyph icon=Icon::Star size=15 />
+                    <Glyph icon=Icon::Star />
                 </button>
                 <button
                     type="button"
-                    class="msg-row__read"
-                    class=("msg-row__read--unread", move || !seen.get())
+                    class="msg-row__action"
                     aria-label=read
                     title=read
                     on:click=move |_| flag(FlagChanges {
                         seen: Some(!seen.get_untracked()),
                         ..FlagChanges::default()
                     })
-                ></button>
+                >
+                    <Glyph icon=Signal::derive(move || match seen.get() {
+                        true => Icon::Mail,
+                        false => Icon::MailOpen,
+                    }) />
+                </button>
                 <Show when=move || !mail.in_drafts()>
                     <button
                         type="button"
-                        class="msg-row__move"
+                        class="msg-row__action"
                         aria-label="Archive"
                         title="Archive"
                         on:click=move |_| mail.run(host::move_to(id, "archive"))
                     >
-                        <Glyph icon=Icon::Inbox size=15 />
+                        <Glyph icon=Icon::Inbox />
                     </button>
                 </Show>
                 <button
                     type="button"
-                    class="msg-row__move"
+                    class="msg-row__action"
                     aria-label="Delete"
                     title="Delete"
                     on:click=move |_| mail.run(host::move_to(id, "trash"))
                 >
-                    <Glyph icon=Icon::Trash size=15 />
+                    <Glyph icon=Icon::Trash />
                 </button>
-                <Show when=move || sorting.get()>
-                    {move || view! { <MoveTo mail id account=account.get() /> }}
-                </Show>
             </span>
         </div>
     }

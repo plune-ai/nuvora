@@ -544,7 +544,17 @@ fn Inbox(mail: Mail) -> impl IntoView {
                     (None, Some(message)) => view! { <Conversation mail message /> }.into_any(),
                     (None, None) => return None,
                 };
-                Some(view! { <aside class="reading-pane">{pane}</aside> })
+                Some(view! {
+                    <aside class="reading-pane">
+                        // In a narrow window the message covers the list with its banner.
+                        <div class="reading-pane__refused">
+                            {move || mail.refused.get().map(|text| view! {
+                                <Banner role="alert" text signal=mail.refused />
+                            })}
+                        </div>
+                        {pane}
+                    </aside>
+                })
             }}
         </div>
     }

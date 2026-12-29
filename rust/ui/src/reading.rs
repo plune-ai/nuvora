@@ -87,12 +87,18 @@ fn Filing(mail: Mail, message: i64, account: i64, picking: RwSignal<bool>) -> im
     view! {
         <div class="thread-view__filing">
             <IconButton
+                tip="Archive"
+                icon=Icon::Inbox
+                class="icon-btn icon-btn--outline"
+                on:click=move |_| mail.apply(Action::Move("archive"), vec![message])
+            />
+            <IconButton
                 tip="Move to folder"
                 icon=Icon::Folder
                 class="icon-btn icon-btn--outline"
                 attr:aria-haspopup="menu"
                 on:click=move |event| {
-                    mail.menu.set(Menu::below(&event, mail.move_choices(account, message)));
+                    mail.menu.set(Menu::below(&event, mail.move_choices(account, vec![message])));
                 }
             />
             <IconButton
