@@ -5,21 +5,11 @@ use nuvora_core::{
     Address,
     view::{InboxRow, Lane, MailAccount, MailFolder, MailLabel},
 };
-use rusqlite::{Row, params};
+use rusqlite::Row;
 use std::collections::BTreeMap;
 
-/// Position in descending (date, id) order. An undated message sorts last.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct InboxCursor {
-    pub date: Option<i64>,
-    pub id: i64,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub struct InboxPage {
-    pub rows: Vec<InboxRow>,
-    pub next: Option<InboxCursor>,
-}
+/// The limit of a list that is wanted whole.
+pub const ALL: usize = usize::MAX;
 
 /// Each lane is a condition over columns already stored; no lane sends anything about a message
 /// anywhere.
@@ -178,19 +168,20 @@ impl MailStore {
     }
 
     pub fn list_inbox(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
-        self.list_lane(Lane::Inbox, account, 0)
+        self.list_lane(Lane::Inbox, account, 0, ALL)
     }
 
     /// Everything that lives in a folder, snoozed mail included.
-    pub fn list_folder(&self, folder: i64) -> Result<Vec<InboxRow>, StoreError> {
-        self.rows("m.folder_id = ?1", NEWEST, [folder])
+    /// The lists have their first `limit` rows.
+    pub fn list_folder(&self, folder: i64, limit: usize) -> Result<Vec<InboxRow>, StoreError> {
+        self.rows("m.folder_id = ?1", &first(NEWEST, limit), [folder])
     }
 
-    pub fn list_label(&self, label: i64) -> Result<Vec<InboxRow>, StoreError> {
+    pub fn list_label(&self, label: i64, limit: usize) -> Result<Vec<InboxRow>, StoreError> {
         let labelled = "m.id IN (SELECT message_id FROM message_labels WHERE label_id = ?1)";
         self.rows(
             &once(&format!("{MAIL} WHERE m.deleted = 0 AND {labelled}"), BEST),
-            NEWEST,
+            &first(NEWEST, limit),
             [label],
         )
     }
@@ -202,6 +193,7 @@ impl MailStore {
         lane: Lane,
         account: Option<i64>,
         today_start: i64,
+        limit: usize,
     ) -> Result<Vec<InboxRow>, StoreError> {
         let order = match lane {
             Lane::Snoozed => "m.snooze_until, m.id", // What comes back first.
@@ -212,7 +204,7 @@ impl MailStore {
         if lane == Lane::Attachments {
             condition = once(&format!("{MAIL} WHERE m.deleted = 0 AND {condition}"), BEST);
         }
-        let mut rows = self.rows(&condition, order, [account])?;
+        let mut rows = self.rows(&condition, &first(order, limit), [account])?;
         if lane == Lane::Inbox {
             rows.splice(0..0, self.unanswered(account)?);
         }
@@ -300,45 +292,10 @@ impl MailStore {
         let rows = stmt.query_map(values, inbox_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+}
 
-    /// Fetch one bounded page. Reuse the returned cursor only in the same Inbox scope.
-    pub fn inbox_page(
-        &self,
-        account: Option<i64>,
-        after: Option<InboxCursor>,
-        size: u16,
-    ) -> Result<InboxPage, StoreError> {
-        if !(1..=200).contains(&size) {
-            return Err(StoreError::InvalidPageSize);
-        }
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {COLUMNS} FROM {MAIL}
-             WHERE {INBOX} AND m.deleted = 0 AND (?1 IS NULL OR m.account_id = ?1)
-                 AND (?2 IS NULL OR m.date < ?3
-                     OR (m.date = ?3 AND m.id < ?2)
-                     OR (m.date IS NULL AND (?3 IS NOT NULL OR m.id < ?2)))
-             ORDER BY {NEWEST} LIMIT ?4"
-        ))?;
-        let values = params![
-            account,
-            after.map(|cursor| cursor.id),
-            after.and_then(|cursor| cursor.date),
-            size + 1
-        ];
-        let mut rows = stmt
-            .query_map(values, inbox_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let next = if rows.len() > usize::from(size) {
-            rows.pop();
-            rows.last().map(|row| InboxCursor {
-                date: row.date,
-                id: row.id,
-            })
-        } else {
-            None
-        };
-        Ok(InboxPage { rows, next })
-    }
+fn first(order: &str, limit: usize) -> String {
+    format!("{order} LIMIT {}", i64::try_from(limit).unwrap_or(i64::MAX))
 }
 
 fn recipients(list: &str) -> Vec<String> {

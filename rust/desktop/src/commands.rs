@@ -332,23 +332,24 @@ pub fn list_lane(
     mail: State<'_, Mail>,
     lane: Lane,
     account_id: Option<i64>,
+    limit: usize,
 ) -> Result<Vec<InboxRow>> {
     mail.engine
-        .store(|store| store.list_lane(lane, account_id, store.today_start()?))
+        .store(|store| store.list_lane(lane, account_id, store.today_start()?, limit))
         .map_err(text)
 }
 
 #[tauri::command(async)]
-pub fn list_folder(mail: State<'_, Mail>, folder_id: i64) -> Result<Vec<InboxRow>> {
+pub fn list_folder(mail: State<'_, Mail>, folder_id: i64, limit: usize) -> Result<Vec<InboxRow>> {
     mail.engine
-        .store(|store| store.list_folder(folder_id))
+        .store(|store| store.list_folder(folder_id, limit))
         .map_err(text)
 }
 
 #[tauri::command(async)]
-pub fn list_label(mail: State<'_, Mail>, label_id: i64) -> Result<Vec<InboxRow>> {
+pub fn list_label(mail: State<'_, Mail>, label_id: i64, limit: usize) -> Result<Vec<InboxRow>> {
     mail.engine
-        .store(|store| store.list_label(label_id))
+        .store(|store| store.list_label(label_id, limit))
         .map_err(text)
 }
 

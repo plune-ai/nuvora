@@ -2,7 +2,7 @@
 
 use nuvora_core::{Address, Envelope, Flags, FolderRole, Headers, Mailbox, ServerConfig};
 use nuvora_store::{
-    AuthType, FolderState, InboxRow, Lane, MailStore, NewAccount, Operation, SearchFilters,
+    ALL, AuthType, FolderState, InboxRow, Lane, MailStore, NewAccount, Operation, SearchFilters,
 };
 
 const DAY: i64 = 86_400_000;
@@ -135,7 +135,7 @@ fn every_lane_shows_its_own_mail_and_counts_it() {
     store.rebuild_threads(mine).unwrap();
     assert!(store.set_snooze(inbox[5], Some(9 * DAY)).unwrap());
 
-    let lane = |lane| store.list_lane(lane, Some(mine), DAY).unwrap();
+    let lane = |lane| store.list_lane(lane, Some(mine), DAY, ALL).unwrap();
     for (name, expected) in [
         (
             Lane::Today,
@@ -229,7 +229,7 @@ fn a_label_change_is_local_at_once_and_queued_for_the_server() {
 
     let catalog = &store.list_accounts().unwrap()[0].labels;
     let bills = catalog.iter().find(|label| label.name == "Bills").unwrap();
-    assert_eq!(store.list_label(bills.id).unwrap()[0].id, ids[0]);
+    assert_eq!(store.list_label(bills.id, ALL).unwrap()[0].id, ids[0]);
     let queue = store.pending_operations(mine).unwrap();
     assert_eq!(queue.len(), 2);
     assert_eq!(
@@ -343,13 +343,16 @@ fn a_message_that_gmail_has_in_several_folders_is_shown_once() {
     assert!(files.contains(&inbox[0]) && files.contains(&all[2]));
 
     let label = store.list_accounts().unwrap()[0].labels[0].id;
-    assert_eq!(ids(store.list_label(label).unwrap()), [all[2], inbox[0]]);
-    let lane = store.list_lane(Lane::Attachments, None, 0).unwrap();
+    assert_eq!(
+        ids(store.list_label(label, ALL).unwrap()),
+        [all[2], inbox[0]]
+    );
+    let lane = store.list_lane(Lane::Attachments, None, 0, ALL).unwrap();
     assert_eq!(ids(lane), [all[2], inbox[0]]);
 
     let folder = store.list_folders(me).unwrap();
     let folder = folder.iter().find(|f| f.name == "[Gmail]/All Mail");
-    assert_eq!(store.list_folder(folder.unwrap().id).unwrap().len(), 3);
+    assert_eq!(store.list_folder(folder.unwrap().id, ALL).unwrap().len(), 3);
     let only = SearchFilters {
         folder_id: folder.map(|f| f.id),
         ..filters
@@ -426,4 +429,51 @@ fn a_message_without_a_reply_comes_back_until_somebody_replies() {
     assert_eq!(shown(&store), "re, news");
     assert!(due(&store, 9000).is_empty());
     assert_eq!(store.message_row(ids[0]).unwrap().unwrap().remind_at, None);
+}
+
+#[test]
+fn a_conversation_keeps_its_place_when_mail_comes_in() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let reply = |uid, subject: &str, to: &str| {
+        mail(uid, subject, |m| {
+            m.headers.in_reply_to = Some(format!("<{to}@x>"));
+        })
+    };
+    let mut page = vec![
+        mail(1, "one", |_| {}),
+        reply(2, "two", "one"),
+        mail(3, "three", |_| {}),
+    ];
+    let threads = |store: &MailStore| {
+        let mut rows = store.list_inbox(None).unwrap();
+        rows.sort_by_key(|row| row.date);
+        rows.iter()
+            .map(|row| row.thread_id.unwrap())
+            .collect::<Vec<_>>()
+    };
+    fill(&mut store, mine, "INBOX", None, &page);
+    assert_eq!(store.rebuild_threads(mine).unwrap(), 2);
+    let before = threads(&store);
+    assert!(before[0] == before[1] && before[1] != before[2]);
+    store.rebuild_threads(mine).unwrap();
+    assert_eq!(threads(&store), before);
+
+    // One message joins the two conversations: one of them is left.
+    page.push(mail(4, "four", |m| {
+        m.headers.references = Some("<two@x> <three@x>".into());
+    }));
+    fill(&mut store, mine, "INBOX", None, &page);
+    assert_eq!(store.rebuild_threads(mine).unwrap(), 1);
+    assert_eq!(threads(&store), [before[0]; 4]);
+    assert_eq!(store.list_lane(Lane::Inbox, None, 0, 2).unwrap().len(), 2);
+
+    // Without the message that joined them they are two again.
+    let folder = store.folder_named(mine, "INBOX").unwrap().unwrap();
+    store
+        .save_changes(&folder, &[], &[], &[4], FolderState::default())
+        .unwrap();
+    assert_eq!(store.rebuild_threads(mine).unwrap(), 2);
+    let after = threads(&store);
+    assert!(after[0] == after[1] && after[1] != after[2]);
 }

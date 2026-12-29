@@ -40,6 +40,8 @@ struct Arguments {
     #[serde(skip_serializing_if = "Option::is_none")]
     folder_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     label_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message_id: Option<i64>,
@@ -161,8 +163,12 @@ pub enum Scope {
     Calendar,
 }
 
-pub async fn messages(scope: Scope) -> Answer<Vec<InboxRow>> {
-    let none = Arguments::default();
+/// The first `limit` rows.
+pub async fn messages(scope: Scope, limit: usize) -> Answer<Vec<InboxRow>> {
+    let none = Arguments {
+        limit: Some(limit),
+        ..Arguments::default()
+    };
     match scope {
         Scope::Inbox(account_id) => {
             let lane = Some(Lane::Inbox);

@@ -31,6 +31,10 @@ use std::{
     time::Duration,
 };
 
+/// How many rows a list has at first.
+const PAGE: usize = 500;
+/// More than any list has. JavaScript counts exactly up to 2^53, and this is a round number.
+const WHOLE: usize = 1_000_000_000;
 /// Synchronization reports often. Lists reload at most this often.
 const REFRESH: Duration = Duration::from_millis(500);
 /// A search starts when the typing pauses.
@@ -112,6 +116,8 @@ pub struct Mail {
     pub slim: RwSignal<bool>,
     /// The clock of the last reload, so all rows agree on what "today" is.
     pub now: RwSignal<i64>,
+    /// How many rows the list asks for. It grows while a person scrolls down.
+    limit: StoredValue<usize>,
     /// Counts list requests: an answer to an earlier one is out of date.
     request: StoredValue<u64>,
     waiting: StoredValue<bool>,
@@ -159,6 +165,7 @@ impl Mail {
             places: RwSignal::new(false),
             slim: RwSignal::new(sidebar::load_slim()),
             now: RwSignal::new(js_sys::Date::now() as i64),
+            limit: StoredValue::new(PAGE),
             request: StoredValue::new(0),
             waiting: StoredValue::new(false),
         }
@@ -169,6 +176,7 @@ impl Mail {
         if self.scope.get_untracked() == scope && !self.searching_untracked() {
             return;
         }
+        self.limit.set_value(PAGE);
         self.scope.set(scope);
         self.query.set(String::new());
         self.filters.set(SearchFilters::default());
@@ -237,38 +245,61 @@ impl Mail {
 
     /// Ask for the list again. What is on screen stays until the answer is here.
     pub fn load_rows(self) {
+        spawn_local(self.fetch_rows());
+    }
+
+    /// The list may go on after the rows that are here.
+    pub fn has_more(self) -> bool {
+        let shown = self.rows.with(Vec::len);
+        self.query.with(String::is_empty) && shown >= self.limit.get_value()
+    }
+
+    /// Ask for more rows, twice as many each time: the end of a long list is a few steps away.
+    pub fn load_more(self) {
+        let more = self.limit.get_value().saturating_mul(2);
+        self.limit.set_value(more);
+        self.load_rows();
+    }
+
+    /// Every row of the list.
+    pub async fn whole_list(self) {
+        if untrack(move || self.has_more()) {
+            self.limit.set_value(WHOLE);
+            self.fetch_rows().await;
+        }
+    }
+
+    async fn fetch_rows(self) {
         let (scope, query) = (self.scope.get_untracked(), self.query.get_untracked());
         let (filters, files) = (self.filters.get_untracked(), self.files.get_untracked());
         let request = self.request.get_value() + 1;
         self.request.set_value(request);
-        spawn_local(async move {
-            let mut hits = Vec::new();
-            let answer = if query.is_empty() {
-                host::messages(scope).await
-            } else if files {
-                let found = host::search_files(query, filters).await;
-                found.map(|found| {
-                    hits = found;
-                    Vec::new()
-                })
-            } else {
-                host::search(query, filters).await
-            };
-            if self.request.get_value() != request {
-                return;
+        let mut hits = Vec::new();
+        let answer = if query.is_empty() {
+            host::messages(scope, self.limit.get_value()).await
+        } else if files {
+            let found = host::search_files(query, filters).await;
+            found.map(|found| {
+                hits = found;
+                Vec::new()
+            })
+        } else {
+            host::search(query, filters).await
+        };
+        if self.request.get_value() != request {
+            return;
+        }
+        self.now.set(js_sys::Date::now() as i64);
+        match answer {
+            Ok(rows) => {
+                self.rows.set(rows);
+                self.hits.set(hits);
+                self.error.set(None);
+                self.forget_gone();
             }
-            self.now.set(js_sys::Date::now() as i64);
-            match answer {
-                Ok(rows) => {
-                    self.rows.set(rows);
-                    self.hits.set(hits);
-                    self.error.set(None);
-                    self.forget_gone();
-                }
-                Err(error) => self.error.set(Some(error)),
-            }
-            self.load.set(Load::Ready);
-        });
+            Err(error) => self.error.set(Some(error)),
+        }
+        self.load.set(Load::Ready);
     }
 
     /// A message that left the list is not chosen any more.

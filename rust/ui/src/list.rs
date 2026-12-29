@@ -14,6 +14,8 @@ use nuvora_core::view::{FlagChanges, InboxRow, Lane};
 pub const ROW_HEIGHT: usize = 72;
 /// Rows kept ready above and below, so a fast scroll does not show a gap.
 const SPARE: usize = 6;
+/// How far from the end of the rows the next ones are asked for.
+const AHEAD: usize = 100;
 
 /// What an empty list says, and what a person should know about it.
 fn empty(scope: Scope) -> (Icon, &'static str, Option<&'static str>) {
@@ -155,6 +157,15 @@ fn Rows(mail: Mail) -> impl IntoView {
 
     let total = Memo::new(move |_| mail.rows.with(Vec::len));
     let shown = Memo::new(move |_| window_of(top.get(), height.get(), total.get()));
+    // The next rows are asked for before the last one is on screen.
+    Effect::new(move |asked: Option<usize>| {
+        let (total, last) = (total.get(), shown.get().1);
+        if last + AHEAD > total && asked != Some(total) && mail.has_more() {
+            mail.load_more();
+            return total;
+        }
+        asked.unwrap_or(0)
+    });
     let visible = move || {
         let (first, last) = shown.get();
         mail.rows.with(|rows| {
@@ -344,7 +355,11 @@ fn Row(
             role="listitem"
             aria-label=name
             aria-posinset=index + 1
-            aria-setsize=total
+            // -1 is "not known yet": there are more rows than are here.
+            aria-setsize=move || match mail.has_more() {
+                true => -1,
+                false => i64::try_from(total.get()).unwrap_or(-1),
+            }
             aria-current=move || selected.get().then_some("true")
             tabindex=tab
             on:focusin=move |_| focused.set(Some(id))

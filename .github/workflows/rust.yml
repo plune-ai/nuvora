@@ -43,6 +43,9 @@ jobs:
         with:
           tool: nextest@0.9
       - run: cargo nextest run --locked --workspace --exclude nuvora-desktop --all-features --profile ci
+      # A list that got slow in a mailbox of 40,000 messages. One system is enough to see it.
+      - if: runner.os == 'Linux'
+        run: cargo test --release --locked -p nuvora-store --test large -- --ignored --nocapture
       # The results go to Plune after a merge, not from a pull request. Without the secret the
       # step is skipped, and a failed upload does not make the tests red.
       - id: plune

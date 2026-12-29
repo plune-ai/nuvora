@@ -9,7 +9,7 @@ use nuvora_core::{
         RuleOperator, RuleValue,
     },
 };
-use nuvora_store::{AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
+use nuvora_store::{ALL, AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
 use nuvora_sync::{Engine, Event, SendResult};
 use std::cell::RefCell;
 use std::{
@@ -188,7 +188,7 @@ fn subjects(engine: &Engine, account: i64, folder: &str) -> Vec<String> {
     let mut subjects: Vec<_> = engine
         .store(|store| {
             let folder = store.folder_named(account, folder).unwrap().unwrap();
-            store.list_folder(folder.id).unwrap()
+            store.list_folder(folder.id, ALL).unwrap()
         })
         .into_iter()
         .filter_map(|row| row.subject)
@@ -341,7 +341,7 @@ async fn actions_during_the_first_download_do_not_wait_for_it() {
     let (read, moved) = engine.store(|store| {
         let large = store.folder_named(account, "Large").unwrap().unwrap().id;
         let inbox = store.folder_named(account, "INBOX").unwrap().unwrap().id;
-        let rows = store.list_folder(large).unwrap();
+        let rows = store.list_folder(large, ALL).unwrap();
         store.set_flags(rows[0].id, Some(true), None).unwrap();
         assert!(store.move_to_folder(rows[1].id, inbox).unwrap());
         (rows[0].subject.clone(), rows[1].subject.clone().unwrap())
@@ -370,7 +370,7 @@ async fn actions_during_the_first_download_do_not_wait_for_it() {
     .await;
     engine.store(|store| {
         let large = store.folder_named(account, "Large").unwrap().unwrap().id;
-        let rows = store.list_folder(large).unwrap();
+        let rows = store.list_folder(large, ALL).unwrap();
         assert!(rows.iter().all(|row| row.seen == (row.subject == read)));
     });
     let log = world.imap.state().log.clone();
@@ -510,7 +510,7 @@ async fn mail_from_files_stays_here_and_never_reaches_the_server() {
 
     let folder = |name: &str| engine.store(|store| store.folder_named(account, name).unwrap());
     let imported = folder("Imported").unwrap();
-    let rows = engine.store(|store| store.list_folder(imported.id).unwrap());
+    let rows = engine.store(|store| store.list_folder(imported.id, ALL).unwrap());
     let plan = rows
         .iter()
         .find(|row| row.subject.as_deref() == Some("plan"))
@@ -631,7 +631,7 @@ async fn a_folder_is_not_deleted_before_the_mail_moved_out_of_it_has_left() {
     pass_over(&mut events, account).await;
     let folder = |name| engine.store(|store| store.folder_named(account, name).unwrap().unwrap());
     let (projects, inbox) = (folder("Projects").id, folder("INBOX").id);
-    let id = engine.store(|store| store.list_folder(projects).unwrap()[0].id);
+    let id = engine.store(|store| store.list_folder(projects, ALL).unwrap()[0].id);
 
     // The list has moved it already, the server has not heard of it yet.
     assert!(engine.store(|store| store.move_to_folder(id, inbox).unwrap()));
@@ -737,7 +737,7 @@ async fn sent_mail_goes_out_once_and_is_filed() {
     .await;
     let old = engine.store(|store| {
         let folder = store.folder_named(account, "Drafts").unwrap().unwrap();
-        store.list_folder(folder.id).unwrap()[0].id
+        store.list_folder(folder.id, ALL).unwrap()[0].id
     });
     engine
         .save_draft(account, &draft("better"), Some(old))
@@ -1212,7 +1212,7 @@ async fn an_invitation_is_answered_and_its_updates_keep_the_answer() {
     let account = world.add(&engine, "me@example.test").await;
     pass_over(&mut events, account).await;
     let folder = engine.store(|store| store.folder_named(account, "INBOX").unwrap());
-    let rows = engine.store(|store| store.list_folder(folder.unwrap().id).unwrap());
+    let rows = engine.store(|store| store.list_folder(folder.unwrap().id, ALL).unwrap());
     let message = rows[0].id;
     let look = |raw: &[u8]| engine.invitation(message, raw).unwrap().unwrap();
     let month = || engine.events_between(at(0, 0), at(30, 0)).unwrap();

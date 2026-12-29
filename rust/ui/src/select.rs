@@ -6,7 +6,7 @@ use crate::{
     host::{self, Scope},
     icons::{Glyph, Icon, IconButton},
 };
-use leptos::{html, prelude::*};
+use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::view::{FlagChanges, Lane, MailFolder, UNDO_MS};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -142,10 +142,17 @@ impl Mail {
 
     /// Every message of the list, also those that are not on screen.
     pub fn choose_all(self) {
-        let ids = self
-            .rows
-            .with_untracked(|rows| rows.iter().map(|row| row.id).collect());
-        self.selection.update(|selection| selection.ids = ids);
+        let scope = self.scope.get_untracked();
+        spawn_local(async move {
+            self.whole_list().await;
+            if self.scope.get_untracked() != scope {
+                return;
+            }
+            let ids = self
+                .rows
+                .with_untracked(|rows| rows.iter().map(|row| row.id).collect());
+            self.selection.update(|selection| selection.ids = ids);
+        });
     }
 
     pub fn targets(self, id: i64) -> Vec<i64> {

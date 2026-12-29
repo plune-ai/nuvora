@@ -9,6 +9,8 @@ use rusqlite::params;
 
 /// The reminder of the message `m`.
 const ITS: &str = "r.account_id = m.account_id AND r.message_id = m.message_id";
+/// Finds the few messages with a reminder by their index, before anything is asked about them.
+const REMINDED: &str = "m.message_id IN (SELECT message_id FROM follow_ups)";
 
 impl MailStore {
     /// Remind about the message with this Message-ID at `at` (epoch milliseconds), or never.
@@ -76,7 +78,7 @@ impl MailStore {
             [],
         )?;
         let came = format!(
-            "{WAITING} AND EXISTS (SELECT 1 FROM follow_ups r
+            "{REMINDED} AND {WAITING} AND EXISTS (SELECT 1 FROM follow_ups r
                  WHERE {ITS} AND r.due = 0 AND r.remind_at <= ?1)"
         );
         let rows = self.rows(&came, "m.date, m.id", [now])?;
@@ -95,7 +97,7 @@ impl MailStore {
     /// What nobody has replied to in time, the oldest first.
     pub fn unanswered(&self, account: Option<i64>) -> Result<Vec<InboxRow>, StoreError> {
         let condition = format!(
-            "(?1 IS NULL OR m.account_id = ?1) AND {WAITING}
+            "{REMINDED} AND (?1 IS NULL OR m.account_id = ?1) AND {WAITING}
              AND m.snooze_until IS NULL
              AND EXISTS (SELECT 1 FROM follow_ups r WHERE {ITS} AND r.due = 1)"
         );

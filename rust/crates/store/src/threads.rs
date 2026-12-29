@@ -16,17 +16,18 @@ pub(crate) struct ThreadInput {
     pub subject: Option<String>,
     pub date: Option<i64>,
     pub seen: bool,
+    /// The conversation it is in now.
+    pub thread: Option<i64>,
 }
 
 impl MailStore {
-    /// Regroup an account's messages. Running it again gives the same conversations.
-    // ponytail: rebuilds the whole account; reconcile only the touched threads if a large
-    // mailbox ever shows this on a profile.
+    /// Regroup an account's messages. Running it again gives the same conversations, and a
+    /// conversation that did not change is not written again.
     pub fn rebuild_threads(&mut self, account: i64) -> Result<usize, StoreError> {
         let tx = self.db.transaction()?;
         let messages: Vec<ThreadInput> = tx
             .prepare(
-                "SELECT id, message_id, in_reply_to, reference_ids, subject, date, seen
+                "SELECT id, message_id, in_reply_to, reference_ids, subject, date, seen, thread_id
                  FROM messages WHERE account_id = ?1 ORDER BY id",
             )?
             .query_map([account], |row| {
@@ -38,15 +39,30 @@ impl MailStore {
                     subject: row.get(4)?,
                     date: row.get(5)?,
                     seen: row.get(6)?,
+                    thread: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        tx.execute("DELETE FROM threads WHERE account_id = ?1", [account])?;
+        type Thread = (Option<String>, Option<i64>, i64, i64);
+        let mut known: HashMap<i64, Thread> = tx
+            .prepare(
+                "SELECT id, subject, last_message_at, message_count, unread_count
+                 FROM threads WHERE account_id = ?1",
+            )?
+            .query_map([account], |row| {
+                let thread = (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+                Ok((row.get(0)?, thread))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         let groups = group(&messages);
         {
             let mut create = tx.prepare(
                 "INSERT INTO threads(account_id, subject, last_message_at, message_count, unread_count)
                  VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            )?;
+            let mut change = tx.prepare(
+                "UPDATE threads SET subject = ?2, last_message_at = ?3, message_count = ?4,
+                     unread_count = ?5 WHERE id = ?1",
             )?;
             let mut assign = tx.prepare("UPDATE messages SET thread_id = ?2 WHERE id = ?1")?;
             for members in &groups {
@@ -55,20 +71,41 @@ impl MailStore {
                 let first = members
                     .iter()
                     .min_by_key(|message| (message.date.is_none(), message.date));
-                let thread: i64 = create.query_row(
-                    params![
-                        account,
-                        first.and_then(|message| message.subject.as_deref()),
-                        members.iter().filter_map(|message| message.date).max(),
-                        members.len() as i64,
-                        members.iter().filter(|message| !message.seen).count() as i64,
-                    ],
-                    |row| row.get(0),
-                )?;
+                let wanted: Thread = (
+                    first.and_then(|message| message.subject.clone()),
+                    members.iter().filter_map(|message| message.date).max(),
+                    members.len() as i64,
+                    members.iter().filter(|message| !message.seen).count() as i64,
+                );
+                let (subject, last, count, unread) = &wanted;
+                // The first of its messages that has a conversation nobody else took keeps it.
+                let old = members.iter().find_map(|message| {
+                    let id = message.thread?;
+                    known.remove(&id).map(|thread| (id, thread))
+                });
+                let thread: i64 = match old {
+                    Some((id, thread)) => {
+                        if thread != wanted {
+                            change.execute(params![id, subject, last, count, unread])?;
+                        }
+                        id
+                    }
+                    None => create
+                        .query_row(params![account, subject, last, count, unread], |row| {
+                            row.get(0)
+                        })?,
+                };
                 for message in members {
+                    if message.thread == Some(thread) {
+                        continue;
+                    }
                     assign.execute(params![message.id, thread])?;
                 }
             }
+        }
+        // What is left belongs to no message any more.
+        for thread in known.keys() {
+            tx.execute("DELETE FROM threads WHERE id = ?1", [thread])?;
         }
         tx.commit()?;
         Ok(groups.len())

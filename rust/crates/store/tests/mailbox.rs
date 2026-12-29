@@ -5,7 +5,7 @@ use nuvora_core::{
     ServerConfig,
 };
 use nuvora_store::{
-    AuthType, Body, FolderRecord, FolderState, MailStore, NewAccount, Operation, SavedFile,
+    ALL, AuthType, Body, FolderRecord, FolderState, MailStore, NewAccount, Operation, SavedFile,
     SearchFilters, StoreError,
 };
 
@@ -140,7 +140,7 @@ fn an_incremental_pass_applies_flags_arrivals_and_removals_together() {
         )
         .unwrap();
     assert_eq!(arrived.len(), 1);
-    let rows = store.list_folder(folder.id).unwrap();
+    let rows = store.list_folder(folder.id, ALL).unwrap();
     let subjects: Vec<_> = rows.iter().map(|row| (row.date, row.seen)).collect();
     assert_eq!(
         subjects,
@@ -160,11 +160,11 @@ fn a_flag_change_is_local_at_once_and_queues_only_the_difference() {
     let mut store = MailStore::in_memory().unwrap();
     let account = account(&store, "me@example.test");
     let folder = swept(&mut store, account, "INBOX", &[5]);
-    let id = store.list_folder(folder.id).unwrap()[0].id;
+    let id = store.list_folder(folder.id, ALL).unwrap()[0].id;
 
     assert!(store.set_flags(id, Some(true), None).unwrap().is_some());
     assert_eq!(store.set_flags(id, Some(true), None).unwrap(), None);
-    assert!(store.list_folder(folder.id).unwrap()[0].seen);
+    assert!(store.list_folder(folder.id, ALL).unwrap()[0].seen);
 
     let queue = store.pending_operations(account).unwrap();
     assert_eq!(queue.len(), 1);
@@ -189,16 +189,16 @@ fn a_move_leaves_the_list_and_never_crosses_accounts() {
     let other = account(&store, "other@example.test");
     let inbox = swept(&mut store, mine, "INBOX", &[5]);
     let foreign = swept(&mut store, other, "INBOX", &[]);
-    let id = store.list_folder(inbox.id).unwrap()[0].id;
+    let id = store.list_folder(inbox.id, ALL).unwrap()[0].id;
 
     assert!(!store.move_to_role(id, FolderRole::Trash).unwrap());
     assert!(!store.move_to_folder(id, foreign.id).unwrap());
     assert!(!store.move_to_folder(id, inbox.id).unwrap());
-    assert_eq!(store.list_folder(inbox.id).unwrap().len(), 1);
+    assert_eq!(store.list_folder(inbox.id, ALL).unwrap().len(), 1);
 
     swept(&mut store, mine, "Trash", &[]);
     assert!(store.move_to_role(id, FolderRole::Trash).unwrap());
-    assert!(store.list_folder(inbox.id).unwrap().is_empty());
+    assert!(store.list_folder(inbox.id, ALL).unwrap().is_empty());
     assert_eq!(
         store.pending_operations(mine).unwrap()[0].operation,
         Operation::Move {
@@ -215,7 +215,7 @@ fn a_command_that_keeps_failing_stops_being_retried() {
     let mut store = MailStore::in_memory().unwrap();
     let account = account(&store, "me@example.test");
     let folder = swept(&mut store, account, "INBOX", &[5]);
-    let id = store.list_folder(folder.id).unwrap()[0].id;
+    let id = store.list_folder(folder.id, ALL).unwrap()[0].id;
     store.set_flags(id, None, Some(true)).unwrap();
     let mut attempts = 0;
     while let Some(queued) = store.pending_operations(account).unwrap().pop() {
@@ -313,7 +313,7 @@ fn a_reply_joins_the_conversation_and_counts_unread_mail() {
         .unwrap();
     assert_eq!(store.rebuild_threads(account).unwrap(), 1);
     assert_eq!(store.rebuild_threads(account).unwrap(), 1);
-    let first = store.list_folder(folder.id).unwrap()[0].id;
+    let first = store.list_folder(folder.id, ALL).unwrap()[0].id;
     assert_eq!(store.thread_messages(first).unwrap().len(), 2);
 }
 
@@ -323,13 +323,13 @@ fn a_held_move_can_be_taken_back_with_everything_the_message_had() {
     let mine = account(&store, "me@example.test");
     let inbox = swept(&mut store, mine, "INBOX", &[5]);
     swept(&mut store, mine, "Trash", &[]);
-    let id = store.list_folder(inbox.id).unwrap()[0].id;
+    let id = store.list_folder(inbox.id, ALL).unwrap()[0].id;
     store.set_flags(id, Some(true), Some(true)).unwrap();
     let before = store.message_row(id).unwrap();
 
     assert!(store.move_to_role(id, FolderRole::Trash).unwrap());
     store.hold_move(id, 1_000).unwrap();
-    assert!(store.list_folder(inbox.id).unwrap().is_empty());
+    assert!(store.list_folder(inbox.id, ALL).unwrap().is_empty());
     let held = store.pending_operations(mine).unwrap().pop().unwrap();
     assert_eq!(held.not_before, 1_000);
     // A second action on a message that is on its way does nothing.
@@ -354,11 +354,11 @@ fn a_message_the_server_does_not_move_comes_back() {
     let mine = account(&store, "me@example.test");
     let inbox = swept(&mut store, mine, "INBOX", &[5]);
     swept(&mut store, mine, "Trash", &[]);
-    let id = store.list_folder(inbox.id).unwrap()[0].id;
+    let id = store.list_folder(inbox.id, ALL).unwrap()[0].id;
     store.move_to_role(id, FolderRole::Trash).unwrap();
     let queued = store.pending_operations(mine).unwrap().pop().unwrap();
     store.fail_operation(queued.id, "refused", false).unwrap();
-    assert!(store.list_folder(inbox.id).unwrap().is_empty());
+    assert!(store.list_folder(inbox.id, ALL).unwrap().is_empty());
     store.fail_operation(queued.id, "refused", true).unwrap();
-    assert_eq!(store.list_folder(inbox.id).unwrap().len(), 1);
+    assert_eq!(store.list_folder(inbox.id, ALL).unwrap().len(), 1);
 }
