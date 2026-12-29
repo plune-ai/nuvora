@@ -1,4 +1,5 @@
-//! Contacts in vCard files, versions 2.1 to 4.0: the name, the addresses and the categories.
+//! Contacts in vCard files, versions 2.1 to 4.0: the name, the addresses and the categories. Phone
+//! numbers and the like are carried along as they are.
 
 use crate::lines::{escape, filled, lines, split, value_start};
 use mail_parser::decoders::charsets::charset_decoder;
@@ -10,7 +11,15 @@ pub struct Card {
     pub name: Option<String>,
     pub email: String,
     pub categories: Vec<String>,
+    /// The lines of [`CARRIED`], as version 3 has them.
+    pub details: String,
 }
+
+/// Kept for the next program, although nothing here shows them. Photos are left out: they would
+/// make every list of contacts heavy.
+const CARRIED: [&str; 9] = [
+    "TEL", "ADR", "ORG", "TITLE", "ROLE", "NOTE", "URL", "BDAY", "NICKNAME",
+];
 
 /// The cards with an address, and how many had none.
 pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
@@ -18,6 +27,7 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
     let mut open = false;
     let (mut full, mut parts) = (None, None);
     let (mut emails, mut categories) = (Vec::<String>::new(), Vec::new());
+    let mut details = String::new();
     for line in lines(raw) {
         let Some(colon) = value_start(&line) else {
             continue;
@@ -35,6 +45,7 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                 (full, parts) = (None, None);
                 emails.clear();
                 categories.clear();
+                details.clear();
             }
             "END" if open => {
                 open = false;
@@ -44,6 +55,7 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                     name: name.clone(),
                     email,
                     categories: categories.clone(),
+                    details: details.clone(),
                 }));
             }
             "FN" => full = filled(split(&value, None).concat()),
@@ -72,10 +84,38 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                 let names = split(&value, Some(',')).into_iter();
                 categories.extend(names.filter_map(filled));
             }
+            name if CARRIED.contains(&name) => {
+                details.extend(carried(name, &parameters, &value));
+            }
             _ => {}
         }
     }
     (cards, empty)
+}
+
+/// One line for a version 3 file. `None` when it says nothing.
+fn carried(name: &str, parameters: &[&str], value: &str) -> Option<String> {
+    let value = value.trim();
+    // Version 4 may write a phone number as a link.
+    let value = value.strip_prefix("tel:").unwrap_or(value);
+    // An address without a word is still five separators.
+    value.chars().find(|c| !c.is_whitespace() && *c != ';')?;
+    // Version 2.1 has real line ends inside a quoted-printable value.
+    let value = value.replace("\r\n", "\n").replace(['\r', '\n'], "\\n");
+    // Version 2.1 writes `CELL` where the others write `TYPE=CELL`.
+    let kinds = parameters.iter().filter_map(|known| {
+        let bare = !known.contains('=') && !known.contains("QUOTED") && !known.contains("BIT");
+        known.strip_prefix("TYPE=").or(bare.then_some(*known))
+    });
+    let kinds = kinds.flat_map(|kinds| kinds.split(','));
+    let kinds = kinds.map(|kind| kind.trim().trim_matches('"'));
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    let kinds = kinds.filter(|kind| !kind.is_empty() && kind.chars().all(word));
+    let kinds: Vec<_> = kinds.collect();
+    Some(match kinds.is_empty() {
+        true => format!("{name}:{value}\r\n"),
+        false => format!("{name};TYPE={}:{value}\r\n", kinds.join(",")),
+    })
 }
 
 /// All cards as one file that other programs read.
@@ -93,6 +133,7 @@ pub fn write_vcards(cards: &[Card]) -> String {
             let names: Vec<_> = card.categories.iter().map(|name| escape(name)).collect();
             let _ = write!(file, "CATEGORIES:{}\r\n", names.join(","));
         }
+        file.push_str(&card.details);
         file.push_str("END:VCARD\r\n");
     }
     file
@@ -162,12 +203,40 @@ mod tests {
     }
 
     #[test]
+    fn phone_numbers_and_the_like_come_along() {
+        let raw = "BEGIN:VCARD\nVERSION:2.1\nEMAIL:a@example.test\nTEL;CELL;PREF:+1 555\n\
+            NOTE;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:=D0=94=D1=96=D0=BC=0D=0AEND:VCARD\n\
+            ADR;HOME:;;;;;;\nPHOTO;ENCODING=BASE64:AAAA\nEND:VCARD\n\
+            BEGIN:VCARD\nVERSION:4.0\nEMAIL:b@example.test\n\
+            item1.TEL;VALUE=uri;TYPE=\"voice,home\":tel:+44-20\n\
+            ADR;TYPE=work:;;Main St\\, 1;Lviv;;79000;UA\nORG:Example;Sales\nEND:VCARD\n\
+            BEGIN:VCARD\nEMAIL:c@example.test\nEND:VCARD";
+        let (cards, _) = parse_vcards(raw.as_bytes());
+        let details: Vec<_> = cards.iter().map(|card| &*card.details).collect();
+        assert_eq!(
+            details,
+            [
+                // The line end inside the note cannot end the card.
+                "TEL;TYPE=CELL,PREF:+1 555\r\nNOTE:Дім\\nEND:VCARD\r\n",
+                "TEL;TYPE=VOICE,HOME:+44-20\r\n\
+                 ADR;TYPE=WORK:;;Main St\\, 1;Lviv;;79000;UA\r\nORG:Example;Sales\r\n",
+                "",
+            ]
+        );
+        assert_eq!(
+            parse_vcards(write_vcards(&cards).as_bytes()).0[1].details,
+            details[1]
+        );
+    }
+
+    #[test]
     fn what_is_written_is_read_again() {
         let cards = [
             Card {
                 name: Some("Doe; John\\ \"J\", Jr.\nEMAIL:x@y".into()),
                 email: "a@example.test".into(),
                 categories: vec!["Work, old".into(), "Сім'я".into()],
+                details: "TEL;TYPE=CELL:+1 555\r\nNOTE:one\\, two\\nthree\r\n".into(),
             },
             Card {
                 email: "b@example.test".into(),

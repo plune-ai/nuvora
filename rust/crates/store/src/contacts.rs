@@ -19,7 +19,8 @@ impl MailStore {
             groups.entry(contact).or_default().push(group);
         }
         let mut stmt = self.db.prepare(
-            "SELECT c.id, c.account_id, c.email, c.name, count(m.id), max(m.date), c.online > 0
+            "SELECT c.id, c.account_id, c.email, c.name, count(m.id), max(m.date), c.online > 0,
+                    c.details
              FROM contacts c LEFT JOIN messages m ON m.account_id = c.account_id
                AND lower(m.from_address) = lower(c.email) AND m.deleted = 0
              GROUP BY c.id ORDER BY max(m.date) DESC, c.email",
@@ -34,6 +35,7 @@ impl MailStore {
                 messages: row.get(4)?,
                 last_seen: row.get(5)?,
                 online: row.get(6)?,
+                details: row.get(7)?,
                 groups: groups.remove(&id).unwrap_or_default(),
             })
         })?;
@@ -42,7 +44,8 @@ impl MailStore {
 
     /// Add a contact or change the one with the same `id`. `false` when another contact of the
     /// account has the address. A group lives as long as somebody is in it. The contact is the
-    /// person's own from now on, also when it came from their provider.
+    /// person's own from now on, also when it came from their provider. Its `details` stay as
+    /// they are.
     pub fn save_contact(&mut self, contact: &Contact) -> Result<bool, StoreError> {
         let email = contact.email.trim().to_lowercase();
         let name = contact.name.as_deref().map(str::trim);
@@ -91,7 +94,7 @@ impl MailStore {
     }
 
     /// Contacts from a file. Returns how many were new. One that is here already gets the
-    /// groups, and the name if it has none.
+    /// groups, and the name and the details if it has none.
     pub fn import_contacts(&mut self, account: i64, list: &[Contact]) -> Result<usize, StoreError> {
         let mut known: HashMap<String, Contact> = self
             .contacts()?
@@ -112,11 +115,18 @@ impl MailStore {
             if own.name.is_none() {
                 own.name.clone_from(&contact.name);
             }
+            if own.details.is_empty() {
+                own.details.clone_from(&contact.details);
+            }
             own.groups.extend_from_slice(&contact.groups);
         }
         let added = known.len() - before;
         for email in named {
             self.save_contact(&known[&email])?;
+            self.db.execute(
+                "UPDATE contacts SET details = ?3 WHERE account_id = ?1 AND email = ?2",
+                params![account, email, known[&email].details],
+            )?;
         }
         Ok(added)
     }
@@ -199,6 +209,7 @@ mod tests {
             name: Some(name.into()),
             email: email.into(),
             groups: vec!["Work".into()],
+            details: format!("TEL:{name}\r\n"),
             ..Contact::default()
         };
         let cards = [
@@ -213,6 +224,15 @@ mod tests {
         let names: Vec<_> = list.iter().map(|contact| contact.name.as_deref()).collect();
         assert_eq!(names, [Some("Ann"), Some("Bo"), Some("New")]);
         assert!(list.iter().all(|contact| contact.groups == ["Work"]));
+        let details: Vec<_> = list.iter().map(|contact| &*contact.details).collect();
+        assert_eq!(details, ["TEL:Other\r\n", "TEL:Bo\r\n", "TEL:New\r\n"]);
+
+        // The interface does not know them, and a change there does not take them away.
+        let mut bo = list[1].clone();
+        bo.name = Some("Bob".into());
+        bo.details.clear();
+        assert!(store.save_contact(&bo).unwrap());
+        assert_eq!(store.contacts().unwrap()[1].details, "TEL:Bo\r\n");
     }
 
     #[test]

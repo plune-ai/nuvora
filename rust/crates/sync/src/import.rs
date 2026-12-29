@@ -33,6 +33,7 @@ impl Engine {
                             email: card.email,
                             name: card.name,
                             groups: card.categories,
+                            details: card.details,
                             ..Contact::default()
                         });
                         let cards: Vec<_> = cards.collect();
