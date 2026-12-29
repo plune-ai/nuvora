@@ -4,7 +4,7 @@ use crate::{
     app::{Mail, soon},
     format::{self, Local},
     host::{self, Scope},
-    icons::{Icon, IconButton},
+    icons::{Glyph, Icon, IconButton},
 };
 use leptos::{html, prelude::*};
 use nuvora_core::view::{FlagChanges, Lane, MailFolder, UNDO_MS};
@@ -439,6 +439,8 @@ pub struct Choice {
     label: String,
     /// The class of a line that looks different.
     look: &'static str,
+    /// A thing that is on or off, with the style of its dot. The menu stays open for the next one.
+    mark: Option<(String, Signal<bool>)>,
     run: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -447,7 +449,15 @@ impl Choice {
         Self {
             label: label.into(),
             look: "",
+            mark: None,
             run: Arc::new(run),
+        }
+    }
+
+    pub fn marked(self, dot: String, on: Signal<bool>) -> Self {
+        Self {
+            mark: Some((dot, on)),
+            ..self
         }
     }
 
@@ -585,17 +595,28 @@ pub fn ContextMenu(menu: Menu, open: RwSignal<Option<Menu>>) -> impl IntoView {
                 .choices
                 .into_iter()
                 .map(|choice| {
+                    let on = choice.mark.as_ref().map(|(_, on)| *on);
+                    let role = if on.is_some() { "menuitemcheckbox" } else { "menuitem" };
                     view! {
                         <button
                             type="button"
-                            role="menuitem"
+                            role=role
+                            aria-checked=move || on.map(|on| on.get().to_string())
                             tabindex="-1"
                             class=format!("inbox-ctxmenu__item {}", choice.look)
                             on:click=move |_| {
-                                close();
+                                if on.is_none() {
+                                    close();
+                                }
                                 (choice.run)();
                             }
                         >
+                            {choice.mark.map(|(dot, on)| view! {
+                                <span class="inbox-ctxmenu__dot" style=dot></span>
+                                <Show when=move || on.get()>
+                                    <Glyph icon=Icon::Check size=14 class="inbox-ctxmenu__check" />
+                                </Show>
+                            })}
                             {choice.label}
                         </button>
                     }

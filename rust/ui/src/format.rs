@@ -342,14 +342,31 @@ pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
     parts
 }
 
+/// Whether a message brings its own look. One that does not can take the colours of the theme.
+pub fn is_designed(html: Option<&str>) -> bool {
+    const LOOK: [&str; 5] = ["color", "background", "<style", "<table", "<font"];
+    let html = html.unwrap_or_default().to_ascii_lowercase();
+    LOOK.iter().any(|look| html.contains(look))
+}
+
 /// The document inside the message frame. The frame itself allows no script, form or
 /// navigation; this policy also keeps every remote address out until a person asks for it.
-pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: bool) -> String {
+///
+/// `dark` is for a message without a look of its own, see [`is_designed`].
+pub fn message_document(
+    html: Option<&str>,
+    text: Option<&str>,
+    remote_images: bool,
+    dark: bool,
+) -> String {
     const STYLE: &str = "html{color-scheme:light}\
         body{margin:0;padding:12px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",\
         Roboto,sans-serif;color:#2b2f36;background:#fff;word-break:break-word;overflow-wrap:anywhere}\
         img{max-width:100%;height:auto}table{max-width:100%}a{color:#275ee4}\
         .nv-plain{white-space:pre-wrap;font:inherit;margin:0}";
+    // The surface, ink and action colours of the dark theme.
+    const DARK: &str = "html{color-scheme:dark}\
+        body{color:#e7edf4;background:#151d25}a{color:#8aaaff}";
     // Where a link leads, as a browser shows it. Important rules of the first layer win over
     // every rule of the message, so a sender cannot hide or change the address.
     const LINKS: &str = "@layer nuvora{a[href]:is(:hover,:focus)::after{\
@@ -359,6 +376,7 @@ pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: b
         font:12px/1.4 sans-serif!important;color:#fff!important;background:#2b2f36!important;\
         text-decoration:none!important;white-space:nowrap!important;overflow:hidden!important;\
         text-overflow:ellipsis!important}}";
+    let dark = if dark { DARK } else { "" };
     let images = if remote_images {
         "data: https:"
     } else {
@@ -376,7 +394,7 @@ pub fn message_document(html: Option<&str>, text: Option<&str>, remote_images: b
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
          img-src {images}; style-src 'unsafe-inline'; font-src data:; form-action 'none'\">\
-         <base target=\"_blank\"><style>{LINKS}{STYLE}</style></head><body>{body}</body></html>"
+         <base target=\"_blank\"><style>{LINKS}{STYLE}{dark}</style></head><body>{body}</body></html>"
     )
 }
 
@@ -400,6 +418,17 @@ pub fn has_remote_images(html: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_message_without_a_look_follows_the_theme() {
+        assert!(!is_designed(None));
+        assert!(!is_designed(Some("<div dir=\"ltr\">Hi<br>there</div>")));
+        assert!(is_designed(Some("<p STYLE=\"Color:#111\">Hi</p>")));
+        assert!(is_designed(Some("<TABLE><tr><td>Hi</td></tr></TABLE>")));
+        let dark = |dark| message_document(None, Some("Hi"), false, dark);
+        assert!(dark(true).contains("color-scheme:dark"));
+        assert!(!dark(false).contains("color-scheme:dark"));
+    }
 
     #[test]
     fn many_recipients_are_counted() {
@@ -515,14 +544,14 @@ mod tests {
 
     #[test]
     fn a_plain_message_cannot_add_markup_and_remote_images_wait() {
-        let document = message_document(None, Some("a < b & <img src=x>"), false);
+        let document = message_document(None, Some("a < b & <img src=x>"), false, false);
         assert!(
             document.contains("a &lt; b &amp; &lt;img src=x>"),
             "{document}"
         );
         assert!(document.contains("img-src data:;"));
         let html = "<p>x</p>";
-        assert!(message_document(Some(html), None, true).contains("img-src data: https:;"));
+        assert!(message_document(Some(html), None, true, false).contains("img-src data: https:;"));
         for remote in [
             "<img src=\"https://a.test/x\">",
             "<td background = 'HTTP://a.test'>",

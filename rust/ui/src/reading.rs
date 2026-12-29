@@ -10,8 +10,9 @@ use crate::{
     invite::{InviteCard, calendar_file},
     list::Chips,
     privacy,
-    select::{Action, Menu, SnoozeBar},
+    select::{Action, Choice, Menu, SnoozeBar},
     speed::{self, SpeedReader, Word},
+    theme::Dark,
     writing::Summary,
 };
 use leptos::{prelude::*, task::spawn_local};
@@ -203,8 +204,7 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
                 {chips}
             </button>
             <Show when=move || expanded.get()>
-                <LabelEditor mail id account labels />
-                <Content mail id from=from.get_value() to />
+                <Content mail id from=from.get_value() to account labels />
             </Show>
         </article>
     }
@@ -213,18 +213,12 @@ fn Entry(mail: Mail, row: InboxRow, open: RwSignal<Option<i64>>) -> impl IntoVie
 /// The labels of a message, for an account that has labels.
 #[component]
 fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>) -> impl IntoView {
-    let addable = Memo::new(move |_| {
-        let known = mail.accounts.with(|accounts| {
+    let known = Memo::new(move |_| {
+        mail.accounts.with(|accounts| {
             let account = accounts.iter().flatten().find(|known| known.id == account);
-            account
-                .map(|account| account.labels.clone())
-                .unwrap_or_default()
-        });
-        let names = known.into_iter().map(|label| label.name);
-        labels.with(|labels| {
-            names
-                .filter(|name| !labels.contains(name))
-                .collect::<Vec<_>>()
+            let labels = account.map(|account| account.labels.iter());
+            let names = labels.into_iter().flatten().map(|label| label.name.clone());
+            names.collect::<Vec<_>>()
         })
     });
     let set = move |name: String, on| mail.run(host::set_label(id, name, on));
@@ -248,30 +242,42 @@ fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>)
             </span>
         }
     };
-    let any = Memo::new(move |_| !addable.with(Vec::is_empty) || !labels.with(Vec::is_empty));
+    let choices = move || {
+        let names = known.get_untracked().into_iter();
+        names
+            .map(|name| {
+                // The menu can outlive the message.
+                let has = move |name: &String| {
+                    labels
+                        .try_with(|labels| labels.contains(name))
+                        .unwrap_or(false)
+                };
+                let (dot, own) = (format::label_colour(&name), name.clone());
+                let on = Signal::derive(move || has(&own));
+                Choice::new(name.clone(), move || {
+                    set(name.clone(), !on.get_untracked());
+                })
+                .marked(dot, on)
+            })
+            .collect::<Vec<_>>()
+    };
+    let any = Memo::new(move |_| !known.with(Vec::is_empty) || !labels.with(Vec::is_empty));
     view! {
         <Show when=move || any.get()>
             <div class="label-editor">
                 <For each=move || labels.get() key=String::clone let:name>
                     {chip(name)}
                 </For>
-                <Show when=move || !addable.with(Vec::is_empty)>
-                    <select
+                <Show when=move || !known.with(Vec::is_empty)>
+                    <button
+                        type="button"
                         class="label-editor__add"
-                        aria-label="Add label"
-                        on:change:target=move |event| {
-                            let name = event.target().value();
-                            event.target().set_value("");
-                            set(name, true);
-                        }
+                        aria-haspopup="menu"
+                        on:click=move |event| mail.menu.set(Menu::below(&event, choices()))
                     >
-                        <option value="" disabled selected>
-                            "+ Label"
-                        </option>
-                        <For each=move || addable.get() key=String::clone let:name>
-                            <option value=name.clone()>{name.clone()}</option>
-                        </For>
-                    </select>
+                        <Glyph icon=Icon::Tag size=13 />
+                        "Label"
+                    </button>
                 </Show>
             </div>
         </Show>
@@ -279,7 +285,14 @@ fn LabelEditor(mail: Mail, id: i64, account: i64, labels: RwSignal<Vec<String>>)
 }
 
 #[component]
-fn Content(mail: Mail, id: i64, from: Option<String>, to: RwSignal<Vec<Address>>) -> impl IntoView {
+fn Content(
+    mail: Mail,
+    id: i64,
+    from: Option<String>,
+    to: RwSignal<Vec<Address>>,
+    account: i64,
+    labels: RwSignal<Vec<String>>,
+) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
     Effect::new(move |_| {
         if let Some(Ok(body)) = body.get() {
@@ -320,11 +333,11 @@ fn Content(mail: Mail, id: i64, from: Option<String>, to: RwSignal<Vec<Address>>
                     .into_iter()
                     .map(|file| view! { <Attachment file /> })
                     .collect_view();
-                view! { <ul class="attach-list">{files}</ul> }
+                view! { <ul class="attach-list attach-list--row">{files}</ul> }
             });
             view! {
                 <div class="thread-msg__content">
-                    <Actions mail id words images />
+                    <Actions mail id words images account labels />
                     <Frame body from=from.clone() images />
                     {invitation.map(|file| view! { <InviteCard mail file /> })}
                     {files}
@@ -337,7 +350,14 @@ fn Content(mail: Mail, id: i64, from: Option<String>, to: RwSignal<Vec<Address>>
 }
 
 #[component]
-fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> impl IntoView {
+fn Actions(
+    mail: Mail,
+    id: i64,
+    words: Vec<Word>,
+    images: RwSignal<bool>,
+    account: i64,
+    labels: RwSignal<Vec<String>>,
+) -> impl IntoView {
     let (words, speeding) = (StoredValue::new(words), RwSignal::new(false));
     let replying = RwSignal::new(false);
     Effect::new(move |_| {
@@ -399,6 +419,7 @@ fn Actions(mail: Mail, id: i64, words: Vec<Word>, images: RwSignal<bool>) -> imp
                     on:click=move |_| speeding.set(true)
                 />
             </Show>
+            <LabelEditor mail id account labels />
         </div>
         <Show when=move || speeding.get()>
             <SpeedReader words=words.get_value() leave=move |()| speeding.set(false) />
@@ -426,12 +447,15 @@ fn Frame(body: MessageBody, from: Option<String>, images: RwSignal<bool>) -> imp
         .as_deref()
         .is_some_and(format::has_remote_images);
     let sender = StoredValue::new(from);
+    let designed = format::is_designed(body.body_html.as_deref());
+    let dark = use_context::<Dark>();
+    let dark = move || !designed && dark.is_some_and(|dark| dark.0.get());
     let document = move || {
         let (html, text) = (body.body_html.as_deref(), body.body_text.as_deref());
-        format::message_document(html, text, images.get())
+        format::message_document(html, text, images.get(), dark())
     };
     view! {
-        <div class="msg-body">
+        <div class="msg-body" class=("msg-body--designed", designed)>
             <Show when=move || remote && !images.get()>
                 <div class="msg-body__banner">
                     <span>{blocked.clone()}</span>

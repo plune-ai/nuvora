@@ -83,6 +83,10 @@ fn load() -> Theme {
     }
 }
 
+/// Whether the interface is dark now, by choice or by the system.
+#[derive(Clone, Copy)]
+pub struct Dark(pub Memo<bool>);
+
 /// Paint in the right colours from the first frame, and keep up with later changes.
 pub fn follow() -> RwSignal<Theme> {
     import();
@@ -102,13 +106,14 @@ pub fn follow() -> RwSignal<Theme> {
         system.set_onchange(Some(changed.as_ref().unchecked_ref()));
         changed.forget();
     }
+    let dark = Memo::new(move |_| match theme.get() {
+        Theme::Light => false,
+        Theme::Dark => true,
+        Theme::System => dark.get(),
+    });
+    provide_context(Dark(dark));
     let paint = move || {
-        let name = match theme.get() {
-            Theme::Light => "light",
-            Theme::Dark => "dark",
-            Theme::System if dark.get() => "dark",
-            Theme::System => "light",
-        };
+        let name = if dark.get() { "dark" } else { "light" };
         if let Some(root) = document().document_element() {
             let _ = root.set_attribute("data-theme", name);
         }
