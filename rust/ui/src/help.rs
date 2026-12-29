@@ -1,6 +1,6 @@
 //! Short answers, without leaving the app.
 
-use crate::modal::Modal;
+use crate::{app::Mail, modal::Modal};
 use leptos::prelude::*;
 
 const HELP: [(&str, &[&str]); 5] = [
@@ -46,7 +46,7 @@ const HELP: [(&str, &[&str]); 5] = [
 ];
 
 #[component]
-pub fn HelpWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+pub fn HelpWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
     let sections = HELP.map(|(title, answers)| {
         let answers = answers.iter().map(|answer| view! { <li>{*answer}</li> });
         view! {
@@ -59,7 +59,19 @@ pub fn HelpWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
     view! {
         <Modal title="Help" class="help-modal" leave>
             // Nothing inside takes the focus, so the text itself does: arrow keys scroll it.
-            <div class="compose__form help-modal__body" tabindex="0">{sections.collect_view()}</div>
+            <div class="compose__form help-modal__body" tabindex="0">
+                <button
+                    type="button"
+                    class="compose__attach help-modal__tour"
+                    on:click=move |_| {
+                        leave.run(());
+                        mail.tour_again();
+                    }
+                >
+                    "Show the tour again"
+                </button>
+                {sections.collect_view()}
+            </div>
         </Modal>
     }
 }

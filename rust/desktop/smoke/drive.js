@@ -336,6 +336,12 @@
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
+    // The tips come with the first account, and go for good.
+    await until('the first tip', () => named('.tour__title', 'Your mail, in one list'))
+    one('.tour__next').click()
+    await until('the second tip', () => named('.tour__title', 'Lanes sort the mail for you'))
+    one('.tour__skip').click()
+    await until('the tips to go', () => !one('.tour'))
     await stopDownload()
     await until('the exported theme', () => document.documentElement.dataset.theme === 'dark')
 
@@ -531,6 +537,7 @@
     if (notify().checked) throw new Error('the settings were not kept')
     one('.compose__close').click()
     await showing('Design review', 'Old mailbox')
+    if (one('.tour')) throw new Error('the tips came again')
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
     row('Design review').click()

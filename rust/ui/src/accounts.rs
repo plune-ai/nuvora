@@ -82,7 +82,7 @@ pub fn AccountWindow(
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Settings => view! { <General mail theme leave=close /> }.into_any(),
         Window::Assistant => view! { <AssistantWindow leave=close /> }.into_any(),
-        Window::Help => view! { <HelpWindow leave=close /> }.into_any(),
+        Window::Help => view! { <HelpWindow mail leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Backup => view! { <BackupWindow mail leave=close /> }.into_any(),
         Window::Add => view! {

@@ -3312,6 +3312,119 @@ label + .templates__hint {
   padding: 16px 18px;
 }
 
+.help-modal__tour {
+  align-self: flex-start;
+}
+
+/* A tip of the first tour. Without a thing to point at it stands at the bottom in the middle. */
+.tour {
+  position: fixed;
+  bottom: 20px;
+  left: max(12px, calc(50% - 170px));
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 16px 18px 14px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-raised);
+  box-shadow: var(--nv-shadow-md);
+}
+
+.tour--beside,
+.tour--under {
+  bottom: auto;
+}
+
+.tour--beside::before,
+.tour--under::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--pointer, 0px) - 7px);
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border: solid var(--nv-border-strong);
+  border-width: 0 0 1px 1px;
+  background: var(--nv-raised);
+  transform: rotate(45deg);
+}
+
+.tour--under::before {
+  top: -7px;
+  left: 28px;
+  border-width: 1px 0 0 1px;
+}
+
+.tour__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tour__text {
+  margin-top: 8px;
+  color: var(--nv-text-muted);
+  font-size: 13px;
+}
+
+.tour__keys {
+  display: flex;
+  gap: 6px;
+}
+
+.tour__keys kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-xs);
+  background: var(--nv-sunken);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tour__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.tour__count {
+  flex: 1;
+  color: var(--nv-text-faint);
+  font-size: 12px;
+}
+
+.tour__skip,
+.tour__next {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--nv-radius-pill);
+  background: none;
+  color: var(--nv-text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tour__skip:hover {
+  background: var(--nv-hover);
+}
+
+.tour__next {
+  padding: 6px 16px;
+  background: var(--nv-action-solid);
+  color: var(--nv-on-accent);
+  font-weight: 600;
+}
+
+.tour__next:hover {
+  background: var(--nv-action-hover);
+}
+
 .help-modal__section {
   display: flex;
   flex-direction: column;

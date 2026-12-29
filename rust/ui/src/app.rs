@@ -16,6 +16,7 @@ use crate::{
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar, Undo, UndoAction},
     sidebar::{self, Sidebar},
     theme,
+    tour::Tour,
     updates::{self, UpdateBar},
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
@@ -103,6 +104,8 @@ pub struct Mail {
     /// The texts it is writing now, by their number.
     pub writing: StoredValue<HashMap<u32, RwSignal<String>>>,
     pub window: RwSignal<Window>,
+    /// Which of the first tips is on screen.
+    pub tour: RwSignal<Option<usize>>,
     /// The sidebar is open in a narrow window, where it takes the place of everything else.
     pub places: RwSignal<bool>,
     /// The sidebar shows only the icons.
@@ -152,6 +155,7 @@ impl Mail {
             assistant: RwSignal::new(false),
             writing: StoredValue::default(),
             window: RwSignal::default(),
+            tour: RwSignal::new(None),
             places: RwSignal::new(false),
             slim: RwSignal::new(sidebar::load_slim()),
             now: RwSignal::new(js_sys::Date::now() as i64),
@@ -393,6 +397,7 @@ pub fn App() -> impl IntoView {
     let theme = theme::follow();
     let mail = Mail::new();
     let connection = RwSignal::new(Connection::default());
+    mail.watch_first_account();
 
     host::on("sync:progress", move |_: IgnoredAny| mail.refresh());
     host::on("mail:unsnoozed", move |_: IgnoredAny| mail.refresh());
@@ -494,6 +499,12 @@ pub fn App() -> impl IntoView {
         mail.accounts
             .with(|accounts| accounts.as_ref().map(Vec::is_empty))
     });
+    // A window has the attention for itself; the tip is there again when it closes.
+    let touring = Memo::new(move |_| {
+        mail.tour.get().is_some()
+            && mail.window.get() == Window::Closed
+            && mail.composing.with(Option::is_none)
+    });
     let content = move || match none.get() {
         _ if alone.is_some() => view! { <Alone mail /> }.into_any(),
         None => ().into_any(),
@@ -502,6 +513,9 @@ pub fn App() -> impl IntoView {
             <div class="inbox-shell">
                 <UpdateBar mail />
                 <Inbox mail />
+                <Show when=move || touring.get()>
+                    <Tour mail />
+                </Show>
             </div>
         }
         .into_any(),

@@ -33,6 +33,7 @@ mod signatures;
 mod speed;
 mod templates;
 mod theme;
+mod tour;
 mod updates;
 mod writing;
 
