@@ -115,7 +115,9 @@ impl From<AuthError> for Failure {
 impl From<ImapError> for Failure {
     fn from(error: ImapError) -> Self {
         match error {
-            ImapError::Network(_) | ImapError::Protocol => Self::Offline(error.to_string()),
+            ImapError::Network(_) | ImapError::Protocol | ImapError::Busy => {
+                Self::Offline(error.to_string())
+            }
             ImapError::Auth => Self::Blocked(error.to_string()),
             _ => Self::Refused(error.to_string()),
         }

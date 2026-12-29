@@ -41,6 +41,17 @@ async fn signs_in_with_a_password_or_a_token_and_reports_a_rejection() {
         let result = ImapClient::connect(&fake.tls, &fake.server, &wrong).await;
         assert!(matches!(result, Err(Error::Auth)));
     }
+    for (command, right) in [
+        ("LOGIN", password("correct horse")),
+        ("AUTHENTICATE", token("good-token")),
+    ] {
+        for why in ["[UNAVAILABLE] down for maintenance", "[INUSE] locked"] {
+            fake.state().refuse = Some(command);
+            fake.state().refusal = why;
+            let result = ImapClient::connect(&fake.tls, &fake.server, &right).await;
+            assert!(matches!(result, Err(Error::Busy)), "{command} {why}");
+        }
+    }
 }
 
 #[tokio::test]
