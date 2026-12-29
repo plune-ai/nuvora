@@ -44,6 +44,13 @@ static POLICY: LazyLock<Builder<'static>> = LazyLock::new(|| {
     policy
 });
 
+/// Whether sanitized HTML shows a picture. One whose address was refused stays as an empty tag.
+pub fn has_picture(clean: &str) -> bool {
+    clean.match_indices("<img ").any(|(at, tag)| {
+        attributes(&clean[at + tag.len()..]).any(|(name, value)| name == "src" && !value.is_empty())
+    })
+}
+
 /// Companies that tell senders about opened mail. Their pictures count at any size.
 const TRACKER_HOSTS: [&str; 8] = [
     "activehosted.com",
@@ -130,7 +137,21 @@ fn hides(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_html, trackers};
+    use super::{has_picture, sanitize_html, trackers};
+
+    #[test]
+    fn a_logo_is_a_picture_and_an_empty_tag_is_not() {
+        let shows = |html: &str| has_picture(&sanitize_html(html));
+        assert!(shows(
+            "<p><img alt=Logo src='data:image/png;base64,AA=='></p>"
+        ));
+        assert!(shows("<img src='https://example.test/logo.png'>"));
+        assert!(!shows("<img alt=Logo src='data:image/svg+xml,x'>"));
+        assert!(!shows(
+            "<img alt=Logo src='logo.png'><p>&lt;img src=\"x\"&gt;</p>"
+        ));
+        assert!(!shows("<div><br></div>"));
+    }
 
     #[test]
     fn a_picture_nobody_can_see_is_a_tracker() {

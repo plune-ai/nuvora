@@ -114,9 +114,10 @@ async fn servers() -> Servers {
         let html_type = "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n";
         state.deliver("INBOX", mail("Design review", html_type, html));
         let notes = "--b\r\nContent-Type: text/plain\r\n\r\nThe notes are here.\r\n\
-                     --b\r\nContent-Type: text/plain; name=plan.txt\r\n\
+                     --b\r\nContent-Type: text/plain; charset=windows-1251; name=plan.txt\r\n\
+                     Content-Transfer-Encoding: base64\r\n\
                      Content-Disposition: attachment; filename=plan.txt\r\n\r\n\
-                     Ship the search.\r\n--b--\r\n";
+                     U2hpcCB0aGUgc2VhcmNoLiDH7eDp5Ogu\r\n--b--\r\n";
         state.deliver("INBOX", mail("Roadmap notes", mixed, notes));
         let notes = state.folder("INBOX").messages.last_mut();
         notes.expect("just delivered").structure = Some(
