@@ -127,7 +127,12 @@ async fn servers() -> Servers {
         state.add_folder("Letters", "");
         state.deliver("Letters", mail("The beginning", "", "The oldest letter."));
         for number in 1..=200 {
-            state.deliver("Letters", mail(&format!("Letter {number}"), "", "Hello."));
+            // Every one answers the one before it.
+            let before = format!("In-Reply-To: <Letter-{}@example.test>\r\n", number - 1);
+            state.deliver(
+                "Letters",
+                mail(&format!("Letter {number}"), &before, "Hello."),
+            );
         }
         state.stall = Some("UID FETCH 1 (UID FLAGS");
     }

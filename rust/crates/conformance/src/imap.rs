@@ -41,6 +41,8 @@ pub struct ImapState {
     pub stall: Option<&'static str>,
     /// Answer NO to commands that start with this text.
     pub refuse: Option<&'static str>,
+    /// What follows that NO.
+    pub refusal: &'static str,
     /// Commands received, without the tag and without sign-in secrets.
     pub log: Vec<String>,
     pub connections: usize,
@@ -139,6 +141,7 @@ impl FakeImap {
             cut: None,
             stall: None,
             refuse: None,
+            refusal: "refused",
             log: Vec::new(),
             connections: 0,
             modseq: 1,
@@ -205,7 +208,7 @@ impl Connection {
             let (tag, command) = line.split_once(' ')?;
             let (tag, command) = (tag.to_owned(), command.to_owned());
             let secret = command.starts_with("LOGIN") || command.starts_with("AUTHENTICATE");
-            let (cut, stall, refuse) = {
+            let (cut, stall, refusal) = {
                 let mut state = self.state.lock().expect("state");
                 state.log.push(match secret {
                     true => "SIGN-IN".into(),
@@ -216,8 +219,9 @@ impl Connection {
                     state.cut = None;
                 }
                 let stall = state.stall.take_if(|at| command.starts_with(*at)).is_some();
-                let refuse = state.refuse.is_some_and(|at| command.starts_with(at));
-                (hit.map(|(_, when)| when), stall, refuse)
+                let refuse = state.refuse.filter(|at| command.starts_with(at));
+                let refusal = refuse.map(|_| state.refusal);
+                (hit.map(|(_, when)| when), stall, refusal)
             };
             if stall {
                 // Only the client can end this.
@@ -227,8 +231,8 @@ impl Connection {
             if cut == Some(Cut::Before) {
                 return None;
             }
-            if refuse {
-                self.wire.send(format!("{tag} NO refused\r\n")).await?;
+            if let Some(why) = refusal {
+                self.wire.send(format!("{tag} NO {why}\r\n")).await?;
                 continue;
             }
             if command == "IDLE" {

@@ -333,6 +333,24 @@
     await until('the download to stop', () => !one('.sync-progress'))
   }
 
+  // The message that was chosen opens, not the newest of its conversation, and it is in sight.
+  async function openOlder() {
+    await openFolder('Letters')
+    // The hidden window on Linux has no size: only the first few rows are there.
+    await click('an older letter', () => row('Letter 197'))
+    await until('the chosen letter', () => {
+      const messages = all('.thread-msg')
+      const list = one('.thread-view__messages')?.getBoundingClientRect()
+      const chosen = messages[3]
+      return (
+        messages.length === 200 &&
+        messages.findIndex((e) => e.matches('.thread-msg--open')) === 3 &&
+        chosen.querySelector('.msg-body__frame') &&
+        (!list.height || Math.abs(chosen.getBoundingClientRect().top - list.top) < 2)
+      )
+    })
+  }
+
   async function firstLaunch() {
     await addAccount('me@example.test', 'imap', ports[0])
     await showing('Design review', 'Roadmap notes')
@@ -383,6 +401,7 @@
     one('.compose__send[type="submit"]').click()
 
     await click('the account', () => named('.sidebar__label', 'me@example.test'))
+    await openOlder()
     await openFolder('Archive')
     await showing('Roadmap notes')
     await openFolder('Drafts')

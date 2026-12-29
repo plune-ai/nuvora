@@ -246,14 +246,14 @@ impl Mail {
                     soon(focus_open);
                 }
             }
-            Command::Reply => self.replying.set(open),
+            Command::Reply => self.replying.set(open.and(self.expanded.get_untracked())),
             Command::ReplyAll | Command::Forward => {
                 let kind = match command {
                     Command::Forward => Reply::Forward,
                     _ => Reply::All,
                 };
-                if let Some(open) = open {
-                    self.answer(open, kind, String::new(), None);
+                if let Some(shown) = open.and(self.expanded.get_untracked()) {
+                    self.answer(shown, kind, String::new(), None);
                 }
             }
             Command::Archive => self.apply(Action::Move("archive"), targets()),

@@ -30,6 +30,8 @@ pub enum Error {
     Network(io::ErrorKind),
     /// The server rejected the sign-in. Trying again with the same secret cannot help.
     Auth,
+    /// The server cannot check the sign-in now and asks to come back later.
+    Busy,
     /// The server understood the command and said no.
     Refused,
     /// The server sent something this client cannot read.
@@ -45,6 +47,7 @@ impl fmt::Display for Error {
         match self {
             Self::Network(kind) => write!(f, "connection to the mail server failed: {kind}"),
             Self::Auth => f.write_str("the mail server rejected the sign-in"),
+            Self::Busy => f.write_str("the mail server is not available now and asks to wait"),
             Self::Refused => f.write_str("the mail server refused the command"),
             Self::Protocol => f.write_str("the mail server sent an unreadable response"),
             Self::TooLarge => f.write_str("the message is too large to open"),
@@ -118,6 +121,24 @@ async fn limited<T, E: Into<Error>>(
     }
 }
 
+/// Why a sign-in failed. Response codes (RFC 5530) tell a server in trouble from a wrong secret.
+fn refusal(error: ImapError) -> Error {
+    if let ImapError::No(why) = &error {
+        let why = why.to_ascii_uppercase();
+        if ["[UNAVAILABLE]", "[INUSE]"]
+            .iter()
+            .any(|code| why.contains(code))
+        {
+            return Error::Busy;
+        }
+    }
+    match Error::from(error) {
+        // `NO` and `BAD` to a sign-in both mean: this secret does not work here.
+        Error::Refused | Error::Protocol => Error::Auth,
+        other => other,
+    }
+}
+
 impl ImapClient {
     pub async fn connect(
         tls: &Tls,
@@ -146,11 +167,7 @@ impl ImapClient {
                         .await
                 }
             }
-            .map_err(|(error, _)| match Error::from(error) {
-                // `NO` and `BAD` to a sign-in both mean: this secret does not work here.
-                Error::Refused | Error::Protocol => Error::Auth,
-                other => other,
-            })
+            .map_err(|(error, _)| refusal(error))
         };
         let mut session = limited(COMMAND_TIMEOUT, login).await?;
         let capabilities = limited(COMMAND_TIMEOUT, session.capabilities()).await?;

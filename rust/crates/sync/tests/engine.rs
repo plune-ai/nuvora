@@ -1036,6 +1036,29 @@ async fn an_unknown_delivery_is_never_repeated_and_a_schedule_can_be_taken_back(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_down_for_a_moment_does_not_stop_the_account() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+
+    world.imap.state().refusal = "[UNAVAILABLE] down for maintenance";
+    world.imap.state().refuse = Some("LOGIN");
+    world.imap.state().deliver("INBOX", mail("waited"));
+    engine.reconnect();
+    wait_for(&mut events, |event| {
+        matches!(event, Event::Connection { error: Some(_), .. })
+    })
+    .await;
+    world.imap.state().refuse = None;
+    until("the account tries again by itself", || {
+        subjects(&engine, account, "INBOX") == ["waited"]
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_pass_keeps_its_pages_and_a_wrong_password_is_not_retried() {
     let world = World::new().await;
     for number in 0..600 {

@@ -300,7 +300,9 @@ fn Manual(mail: Mail) -> impl IntoView {
                 return;
             }
             let Ok(answer) = answer else { return };
-            form.update(|form| form.fill(&answer));
+            found.with_untracked(|before| {
+                form.update(|form| form.fill(&answer, before.as_ref()));
+            });
             if problems.with_untracked(|problems| !problems.is_empty()) {
                 problems.set(form.with_untracked(Form::problems));
             }
@@ -721,7 +723,11 @@ fn Entry(mail: Mail, connection: RwSignal<Connection>, id: i64) -> impl IntoView
                 icon=Icon::Lock
                 label=format!("Change the password: {email}")
                 disabled=busy
-                on:click=move |_| step.set(Step::Password)
+                on:click=move |_| {
+                    // The field comes up empty.
+                    password.set(String::new());
+                    step.set(Step::Password);
+                }
             />
         }
         .into_any(),
