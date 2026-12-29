@@ -144,6 +144,8 @@ pub fn mail<'a, M: Manager<Wry>>(
 pub async fn open_message(app: AppHandle, message_id: i64) -> Result<(), String> {
     let label = format!("{MESSAGE}{message_id}");
     if let Some(window) = app.get_webview_window(&label) {
+        // The focus does not bring back a minimized window.
+        window.unminimize().map_err(text)?;
         return window.set_focus().map_err(text);
     }
     let profile = app.state::<Profile>();
