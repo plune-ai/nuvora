@@ -1,10 +1,13 @@
 //! The Model Context Protocol, for an agent that a person lets into their mail: tools only, one
-//! JSON message to a line. Nothing here opens a connection or decides who may come in.
+//! JSON message to a line, and the way in from another process.
 //!
 //! Two kinds of clients are answered: those of the revision 2026-07-28, where each request says
 //! its version, and older ones, which begin with `initialize`.
 
+mod door;
 mod tools;
+
+pub use door::{Host, listen, relay};
 
 use nuvora_store::MailStore;
 use serde_json::{Map, Value, json};

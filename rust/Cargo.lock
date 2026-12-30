@@ -3483,11 +3483,13 @@ dependencies = [
 name = "nuvora-mcp"
 version = "0.2.0"
 dependencies = [
+ "getrandom 0.4.4",
  "jiff",
  "nuvora-core",
  "nuvora-store",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
