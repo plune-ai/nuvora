@@ -38,6 +38,7 @@ impl Host for App {
     }
 
     async fn get(&self, need: Need) -> Got {
+        tokio::time::sleep(Duration::from_millis(100)).await;
         if let Need::Text(message) = need {
             self.fetched.lock().unwrap().push(message);
         }
@@ -120,6 +121,21 @@ async fn lines_go_there_and_back_for_several_agents() {
     let answer = agents[0].ask("fetch").await.unwrap();
     assert!(answer.contains("-32700"));
     assert_eq!(*app.fetched.lock().unwrap(), [7]);
+}
+
+#[tokio::test]
+async fn what_was_asked_before_the_input_ends_is_answered() {
+    let profile = profile("last");
+    let _app = app(&profile).await;
+    let asked = format!("fetch\n{PING}");
+    let mut answers = Vec::new();
+    let done = relay(&profile.0, KEY, asked.as_bytes(), &mut answers);
+    let done = tokio::time::timeout(Duration::from_secs(10), done).await;
+    done.expect("an end").unwrap();
+    let answers = String::from_utf8(answers).unwrap();
+    let answers: Vec<_> = answers.lines().collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert!(answers[1].contains(r#""result":{}"#), "{answers:?}");
 }
 
 #[tokio::test]

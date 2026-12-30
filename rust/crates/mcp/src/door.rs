@@ -15,6 +15,8 @@ use tokio::{
 /// Where the way in is, inside the profile.
 const FOLDER: &str = "agents";
 const READY: &str = "ready";
+/// The agent will ask nothing more. A pipe of Windows cannot be closed on one side only.
+const BYE: &str = "bye";
 /// The longest line that is read. A request is much shorter.
 const LINE: u64 = 1 << 20;
 /// How many relays may be there at once.
@@ -80,7 +82,10 @@ async fn serve(relay: impl AsyncRead + AsyncWrite, host: &impl Host) -> io::Resu
     to.write_all(format!("{READY}\n").as_bytes()).await?;
     let mut session = Session::default();
     let (mut minute, mut count) = (Instant::now(), 0);
-    while let Some(line) = line(&mut from).await? {
+    while let Some(line) = line(&mut from).await?.filter(|line| line != BYE) {
+        if line.is_empty() {
+            continue;
+        }
         if minute.elapsed() >= MINUTE {
             (minute, count) = (Instant::now(), 0);
         } else if count >= REQUESTS {
@@ -107,7 +112,8 @@ async fn serve(relay: impl AsyncRead + AsyncWrite, host: &impl Host) -> io::Resu
     Ok(())
 }
 
-/// Carry lines between an agent and the app, until one of them leaves.
+/// Carry lines between an agent and the app, until the app leaves or the agent has asked
+/// everything and has the answers.
 pub async fn relay(
     profile: &Path,
     key: &str,
@@ -129,11 +135,20 @@ pub async fn relay(
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
     }
     let (mut input, mut output) = (pin!(input), pin!(output));
+    let there = async {
+        tokio::io::copy(&mut input, &mut to).await?;
+        // The last line of the agent may have no end.
+        to.write_all(format!("\n{BYE}\n").as_bytes()).await?;
+        to.flush().await
+    };
+    let mut back = pin!(tokio::io::copy(&mut from, &mut output));
     tokio::select! {
-        done = tokio::io::copy(&mut input, &mut to) => done,
-        done = tokio::io::copy(&mut from, &mut output) => done,
+        done = &mut back => done.map(drop),
+        done = there => {
+            done?;
+            back.await.map(drop)
+        }
     }
-    .map(drop)
 }
 
 /// Windows: a pipe. Its name is new at each start and stands in the profile, so another person on
