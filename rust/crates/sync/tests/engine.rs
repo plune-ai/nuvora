@@ -1717,12 +1717,28 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
     });
     let later = i64::MAX / 2;
     let id = first.schedule(account, message, later).unwrap();
+    // The app stops after the server took this one, and before the copy in the Sent folder.
+    let sent = first.drive_file(account, "doc").await.unwrap().unwrap();
+    let mut message = draft("Sent already");
+    message.attachments.push(ComposedAttachment {
+        filename: sent.filename,
+        path: Some(sent.path.clone()),
+        ..ComposedAttachment::default()
+    });
+    first.store(|store| {
+        let id = store.queue_send(account, &message, None).unwrap();
+        let claim = store.claim_send(account, id).unwrap().unwrap();
+        assert!(store.arm_send_delivery(claim).unwrap());
+        let outcome = nuvora_store::DeliveryOutcome::Accepted;
+        assert!(store.record_delivery_outcome(claim, outcome).unwrap());
+    });
     drop(first);
 
     // The next start keeps what a message waits for, and nothing else.
     let second = engine();
     second.run().unwrap();
     assert!(std::fs::exists(&file.path).unwrap());
+    assert!(std::fs::exists(&sent.path).unwrap());
     assert!(!std::fs::exists(&unused.path).unwrap());
     second.cancel_send(id).unwrap();
     drop(second);

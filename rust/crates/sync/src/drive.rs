@@ -6,6 +6,7 @@ use crate::{
 };
 use nuvora_auth::Grant;
 use nuvora_core::view::{DriveFile, PickedFile};
+use nuvora_store::StoreError;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -195,12 +196,22 @@ impl Engine {
         }
     }
 
-    /// Delete the files whose message is sent or was never finished.
+    /// Delete the files whose message is sent or was never finished. One that the server took may
+    /// still need them for its copy in the Sent folder.
     pub(crate) fn remove_used_files(&self) {
-        let Ok(waiting) = self.store(|store| store.unsent_sends()) else {
+        let waiting = self.store(|store| {
+            let unsent = store.unsent_sends()?.into_iter().map(|send| send.message);
+            let mut waiting: Vec<_> = unsent.collect();
+            for account in store.accounts()? {
+                let sent = store.delivered_sends(account.id)?;
+                waiting.extend(sent.into_iter().map(|send| send.message));
+            }
+            Ok::<_, StoreError>(waiting)
+        });
+        let Ok(waiting) = waiting else {
             return;
         };
-        let files = waiting.iter().flat_map(|send| &send.message.attachments);
+        let files = waiting.iter().flat_map(|message| &message.attachments);
         let needed: Vec<PathBuf> = files
             .filter_map(|file| file.path.as_ref().map(PathBuf::from))
             .collect();
