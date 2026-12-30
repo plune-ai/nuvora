@@ -5,15 +5,18 @@ use crate::{Engine, Event, Failure, Result, reader::sender};
 use nuvora_core::{ComposedMessage, FolderRole, view::UnsentSend};
 use nuvora_imap::ImapClient;
 use nuvora_smtp::{Delivery, Outgoing};
-use nuvora_store::{AccountSettings, DeliveryOutcome, SendClaim, StoreError};
+use nuvora_store::{AccountSettings, DeliveryOutcome, QueuedSend, SendClaim, StoreError};
 use std::{
     collections::HashMap,
+    sync::atomic::Ordering,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{task::JoinSet, time::sleep};
 
 const CHECK: Duration = Duration::from_secs(30);
 const RETRY_FIRST: Duration = Duration::from_secs(10);
+/// How soon to ask again whether the mailbox was looked at.
+const LOOK: Duration = Duration::from_secs(2);
 const RETRY_MAX: Duration = Duration::from_secs(15 * 60);
 /// What a recipient has at least, when the message left after the time of its reminder.
 const TO_ANSWER: i64 = 24 * 60 * 60 * 1000;
@@ -103,6 +106,15 @@ impl Engine {
                 return Err(Failure::Refused(why.into()));
             }
         }
+        // Sent at once, there is nothing to wait for.
+        let guarded = message.unless_reply.is_some() && send_at.is_some();
+        message.unless_reply = match guarded {
+            true => {
+                let known = self.store(|store| store.newest_reply(account.id, &message))?;
+                Some(known.map_or(0, |(date, _)| date))
+            }
+            false => None,
+        };
         // Fixed before the first attempt, so a repeated one is recognizably the same message.
         message.message_id = Some(message_id(&account.email)?);
         Ok(self.store(|store| store.queue_send(account.id, &message, send_at))?)
@@ -115,11 +127,22 @@ impl Engine {
             let mut wait = CHECK;
             let due = self.store(|store| {
                 store.release_due_sends(now())?;
-                Ok::<_, StoreError>((store.pending_sends()?, store.scheduled_sends()?))
+                store.scheduled_sends()
+            });
+            let due = due.and_then(|scheduled| {
+                let (held, unsure) = self.settle_guarded(&scheduled)?;
+                if held {
+                    self.publish_outbox();
+                }
+                if unsure {
+                    wait = LOOK;
+                }
+                self.store(|store| Ok((store.pending_sends()?, store.scheduled_sends()?)))
             });
             // A locked database is retried at the next check.
             if let Ok((pending, scheduled)) = due {
-                if let Some(next) = scheduled.first() {
+                // One that is due and still here waits for a look at the mailbox.
+                if let Some(next) = scheduled.iter().find(|send| send.send_at > now()) {
                     let left = u64::try_from(next.send_at - now()).unwrap_or(0);
                     wait = wait.min(Duration::from_millis(left));
                 }
@@ -144,6 +167,43 @@ impl Engine {
                 Some(_) = sending.join_next() => {}
             }
         }
+    }
+
+    /// Scheduled messages that a reply stops. Returns whether one was stopped, and whether one is
+    /// due while nobody has looked for a reply since: this computer may have been off.
+    fn settle_guarded(
+        &self,
+        scheduled: &[QueuedSend],
+    ) -> std::result::Result<(bool, bool), StoreError> {
+        let (mut held, mut unsure) = (false, false);
+        for send in scheduled {
+            let Some(known) = send.message.unless_reply else {
+                continue;
+            };
+            // Read before the store: a reply that a later pass brings is asked for then.
+            let signals = self.signals(send.account_id);
+            let looked = signals
+                .as_ref()
+                .is_some_and(|signals| signals.looked.load(Ordering::Relaxed) >= send.send_at);
+            let reply = self.store(|store| store.newest_reply(send.account_id, &send.message))?;
+            if let Some((date, who)) = reply
+                && date > known
+            {
+                held |= self.store(|store| store.hold_answered(send.id, &who))?;
+            } else if send.send_at <= now() {
+                if looked {
+                    self.store(|store| store.release_unanswered(send.id))?;
+                } else {
+                    unsure = true;
+                    // Asking during a pass would only make it start again. After a failure the
+                    // account tries again by itself: a refused sign-in must not be repeated.
+                    if self.idle(send.account_id) {
+                        self.sync(send.account_id);
+                    }
+                }
+            }
+        }
+        Ok((held, unsure))
     }
 
     /// One attempt for one queued message.

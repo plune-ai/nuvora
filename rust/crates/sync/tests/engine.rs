@@ -6,7 +6,7 @@ use nuvora_core::{
     ComposedAttachment, ComposedMessage, FolderRole, StoredDraft,
     view::{
         CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
-        RuleOperator, RuleValue,
+        RuleOperator, RuleValue, SendState, UnsentSend,
     },
 };
 use nuvora_store::{ALL, AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
@@ -844,6 +844,102 @@ async fn a_reminder_travels_with_the_message_and_starts_when_it_is_sent() {
             .store(|store| store.unanswered(None).unwrap())
             .is_empty()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_comes_first_stops_a_scheduled_message() {
+    let world = World::new().await;
+    // Without IDLE nothing arrives unless this test or the engine asks.
+    world.imap.state().capabilities.retain(|c| *c != "IDLE");
+    world.imap.state().add_folder("Archive", "\\Archive");
+    let letter = |id: &str, from: &str, minute: u32, answers: &str| {
+        format!(
+            "From: {from}\r\nTo: you@example.test\r\nSubject: {id}\r\nMessage-ID: <{id}@x>\r\n\
+             References: <{answers}@x>\r\nDate: Mon, 28 Dec 2026 10:{minute:02}:00 +0000\r\n\r\nText"
+        )
+    };
+    let (ann, me) = ("Ann <ann@example.test>", "Me <ME@example.test>");
+    for id in ["quiet", "own", "answered", "offline"] {
+        let raw = letter(id, ann, 0, "none");
+        world.imap.state().deliver("INBOX", raw);
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+
+    let guarded = |answers: &str| ComposedMessage {
+        in_reply_to: Some(format!("<{answers}@x>")),
+        unless_reply: Some(0),
+        ..draft(&format!("Re: {answers}"))
+    };
+    let at = |after: i64| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.unwrap().as_millis() as i64 + after
+    };
+    let schedule = |id: &str, after| engine.schedule(account, guarded(id), at(after)).unwrap();
+    schedule("quiet", 1500);
+    schedule("own", 1500);
+    schedule("offline", 1500);
+    let answered = schedule("answered", 3_600_000);
+
+    // Filed elsewhere it is still the message that was known, and one's own mail is no reply.
+    {
+        let mut state = world.imap.state();
+        let filed = state.folder("INBOX").messages.remove(0);
+        state.deliver("Archive", filed.raw);
+        state.deliver("INBOX", letter("mine", me, 5, "own"));
+        state.deliver("INBOX", letter("reply", ann, 5, "answered"));
+    }
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+
+    // The program is closed when the time comes, and the reply is only on the server.
+    drop(engine);
+    let late = letter("late", ann, 5, "offline");
+    world.imap.state().deliver("INBOX", late);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    let engine = world.engine();
+    engine.run().unwrap();
+    let states = || {
+        let sends = engine.store(|store| store.unsent_sends().unwrap());
+        let state = |send: UnsentSend| (send.message.subject, send.state, send.error);
+        let mut states: Vec<_> = sends.into_iter().map(state).collect();
+        states.sort_by(|a, b| a.0.cmp(&b.0));
+        states
+    };
+    let held = |id: &str| {
+        let why = Some("Ann replied first".to_owned());
+        (format!("Re: {id}"), SendState::Answered, why)
+    };
+    until("two are sent and two are held", || {
+        states() == [held("answered"), held("offline")]
+    })
+    .await;
+    let count = |id: &str| {
+        let subject = format!("Subject: Re: {id}");
+        let accepted = &world.smtp.state().accepted;
+        let texts = accepted
+            .iter()
+            .map(|mail| String::from_utf8_lossy(&mail.data));
+        texts.filter(|text| text.contains(&subject)).count()
+    };
+    assert_eq!((count("quiet"), count("own")), (1, 1));
+    assert_eq!((count("answered"), count("offline")), (0, 0));
+
+    // A person can send it all the same, or take it back with its text.
+    engine.retry_send(answered).unwrap();
+    until("it is sent after all", || count("answered") == 1).await;
+    let rest = engine.store(|store| store.unsent_sends().unwrap());
+    // Its conversation is the one that got the reply.
+    let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+    let late = rows
+        .iter()
+        .find(|row| row.subject.as_deref() == Some("late"));
+    assert_eq!(rest[0].thread_id, late.unwrap().thread_id);
+    assert!(rest[0].thread_id.is_some());
+    let back = engine.cancel_send(rest[0].id).unwrap().unwrap();
+    assert_eq!(back.message.text.as_deref(), Some("Hello"));
 }
 
 /// Every file under the profile, the database and its journal included.

@@ -23,6 +23,8 @@ pub struct Draft {
     pub signature: Signed,
     /// When to remind about the message if nobody has replied.
     pub remind_at: Option<i64>,
+    /// Sent later, it stays here if somebody replies first.
+    pub unless_reply: bool,
     /// The fields that came with templates and wait for a person: `{month}`.
     pub blanks: Vec<String>,
     /// The stored draft that this message replaces, saved or sent.
@@ -125,6 +127,7 @@ impl Draft {
             note: stored.partial.then_some(PARTIAL),
             signature: Signed::Without,
             remind_at: None,
+            unless_reply: false,
             blanks: Vec::new(),
         }
     }
@@ -152,6 +155,7 @@ impl Draft {
             note: None,
             signature: Signed::Without,
             remind_at: message.remind_at,
+            unless_reply: message.unless_reply.is_some(),
             blanks: Vec::new(),
         }
     }
@@ -222,6 +226,8 @@ impl Draft {
             in_reply_to: self.in_reply_to.clone(),
             references: self.references.clone(),
             remind_at: self.remind_at,
+            // The engine puts the date in.
+            unless_reply: self.unless_reply.then_some(0),
             draft: self.origin.clone(),
             ..ComposedMessage::default()
         }
@@ -470,6 +476,7 @@ mod tests {
                 message_id: Some("<5@x>".into()),
             }),
             remind_at: Some(9),
+            unless_reply: true,
             ..Draft::answer(original(), Reply::Sender, None).with_text(" Yes. ")
         };
         draft.attach(vec![file.clone(), file]);
@@ -485,6 +492,7 @@ mod tests {
             send_at: 0,
             state: SendState::Scheduled,
             error: None,
+            thread_id: None,
             message,
         });
         draft.to = "ann@example.test, Bo <bo@example.test>".into();
