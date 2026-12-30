@@ -285,6 +285,8 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
         let groups = groups.map(|group| view! { <span class="contacts__group">{group}</span> });
         let groups = groups.collect_view();
         let shown = name(&contact).to_owned();
+        let whose = shown.clone();
+        let label = move |action: &str| format!("{action} {whose}");
         let id = contact.id;
         let badge = contact.online.then(|| {
             mail.accounts.with(|accounts| {
@@ -313,6 +315,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                     <IconButton
                         tip="Edit"
                         icon=Icon::Pen
+                        label=label("Edit")
                         on:click=move |_| edit(Some(contact.clone()))
                     />
                     // One from an address book would only come back from there.
@@ -321,6 +324,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                             tip="Delete"
                             icon=Icon::Trash
                             class="icon-btn icon-btn--danger"
+                            label=label("Delete")
                             on:click=move |_| if let Some(id) = id {
                                 run(Box::pin(host::delete_contact(id)));
                             }
