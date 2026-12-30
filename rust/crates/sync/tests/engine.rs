@@ -1579,6 +1579,13 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 {
                     (503, "{}".to_owned())
                 }
+                "/calendar/v3/calendars/primary/events/a" => {
+                    (200, r#"{"reminders":{"useDefault":true}}"#.to_owned())
+                }
+                "/calendar/v3/calendars/primary/events" if target.contains("maxResults=1&") => {
+                    let all = r#"[{"method":"popup","minutes":10},{"method":"email","minutes":45}]"#;
+                    (200, format!(r#"{{"defaultReminders":{all}}}"#))
+                }
                 "/v1.0/me/events/a" => (200, r#"{"changeKey":"new"}"#.to_owned()),
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
@@ -1860,6 +1867,24 @@ async fn an_event_online_is_changed_only_if_nobody_did_it_before() {
         // The place is not sent: it has not changed.
         assert_eq!(last()[0], target);
         assert!(last()[1].contains("Dentist, again") && !last()[1].contains("Main street"));
+
+        if kind == "gmail" {
+            // The one by email is not shown, and must not get lost.
+            let mut after = before.clone();
+            after.remind_at = Some(after.start - 30 * 60_000);
+            assert!(engine.change_online_event(&before, &after).await.unwrap());
+            let sent: serde_json::Value = serde_json::from_str(&last()[1]).unwrap();
+            let all = serde_json::json!([
+                { "method": "popup", "minutes": 30 },
+                { "method": "popup", "minutes": 10 },
+                { "method": "email", "minutes": 45 },
+            ]);
+            assert_eq!(sent["reminders"]["overrides"], all);
+            let mut gone = before.clone();
+            gone.source.as_mut().unwrap().key = "b".into();
+            let refused = engine.change_online_event(&gone, &after).await;
+            assert!(refused.unwrap_err().to_string().contains("any more"));
+        }
 
         before.source = version(Some(if kind == "gmail" { "\"old\"" } else { "old" }));
         let refused = engine.change_online_event(&before, &after).await;

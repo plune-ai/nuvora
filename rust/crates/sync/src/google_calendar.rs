@@ -9,7 +9,7 @@ use crate::{
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use nuvora_auth::Grant;
 use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub(crate) const CALENDAR: Service = Service {
     grant: Grant::GoogleCalendar,
@@ -18,6 +18,7 @@ pub(crate) const CALENDAR: Service = Service {
     limit: 32 * 1024 * 1024,
     too_large: "Google Calendar sent too much.",
 };
+pub(crate) const GONE: &str = "This event is not there any more.";
 pub(crate) const PATH: [&str; 5] = ["calendar", "v3", "calendars", "primary", "events"];
 const FIELDS: &str = "nextPageToken,defaultReminders,items(id,iCalUID,etag,status,summary,location,\
                       htmlLink,organizer(displayName,email,self),attendees(self,responseStatus),\
@@ -67,16 +68,16 @@ struct Organizer {
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Reminders {
+pub(crate) struct Reminders {
     use_default: bool,
     overrides: Vec<Reminder>,
 }
 
-#[derive(Deserialize)]
-struct Reminder {
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct Reminder {
     /// `popup` or `email`.
-    method: String,
-    minutes: i64,
+    pub(crate) method: String,
+    pub(crate) minutes: i64,
 }
 
 #[derive(Default, Deserialize)]
@@ -175,6 +176,34 @@ fn shown(
 }
 
 impl Engine {
+    /// All reminders of an event as they are now, also those that Nuvora does not show.
+    pub(crate) async fn google_reminders(
+        &self,
+        service: &Service,
+        email: &str,
+        key: &str,
+    ) -> std::result::Result<Vec<Reminder>, Problem> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Event {
+            reminders: Reminders,
+        }
+        let path = [&PATH[..], &[key]].concat();
+        let query = [("fields", "reminders")];
+        let one = Service {
+            missing: GONE,
+            ..*service
+        };
+        let event: Event = self.online_json(&one, email, &path, &query).await?;
+        if !event.reminders.use_default {
+            return Ok(event.reminders.overrides);
+        }
+        // Only a list says what the calendar has for all of its events.
+        let query = [("maxResults", "1"), ("fields", "defaultReminders")];
+        let page: Page = self.online_json(service, email, &PATH, &query).await?;
+        Ok(page.default_reminders)
+    }
+
     /// The events of the account's own calendar between two moments (RFC 3339).
     pub(crate) async fn google_events(
         &self,
