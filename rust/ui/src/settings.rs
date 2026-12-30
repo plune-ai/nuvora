@@ -15,10 +15,11 @@ use leptos::{
 };
 use nuvora_core::view::Settings;
 
-const TABS: [(Window, Icon, &str); 11] = [
+const TABS: [(Window, Icon, &str); 12] = [
     (Window::Settings, Icon::Settings, "General"),
     (Window::List, Icon::User, "Accounts"),
     (Window::Assistant, Icon::Sparkles, "Assistant"),
+    (Window::Agents, Icon::Terminal, "Agents"),
     (Window::Contacts, Icon::People, "Contacts"),
     (Window::Rules, Icon::Filter, "Rules"),
     (Window::Signatures, Icon::Pen, "Signatures"),

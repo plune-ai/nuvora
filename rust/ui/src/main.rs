@@ -1,6 +1,7 @@
 //! The interface. It holds no mail of its own: everything comes from the desktop host.
 
 mod accounts;
+mod agents;
 mod app;
 mod apps;
 mod assistant;

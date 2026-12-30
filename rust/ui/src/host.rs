@@ -3,10 +3,11 @@
 use nuvora_core::{
     ComposedMessage,
     view::{
-        AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit, Autoconfig,
-        CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported, InboxRow,
-        Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile, ReplyContext, Rsvp,
-        Rule, RuleRun, SearchFilters, Settings, Signature, Template, UnsentSend, WebApp,
+        Agent, AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit,
+        Autoconfig, CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported,
+        InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
+        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature, Template,
+        UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -95,6 +96,12 @@ struct Arguments {
     settings: Option<Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assistant: Option<Assistant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Agent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     task: Option<AssistantTask>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -605,6 +612,53 @@ pub async fn save_settings(settings: Settings) -> Answer<()> {
         ..Arguments::default()
     };
     call("save_settings", arguments).await
+}
+
+/// Whether agents are let in, and all of them.
+pub async fn agents() -> Answer<(bool, Vec<Agent>)> {
+    call("agents", Arguments::default()).await
+}
+
+pub async fn allow_agents(on: bool) -> Answer<()> {
+    let arguments = Arguments {
+        on: Some(on),
+        ..Arguments::default()
+    };
+    call("allow_agents", arguments).await
+}
+
+/// A key for a new agent, and what to paste into its settings.
+pub async fn new_agent_key() -> Answer<(String, String)> {
+    call("new_agent_key", Arguments::default()).await
+}
+
+/// Only a new agent has a key here.
+pub async fn save_agent(agent: Agent, key: Option<String>) -> Answer<()> {
+    let arguments = Arguments {
+        agent: Some(agent),
+        key,
+        ..Arguments::default()
+    };
+    call("save_agent", arguments).await
+}
+
+pub async fn remove_agent(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("remove_agent", arguments).await
+}
+
+/// Put text on the clipboard. `false` when the web view does not allow it.
+pub async fn copy(text: &str) -> bool {
+    let clipboard = leptos::prelude::window().navigator().clipboard();
+    // It is missing where the web view does not trust the page.
+    if AsRef::<JsValue>::as_ref(&clipboard).is_undefined() {
+        return false;
+    }
+    let copy = clipboard.write_text(text);
+    wasm_bindgen_futures::JsFuture::from(copy).await.is_ok()
 }
 
 /// With it, whether there is a key.

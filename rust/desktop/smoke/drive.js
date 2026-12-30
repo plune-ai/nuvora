@@ -273,6 +273,27 @@
     await closeSettings()
   }
 
+  // With one account it is chosen already. The other side reads what a person would paste.
+  async function addAgent() {
+    await openTab('Agents')
+    const choice = await until('the agents to be off', () => {
+      const choice = one('.settings-modal .switch')
+      return choice?.disabled === false && !choice.checked && choice
+    })
+    if (one('.agents__add')) throw new Error('an agent can be added while agents are off')
+    choice.click()
+    await click('the new agent', () => one('.agents__add:enabled'))
+    const settings = await until('what to paste', () => one('.agents__settings'))
+    document.title = `SMOKE AGENT {${settings.textContent}}`
+    await type('.agents__name input', 'Smoke agent')
+    one('.agents__foot [type="submit"]').click()
+    await until('the agent', () =>
+      named('.agents__row .settings-modal__text', 'Read only · me@example.test · not used yet')
+    )
+    if (document.documentElement.outerHTML.includes('nva_')) throw new Error('the page has the key')
+    await closeSettings()
+  }
+
   async function useAssistant() {
     const button = (text) => () => all('.ai-row button:not(:disabled)').find((e) => e.textContent === text)
     const field = () => one('.inline-reply__text')
@@ -404,6 +425,7 @@
     await sortMail()
     await chooseSettings()
     await connectAssistant()
+    await addAgent()
     await useAssistant()
     await addApp()
     await completeRecipient()
@@ -592,6 +614,10 @@
     await openTab('Assistant')
     await until('the stored model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
     await until('the missing server', () => one('.assistant__failed'))
+    await openTab('Agents')
+    await until('the agent of the first launch', () =>
+      one('.agents__row .settings-modal__text')?.textContent.includes('me@example.test · last used ')
+    )
     await closeSettings()
     await openTab('Rules')
     await until('the stored rule', () => named('.rules__item-summary', ruleText))

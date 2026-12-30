@@ -67,6 +67,7 @@ mod tests {
                 address: "http://localhost:11434/v1".into(),
                 model: "small".into(),
             },
+            agents: true,
         };
         store.save_settings(&first).unwrap();
         store.save_settings(&chosen).unwrap();

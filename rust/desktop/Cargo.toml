@@ -20,12 +20,16 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 base64.workspace = true
+# The version of Tauri, so that both find the same folder.
+dirs = "7"
+getrandom.workspace = true
 jiff.workspace = true
 nuvora-assistant.workspace = true
 nuvora-auth.workspace = true
 nuvora-conformance = { workspace = true, optional = true }
 nuvora-core.workspace = true
 nuvora-imap.workspace = true
+nuvora-mcp.workspace = true
 nuvora-mime.workspace = true
 nuvora-net.workspace = true
 nuvora-pop3.workspace = true
@@ -40,13 +44,13 @@ rfd = "0.18"
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tauri = { version = "2.13.1", features = ["custom-protocol", "linux-ksni", "tray-icon"] }
 tauri-plugin-single-instance = "2"
 # Without its TLS: `reqwest` has ours, and the other one would become the default of the whole app.
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["system-proxy"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-sha2.workspace = true
 # An update for macOS is an archive.
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["zip"] }

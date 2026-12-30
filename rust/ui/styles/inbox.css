@@ -3316,6 +3316,88 @@ label + .templates__hint {
   color: var(--nv-danger-ink);
 }
 
+/* The programs that may read the mail. */
+.agents__list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agents__list:empty {
+  display: none;
+}
+
+/* On the smallest window the buttons go under the text. */
+.agents__row {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.agents__row .settings-modal__copy {
+  flex-basis: 200px;
+}
+
+.agents__row .settings-modal__text {
+  overflow-wrap: anywhere;
+}
+
+.agents__name {
+  display: flex;
+}
+
+.agents__name .compose__input {
+  width: 100%;
+}
+
+.agents__accounts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 20px;
+  max-width: 60%;
+}
+
+.agents__account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.agents__account input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--nv-action-solid);
+}
+
+.agents__settings {
+  flex: none;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--nv-sunken);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.agents__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* The settings: one window with a tab for each. It keeps its size, so nothing jumps from tab to
    tab. */
 .settings {
@@ -3427,6 +3509,11 @@ label + .templates__hint {
 
   .assistant__control {
     flex-basis: auto;
+  }
+
+  .agents__accounts {
+    justify-content: flex-start;
+    max-width: none;
   }
 
   .settings .rules__row {

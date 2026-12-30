@@ -212,6 +212,8 @@ pub struct Settings {
     /// When, in minutes after midnight.
     pub summary_at: u32,
     pub assistant: Assistant,
+    /// Programs that a person has allowed may read the mail.
+    pub agents: bool,
 }
 
 /// Which model helps with the mail. The key is not here: it is in the system credential store.
@@ -311,6 +313,7 @@ impl Default for Settings {
             summary: false,
             summary_at: 8 * 60 + 30,
             assistant: Assistant::default(),
+            agents: false,
         }
     }
 }
@@ -635,6 +638,19 @@ pub struct Template {
     /// For a message that has no subject yet.
     pub subject: String,
     pub text: String,
+}
+
+/// A program that may read the mail, as its owner sees it. Its key is not here.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub name: String,
+    /// The only ones it sees.
+    pub accounts: Vec<i64>,
+    /// In epoch milliseconds, to the minute.
+    pub used_at: Option<i64>,
 }
 
 /// Pictures that only tell the sender that the message was opened.

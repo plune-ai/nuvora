@@ -3437,6 +3437,8 @@ name = "nuvora-desktop"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "dirs",
+ "getrandom 0.4.4",
  "jiff",
  "notify-rust",
  "nuvora-assistant",
@@ -3444,6 +3446,7 @@ dependencies = [
  "nuvora-conformance",
  "nuvora-core",
  "nuvora-imap",
+ "nuvora-mcp",
  "nuvora-mime",
  "nuvora-net",
  "nuvora-pop3",

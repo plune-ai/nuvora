@@ -1,6 +1,7 @@
 //! Adding an account, and keeping the ones that are there working.
 
 use crate::{
+    agents::AgentsWindow,
     app::{Mail, soon},
     apps::AppsWindow,
     assistant::AssistantWindow,
@@ -30,6 +31,7 @@ pub enum Window {
     List,
     Add,
     Assistant,
+    Agents,
     Keys,
     Signatures,
     Templates,
@@ -82,6 +84,7 @@ pub fn AccountWindow(
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Settings => view! { <General mail theme leave=close /> }.into_any(),
         Window::Assistant => view! { <AssistantWindow leave=close /> }.into_any(),
+        Window::Agents => view! { <AgentsWindow mail leave=close /> }.into_any(),
         Window::Help => view! { <HelpWindow mail leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Backup => view! { <BackupWindow mail leave=close /> }.into_any(),
