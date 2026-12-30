@@ -33,6 +33,9 @@ const TEMPLATES: [&str; 4] = [
     "Can we discuss this?",
 ];
 
+const WITHOUT_FILES: &str = "The files of this message could not be read, so they are not \
+                             attached.";
+
 /// A message on its way that can still be taken back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leaving {
@@ -106,7 +109,16 @@ impl Mail {
 
     pub fn answer(self, message: i64, reply: Reply, text: String, remind_at: Option<i64>) {
         self.run(async move {
-            let draft = answered(message, reply).await?.with_text(&text);
+            // First the files: that downloads the text too.
+            let files = match reply {
+                Reply::Forward => host::message_files(message).await,
+                _ => Ok(Vec::new()),
+            };
+            let mut draft = answered(message, reply).await?.with_text(&text);
+            match files {
+                Ok(files) => draft.attach(files),
+                Err(_) => draft.note = Some(WITHOUT_FILES),
+            }
             if !text.is_empty() && self.composing.with_untracked(Option::is_none) {
                 self.keep(message, Begun::default());
             }
@@ -118,7 +130,7 @@ impl Mail {
     pub fn resume(self, message: i64) {
         self.run(async move {
             // First the files: that downloads the text too.
-            let files = host::draft_files(message).await?;
+            let files = host::message_files(message).await?;
             let stored = host::reply_context(message).await?;
             let stored = stored.ok_or("This draft no longer exists.")?;
             let mut draft = self.unsigned(Draft::resume(message, stored, files));

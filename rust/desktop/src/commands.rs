@@ -784,30 +784,13 @@ pub async fn attach_drive_file(
     Ok(file)
 }
 
-/// The files of a stored draft, for going on with it. They are mail that is already here, so
-/// attaching them again gives the page nothing new to read.
+/// The files of a stored message, for going on with a draft or for forwarding. They are mail that
+/// is already here, so attaching them again gives the page nothing new to read.
 #[tauri::command]
-pub async fn draft_files(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<PickedFile>> {
-    mail.engine.fetch_body(message_id).await.map_err(text)?;
-    let files = mail
-        .engine
-        .store(|store| store.attachments(message_id))
-        .map_err(text)?;
-    files
-        .into_iter()
-        .map(|file| {
-            let filename = file.filename.unwrap_or_else(|| "attachment".into());
-            let path = file
-                .storage_path
-                .ok_or_else(|| format!("The file {filename} of this draft is not here."))?;
-            mail.choose([path.clone()]);
-            Ok(PickedFile {
-                path: path.to_string_lossy().into_owned(),
-                filename,
-                size: file.size,
-            })
-        })
-        .collect()
+pub async fn message_files(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<PickedFile>> {
+    let files = mail.engine.message_files(message_id).await.map_err(text)?;
+    mail.choose(files.iter().map(|file| PathBuf::from(&file.path)));
+    Ok(files)
 }
 
 #[derive(Serialize)]

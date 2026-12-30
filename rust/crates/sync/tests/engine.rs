@@ -691,8 +691,18 @@ async fn a_body_opens_once_from_the_server_and_then_from_disk() {
             .any(|line| line.contains("BODY.PEEK[]"))
     );
 
+    // A message that takes them along keeps its own, whatever comes to that place.
+    let taken = engine.message_files(id).await.unwrap();
+    assert_eq!(
+        taken[0].size,
+        Some(std::fs::metadata(&path).unwrap().len() as i64)
+    );
+    std::fs::write(&path, "another message").unwrap();
+
     engine.remove_account(account).await.unwrap();
     assert!(!path.exists());
+    let kept = std::fs::read(&taken[0].path).unwrap();
+    assert_eq!(kept.trim_ascii(), b"payload");
     assert!(world.secrets.0.lock().unwrap().is_empty());
     assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
 }

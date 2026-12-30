@@ -96,7 +96,7 @@ fn main() {
             commands::open_event,
             commands::drive_files,
             commands::attach_drive_file,
-            commands::draft_files,
+            commands::message_files,
             commands::save_draft,
             commands::delete_draft,
             commands::schedule_send,

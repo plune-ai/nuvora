@@ -798,8 +798,9 @@ pub async fn reply_context(message: i64) -> Answer<Option<ReplyContext>> {
     call("reply_context", about(message)).await
 }
 
-pub async fn draft_files(message: i64) -> Answer<Vec<PickedFile>> {
-    call("draft_files", about(message)).await
+/// The files of a stored message, to attach them to the one that is being written.
+pub async fn message_files(message: i64) -> Answer<Vec<PickedFile>> {
+    call("message_files", about(message)).await
 }
 
 pub async fn delete_draft(message: i64) -> Answer<()> {
