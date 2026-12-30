@@ -816,6 +816,8 @@ pub enum SendState {
     Waiting,
     /// It is being handed over now.
     Sending,
+    /// Somebody replied before its time, so it was not sent.
+    Answered,
     /// It was not sent, and will not be without a person.
     Failed,
     /// The connection broke at the worst moment: it may have been delivered.
@@ -831,5 +833,8 @@ pub struct UnsentSend {
     pub state: SendState,
     /// Why the last attempt did not work.
     pub error: Option<String>,
+    /// Only if a reply stopped it: the conversation that has the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<i64>,
     pub message: ComposedMessage,
 }
