@@ -365,3 +365,16 @@ fn a_reminder_says_when() {
         "Plan — 23 Dec"
     );
 }
+
+#[test]
+fn a_zone_that_gave_up_summer_time_has_none() {
+    let zone = "BEGIN:VTIMEZONE\nTZID:/example.test/Moscow\n\
+        BEGIN:DAYLIGHT\nDTSTART:19930328T020000\nTZOFFSETFROM:+0300\nTZOFFSETTO:+0400\n\
+        RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3;UNTIL=20100327T230000Z\nEND:DAYLIGHT\n\
+        BEGIN:STANDARD\nDTSTART:20141026T020000\nTZOFFSETFROM:+0400\nTZOFFSETTO:+0300\n\
+        END:STANDARD\nEND:VTIMEZONE\n";
+    let event =
+        "BEGIN:VEVENT\nUID:a\nDTSTART;TZID=/example.test/Moscow:20260701T120000\nEND:VEVENT";
+    let calendar = file("PUBLISH", &format!("{zone}{event}"));
+    assert_eq!(utc(calendar.events[0].start), "07-01 09:00");
+}
