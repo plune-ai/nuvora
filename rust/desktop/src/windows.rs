@@ -255,7 +255,12 @@ pub fn print_page(
 
 /// What the page of a message may load, and the page.
 fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, String) {
-    let images = if images { "data: https:" } else { "data:" };
+    // An address with `http:` is asked for over `https:`.
+    let images = if images {
+        "data: https:; upgrade-insecure-requests"
+    } else {
+        "data:"
+    };
     let policy = format!(
         "default-src 'none'; img-src {images}; style-src 'unsafe-inline'; font-src data:; \
          form-action 'none'; base-uri 'none'"
@@ -373,7 +378,7 @@ mod tests {
         bare.subject = Some(" ".into());
         bare.date = None;
         let (policy, page) = paper(bare, true, TimeZone::UTC);
-        assert!(policy.contains("img-src data: https:;"));
+        assert!(policy.contains("img-src data: https:; upgrade-insecure-requests;"));
         assert!(page.contains("&lt;ann@example.test></p>"));
         assert!(page.contains("<h1>(no subject)</h1>"));
         assert!(page.ends_with("<pre>One\nTwo &lt;i></pre>"));

@@ -421,8 +421,9 @@ pub fn message_document(
         text-decoration:none!important;white-space:nowrap!important;overflow:hidden!important;\
         text-overflow:ellipsis!important}}";
     let dark = if dark { DARK } else { "" };
+    // An address with `http:` is asked for over `https:`.
     let images = if remote_images {
-        "data: https:"
+        "data: https:; upgrade-insecure-requests"
     } else {
         "data:"
     };
@@ -599,7 +600,10 @@ mod tests {
         );
         assert!(document.contains("img-src data:;"));
         let html = "<p>x</p>";
-        assert!(message_document(Some(html), None, true, false).contains("img-src data: https:;"));
+        assert!(
+            message_document(Some(html), None, true, false)
+                .contains("img-src data: https:; upgrade-insecure-requests;")
+        );
         for remote in [
             "<img src=\"https://a.test/x\">",
             "<td background = 'HTTP://a.test'>",
