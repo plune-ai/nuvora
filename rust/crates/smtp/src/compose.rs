@@ -108,6 +108,7 @@ async fn build(
         let kind = attachment
             .content_type
             .as_deref()
+            .or_else(|| known_type(&attachment.filename, &content))
             .and_then(|kind| ContentType::parse(kind).ok())
             .or_else(|| ContentType::parse("application/octet-stream").ok())
             .ok_or(ComposeError::Invalid)?;
@@ -147,6 +148,41 @@ async fn build(
     Ok(Outgoing {
         envelope: built.envelope().clone(),
         raw: built.formatted(),
+    })
+}
+
+/// The type of a file by the ending of its name, for the kinds that mail programs show themselves.
+/// A message in a file is left out: it may not be encoded like a file (RFC 2046, section 5.2.1).
+fn known_type(name: &str, content: &[u8]) -> Option<&'static str> {
+    let (_, ending) = name.rsplit_once('.')?;
+    Some(match ending.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "zip" => "application/zip",
+        "ics" => "text/calendar; charset=utf-8",
+        "vcf" => "text/vcard; charset=utf-8",
+        "csv" if std::str::from_utf8(content).is_ok() => "text/csv; charset=utf-8",
+        "txt" if std::str::from_utf8(content).is_ok() => "text/plain; charset=utf-8",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        _ => return None,
     })
 }
 

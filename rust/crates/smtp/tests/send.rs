@@ -168,6 +168,46 @@ async fn builds_rich_mail_with_files_and_refuses_bad_input() {
 }
 
 #[tokio::test]
+async fn an_attached_file_arrives_as_it_is_and_with_its_type() {
+    let folder = std::env::temp_dir().join(format!("nuvora-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // A line break of Linux may not stand alone in a message.
+    let text = b"one\ntwo\n.\nthree\r\n";
+    let mut message = draft();
+    for name in ["table.CSV", "notes", "photo.png", "letter.eml"] {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        message.attachments.push(ComposedAttachment {
+            filename: name.into(),
+            path: Some(path.to_string_lossy().into_owned()),
+            ..ComposedAttachment::default()
+        });
+    }
+    let raw = compose(&sender(), &message).await.unwrap().raw;
+    std::fs::remove_dir_all(&folder).unwrap();
+    let alone = raw
+        .windows(2)
+        .filter(|pair| pair[1] == b'\n' && pair[0] != b'\r');
+    assert_eq!(alone.count(), 0);
+    let parsed = nuvora_mime::parse_message(&raw).unwrap();
+    assert!(parsed.attachments.iter().all(|part| part.content == text));
+    let kinds = parsed
+        .attachments
+        .iter()
+        .map(|part| part.mime_type.as_deref());
+    let unknown = Some("application/octet-stream");
+    assert_eq!(
+        kinds.collect::<Vec<_>>(),
+        [
+            Some("text/csv;charset=utf-8"),
+            unknown,
+            Some("image/png"),
+            unknown
+        ]
+    );
+}
+
+#[tokio::test]
 async fn starttls_sends_nothing_private_before_encryption() {
     let fake = FakeSmtp::starttls("").await;
     let result = send(&fake.tls, &fake.server, &password(), &built().await).await;
