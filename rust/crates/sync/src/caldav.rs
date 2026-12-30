@@ -128,6 +128,7 @@ impl Engine {
                         key: format!("{} {}", calendar.url, uid.as_deref().unwrap_or_default()),
                         account: known.user.clone(),
                         link: None,
+                        version: None,
                     });
                     let event = CalendarEvent {
                         source,

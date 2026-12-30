@@ -3,7 +3,10 @@
 
 use crate::{Auth, Endpoints, Error, Provider, SignedIn, oauth};
 use nuvora_core::Credentials;
-use reqwest::{Response, StatusCode, Url, header::CONTENT_TYPE};
+use reqwest::{
+    RequestBuilder, Response, StatusCode, Url,
+    header::{CONTENT_TYPE, IF_MATCH},
+};
 use std::time::Duration;
 
 /// Long enough for a large attachment on a slow line.
@@ -156,7 +159,7 @@ impl Auth {
     ) -> Result<Response, Error> {
         let mut url = self.address(grant, path)?;
         url.query_pairs_mut().extend_pairs(query);
-        self.ask(account, grant, url, None).await
+        self.ask(account, grant, self.http.get(url)).await
     }
 
     /// Send JSON to it. It may arrive although no answer comes back.
@@ -167,8 +170,27 @@ impl Auth {
         path: &[&str],
         body: String,
     ) -> Result<Response, Error> {
-        let url = self.address(grant, path)?;
-        self.ask(account, grant, url, Some(body)).await
+        let request = self.http.post(self.address(grant, path)?).body(body);
+        let request = request.header(CONTENT_TYPE, "application/json");
+        self.ask(account, grant, request).await
+    }
+
+    /// Change something there. With a `version`, only if it still is that one: otherwise the
+    /// answer is 412 (RFC 9110, `If-Match`).
+    pub async fn patch(
+        &self,
+        account: &str,
+        grant: Grant,
+        path: &[&str],
+        version: Option<&str>,
+        body: String,
+    ) -> Result<Response, Error> {
+        let request = self.http.patch(self.address(grant, path)?).body(body);
+        let mut request = request.header(CONTENT_TYPE, "application/json");
+        if let Some(version) = version {
+            request = request.header(IF_MATCH, version);
+        }
+        self.ask(account, grant, request).await
     }
 
     fn address(&self, grant: Grant, path: &[&str]) -> Result<Url, Error> {
@@ -191,7 +213,7 @@ impl Auth {
         if url.origin() != self.api(grant)?.origin() {
             return Err(Error::Protocol);
         }
-        self.ask(account, grant, url, None).await
+        self.ask(account, grant, self.http.get(url)).await
     }
 
     fn api(&self, grant: Grant) -> Result<Url, Error> {
@@ -203,20 +225,12 @@ impl Auth {
         &self,
         account: &str,
         grant: Grant,
-        url: Url,
-        body: Option<String>,
+        request: RequestBuilder,
     ) -> Result<Response, Error> {
         let key = grant.key(account);
         let ask = async |credentials: &Credentials| match credentials {
             Credentials::XOAuth2 { access_token, .. } => {
-                let request = match &body {
-                    Some(body) => self
-                        .http
-                        .post(url.clone())
-                        .header(CONTENT_TYPE, "application/json")
-                        .body(body.clone()),
-                    None => self.http.get(url.clone()),
-                };
+                let request = request.try_clone().ok_or(Error::Protocol)?;
                 let request = request.bearer_auth(access_token).timeout(DOWNLOAD_TIMEOUT);
                 request.send().await.map_err(|_| Error::Network)
             }

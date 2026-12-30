@@ -10,7 +10,7 @@ use crate::{
 use jiff::{civil::DateTime, tz::TimeZone};
 use nuvora_auth::Grant;
 use nuvora_core::view::{CalendarEvent, EventSource, OnlineCalendar, Rsvp};
-use serde::Deserialize;
+use serde::{Deserialize, de::IgnoredAny};
 
 pub(crate) const CALENDAR: Service = Service {
     grant: Grant::MicrosoftCalendar,
@@ -21,7 +21,8 @@ pub(crate) const CALENDAR: Service = Service {
 };
 const PATH: [&str; 3] = ["v1.0", "me", "calendarView"];
 const FIELDS: &str = "id,iCalUId,subject,location,start,end,isAllDay,isCancelled,organizer,\
-                      responseStatus,webLink";
+                      responseStatus,webLink,changeKey,type,isOrganizer,attendees,isReminderOn,\
+                      reminderMinutesBeforeStart";
 
 #[derive(Deserialize)]
 struct Page {
@@ -45,6 +46,23 @@ struct Item {
     organizer: Option<Organizer>,
     response_status: Option<Response>,
     web_link: Option<String>,
+    change_key: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    is_organizer: bool,
+    /// Only whether there are any.
+    attendees: Vec<IgnoredAny>,
+    is_reminder_on: bool,
+    reminder_minutes_before_start: i64,
+}
+
+impl Item {
+    /// The version, if a change concerns nobody and nothing but this one event.
+    fn own_version(&self) -> Option<String> {
+        let single = self.kind.as_deref() == Some("singleInstance");
+        let own = self.is_organizer && single && self.attendees.is_empty() && !self.is_cancelled;
+        self.change_key.clone().filter(|_| own)
+    }
 }
 
 #[derive(Deserialize)]
@@ -94,6 +112,9 @@ impl Moment {
 /// `None` for an event whose start cannot be read: a wrong time is worse than none.
 fn shown(item: Item, account: i64, email: &str, zone: &TimeZone) -> Option<CalendarEvent> {
     let all_day = item.is_all_day;
+    let version = item.own_version();
+    let before = item.reminder_minutes_before_start;
+    let remind_before = item.is_reminder_on.then_some(before);
     let start_at = item.start?;
     let start = start_at.read(all_day, zone)?;
     let end = item.end.and_then(|end| end.read(all_day, zone));
@@ -116,6 +137,7 @@ fn shown(item: Item, account: i64, email: &str, zone: &TimeZone) -> Option<Calen
         start,
         end,
         all_day,
+        remind_at: remind_before.map(|minutes| start - minutes * 60_000),
         cancelled: item.is_cancelled,
         organizer: organizer.and_then(|from| filled(from.name).or_else(|| filled(from.address))),
         answer: match answer.as_deref() {
@@ -131,6 +153,7 @@ fn shown(item: Item, account: i64, email: &str, zone: &TimeZone) -> Option<Calen
             link: item
                 .web_link
                 .filter(|link| OnlineCalendar::Microsoft.has_page(link)),
+            version,
         }),
         ..CalendarEvent::default()
     })
@@ -208,5 +231,25 @@ mod tests {
         let elsewhere =
             r#"{"id":"c","start":{"dateTime":"2026-12-24T08:00:00","timeZone":"Mars"}}"#;
         assert_eq!(read(elsewhere), None);
+    }
+
+    #[test]
+    fn only_a_plain_event_of_ones_own_can_be_changed() {
+        let version = |more: &str| {
+            let item = format!(
+                r#"{{"id":"a","changeKey":"k",
+                    "start":{{"dateTime":"2026-12-24T08:00:00","timeZone":"UTC"}},{more}}}"#
+            );
+            read(&item).unwrap().source.unwrap().version
+        };
+        let mine = r#""type":"singleInstance","isOrganizer":true"#;
+        assert_eq!(version(mine).as_deref(), Some("k"));
+        assert_eq!(version(r#""type":"singleInstance""#), None);
+        assert_eq!(version(r#""type":"occurrence","isOrganizer":true"#), None);
+        assert_eq!(
+            version(&format!(r#"{mine},"attendees":[{{"type":"required"}}]"#)),
+            None
+        );
+        assert_eq!(version(&format!(r#"{mine},"isCancelled":true"#)), None);
     }
 }

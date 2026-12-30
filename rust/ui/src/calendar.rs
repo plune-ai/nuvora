@@ -204,6 +204,11 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         };
         let mut elsewhere = vec![OnlineCalendar::Google, OnlineCalendar::Microsoft];
         elsewhere.retain(|calendar| of(*calendar));
+        // The servers say it themselves, each with its name.
+        let locked = events
+            .iter()
+            .filter_map(|event| event.source.as_ref())
+            .any(|source| source.calendar != OnlineCalendar::CalDav && source.read_only());
         let body = match mode {
             Mode::Day => day_view(shown, on_day(&events, anchor)).into_any(),
             Mode::Week => week_view(shown, &days, &events).into_any(),
@@ -229,10 +234,15 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
                             class="cal-legend__edge cal-legend__edge--online"
                             aria-hidden="true"
                         ></span>
-                        <Glyph icon=Icon::Lock size=11 />
-                        {calendar.name()} " · read-only"
+                        {calendar.name()}
                     </span>
                 }).collect_view()}
+                {locked.then(|| view! {
+                    <span class="cal-legend__item">
+                        <Glyph icon=Icon::Lock size=11 />
+                        "Read-only"
+                    </span>
+                })}
                 <Servers online />
                 <span>"Dimmed = past · struck through = cancelled"</span>
             </div>
@@ -327,7 +337,15 @@ pub fn CalendarPanel(mail: Mail) -> impl IntoView {
         </main>
         {move || shown_event().map(|event| match event.source.clone() {
             Some(source) => view! {
-                <Elsewhere event source leave=move |()| details.set(None) />
+                <Elsewhere
+                    event
+                    source
+                    leave=move |()| details.set(None)
+                    edit=move |event| {
+                        details.set(None);
+                        editing.set(Some(event));
+                    }
+                />
             }
             .into_any(),
             None => view! {
@@ -408,8 +426,9 @@ fn day_view(shown: Shown, events: Vec<CalendarEvent>) -> impl IntoView {
                     })}
                     {event.source.clone().map(|source| view! {
                         <span class="cal-row__meta">
-                            <Glyph icon=Icon::Lock size=11 />
-                            {source.account} " · read-only"
+                            {source.read_only().then(|| view! { <Glyph icon=Icon::Lock size=11 /> })}
+                            {source.account.clone()}
+                            {source.read_only().then_some(" · read-only")}
                         </span>
                     })}
                     {state.map(|state| view! { <span class="cal-row__meta">{state}</span> })}
@@ -453,7 +472,8 @@ fn week_view(shown: Shown, days: &[i64], events: &[CalendarEvent]) -> impl IntoV
                     {match &event.source {
                         Some(source) => Some(view! {
                             <span class="cal-card__note">
-                                {source.calendar.name()} " · read-only"
+                                {source.calendar.name()}
+                                {source.read_only().then_some(" · read-only")}
                             </span>
                         }.into_any()),
                         None => event.location.clone().map(|place| view! {
@@ -517,8 +537,13 @@ fn month_view(
                     <span class="cal-chip__title">{event.title.clone()}</span>
                     {state(&event).map(|state| view! { <span class="cal-sr">{state}</span> })}
                     {event.source.as_ref().map(|source| view! {
-                        <span class="cal-chip__lock"><Glyph icon=Icon::Lock size=11 /></span>
-                        <span class="cal-sr">{source.calendar.name()} " · read-only"</span>
+                        {source.read_only().then(|| view! {
+                            <span class="cal-chip__lock"><Glyph icon=Icon::Lock size=11 /></span>
+                        })}
+                        <span class="cal-sr">
+                            {source.calendar.name()}
+                            {source.read_only().then_some(" · read-only")}
+                        </span>
                     })}
                 </button>
             }

@@ -1,14 +1,14 @@
-//! A new event in a calendar that is somewhere else.
+//! A new event in a calendar that is somewhere else, and a change of one that is there.
 //!
-//! Each one has a name before it is sent. When the answer is lost and the person tries again, the
+//! Each new one has a name before it is sent. When the answer is lost and the person tries again, the
 //! calendar knows the event by this name and does not keep it twice.
 
 use crate::{
     Engine, Failure, Result, google_calendar, microsoft_calendar,
-    online::{Service, allowed},
+    online::{Service, allowed, refused},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use nuvora_auth::Grant;
+use nuvora_auth::{Grant, Response};
 use nuvora_calendar::NewEvent;
 use nuvora_core::view::{CalendarEvent, OnlineCalendar};
 use serde_json::{Value, json};
@@ -82,6 +82,26 @@ fn for_microsoft(event: &CalendarEvent, key: &str, zone: &TimeZone) -> Value {
     })
 }
 
+/// What is new in `after`. Only that is sent, so nothing that Nuvora does not show is lost. The
+/// start and the end go together: a service may move the one when it gets the other.
+fn changes(before: Value, after: Value) -> Value {
+    let (Value::Object(before), Value::Object(mut after)) = (before, after) else {
+        return Value::Null;
+    };
+    let moved = ["start", "end"]
+        .iter()
+        .any(|edge| before[*edge] != after[*edge]);
+    after.retain(|key, value| before[key] != *value || moved && (key == "start" || key == "end"));
+    Value::Object(after)
+}
+
+fn changed_meanwhile(service: &Service) -> Failure {
+    Failure::Refused(format!(
+        "This event was changed in {} in the meantime. Close this window and open the event again.",
+        service.name
+    ))
+}
+
 /// The name goes into an address, and Google wants it short and simple.
 fn check(key: &str) -> Result<()> {
     let simple = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
@@ -138,6 +158,68 @@ impl Engine {
                     service.finish(answer).await.map(drop)
                 }
             }
+        };
+        Ok(allowed(service, sent.await)?.is_some())
+    }
+
+    /// Change an event that an account has in its online calendar. `before` is how it was shown.
+    /// Nothing is overwritten: if the event is another version by now, this is refused. False while
+    /// the person has not allowed it.
+    pub async fn change_online_event(
+        &self,
+        before: &CalendarEvent,
+        event: &CalendarEvent,
+    ) -> Result<bool> {
+        let source = before.source.as_ref();
+        let known =
+            source.and_then(|source| Some((source.key.as_str(), source.version.as_deref()?)));
+        let Some((key, version)) = known else {
+            let why = "This event has to be changed where it lives.";
+            return Err(Failure::Refused(why.into()));
+        };
+        let (email, service) = self.changing(before.account_id)?;
+        let zone = TimeZone::system();
+        // The form has no reminder for whole days, so it cannot say anything about one.
+        let event = &CalendarEvent {
+            remind_at: match event.all_day {
+                true => before.remind_at.map(|at| at + event.start - before.start),
+                false => event.remind_at,
+            },
+            ..event.clone()
+        };
+        let google = matches!(service.grant, Grant::GoogleCalendarChanges);
+        let write = if google { for_google } else { for_microsoft };
+        let body = changes(write(before, key, &zone), write(event, key, &zone));
+        if body == json!({}) {
+            return Ok(true);
+        }
+        let gone = |answer: &Response| match answer.status().as_u16() {
+            404 | 410 => Err(refused("This event is not there any more.")),
+            412 => Err(changed_meanwhile(service).into()),
+            _ => Ok(()),
+        };
+        let sent = async {
+            let answer = if google {
+                let path = [&google_calendar::PATH[..], &[key]].concat();
+                self.online_change(service, &email, &path, Some(version), &body)
+                    .await?
+            } else {
+                // Microsoft documents no condition for a change, only the version.
+                // ponytail: a change in the moment between the two requests is not noticed.
+                let path = ["v1.0", "me", "events", key];
+                let query = [("$select", "changeKey")];
+                let auth = &self.0.auth;
+                let answer = auth.get(&email, service.grant, &path, &query).await?;
+                gone(&answer)?;
+                let now: Value = service.parse(&service.finish(answer).await?)?;
+                if now["changeKey"] != version {
+                    return Err(changed_meanwhile(service).into());
+                }
+                self.online_change(service, &email, &path, None, &body)
+                    .await?
+            };
+            gone(&answer)?;
+            service.finish(answer).await.map(drop)
         };
         Ok(allowed(service, sent.await)?.is_some())
     }
@@ -205,6 +287,31 @@ mod tests {
         let start = json!({ "dateTime": "2026-12-24T05:00:00", "timeZone": "UTC" });
         assert_eq!(microsoft["start"], start);
         assert_eq!(microsoft["reminderMinutesBeforeStart"], json!(15));
+    }
+
+    #[test]
+    fn only_what_is_new_is_sent() {
+        let zone = TimeZone::UTC;
+        let before = CalendarEvent {
+            title: "Dentist".into(),
+            location: Some("Main street".into()),
+            start: 1_798_088_400_000,
+            end: 1_798_090_200_000,
+            ..CalendarEvent::default()
+        };
+        let sent = |after: &CalendarEvent| {
+            let write = |event| for_google(event, "a", &zone);
+            changes(write(&before), write(after))
+        };
+        assert_eq!(sent(&before), json!({}));
+        let mut after = before.clone();
+        after.title = "Dentist, again".into();
+        assert_eq!(sent(&after), json!({ "summary": "Dentist, again" }));
+        after.title = before.title.clone();
+        after.end += 60_000;
+        let keys = sent(&after);
+        let keys: Vec<_> = keys.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["end", "start"]);
     }
 
     #[test]

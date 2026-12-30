@@ -110,6 +110,8 @@ struct Arguments {
     #[serde(skip_serializing_if = "Option::is_none")]
     event: Option<CalendarEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    before: Option<CalendarEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<WebApp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
@@ -478,6 +480,17 @@ pub async fn create_online_event(event: CalendarEvent, name: String) -> Answer<b
         ..Arguments::default()
     };
     call("create_online_event", arguments).await
+}
+
+/// Change an event in the online calendar of its account, if it still is as `before`. False, while
+/// that is not allowed.
+pub async fn change_online_event(before: CalendarEvent, event: CalendarEvent) -> Answer<bool> {
+    let arguments = Arguments {
+        before: Some(before),
+        event: Some(event),
+        ..Arguments::default()
+    };
+    call("change_online_event", arguments).await
 }
 
 /// The same for a calendar on a server.

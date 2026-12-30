@@ -5,8 +5,8 @@ use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{
     ComposedAttachment, ComposedMessage, FolderRole, StoredDraft,
     view::{
-        CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
-        RuleOperator, RuleValue,
+        CalendarEvent, EventSource, InvitationKind, OnlineCalendar, Rsvp, Rule, RuleAction,
+        RuleCondition, RuleField, RuleOperator, RuleValue,
     },
 };
 use nuvora_store::{ALL, AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
@@ -1444,7 +1444,8 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
             let request = String::from_utf8_lossy(&request).into_owned();
             let target = request.split(' ').nth(1).unwrap().to_owned();
             asked.lock().unwrap().push(target.clone());
-            if request.starts_with("POST") && target.ends_with("/events") {
+            let change = request.starts_with("PATCH");
+            if change || request.starts_with("POST") && target.ends_with("/events") {
                 let (_, body) = request.split_once("\r\n\r\n").unwrap();
                 let mut body = body.to_owned();
                 while !body.ends_with("}")
@@ -1456,7 +1457,12 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 }
                 let known = asked.lock().unwrap().contains(&body);
                 asked.lock().unwrap().push(body);
-                let status = if known { 409 } else { 201 };
+                let status = match () {
+                    () if change && request.contains("if-match: \"old\"") => 412,
+                    () if change => 200,
+                    () if known => 409,
+                    () => 201,
+                };
                 let answer = format!(
                     "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
                 );
@@ -1477,6 +1483,7 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 {
                     (503, "{}".to_owned())
                 }
+                "/v1.0/me/events/a" => (200, r#"{"changeKey":"new"}"#.to_owned()),
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
                 "/drive/v3/files/doc" => (200, doc.to_owned()),
@@ -1693,6 +1700,77 @@ async fn a_new_event_goes_online_once_and_only_when_it_is_allowed() {
         if kind == "gmail" {
             assert!(create().await.unwrap());
         }
+    }
+}
+
+#[tokio::test]
+async fn an_event_online_is_changed_only_if_nobody_did_it_before() {
+    let world = World::new().await;
+    let asked = Arc::default();
+    let engine = world.engine_with(&google(Arc::clone(&asked)).await);
+    for (kind, provider, key, calendar, new, target) in [
+        (
+            "gmail",
+            Provider::Google,
+            "calendar-changes",
+            OnlineCalendar::Google,
+            "\"new\"",
+            "/calendar/v3/calendars/primary/events/a",
+        ),
+        (
+            "outlook",
+            Provider::Microsoft,
+            "outlook-calendar-changes",
+            OnlineCalendar::Microsoft,
+            "new",
+            "/v1.0/me/events/a",
+        ),
+    ] {
+        let email = format!("me@{kind}.test");
+        let version = |version: Option<&str>| {
+            Some(EventSource {
+                calendar,
+                key: "a".into(),
+                account: email.clone(),
+                link: None,
+                version: version.map(str::to_owned),
+            })
+        };
+        let mut before = CalendarEvent {
+            account_id: world.add_kind(&engine, &email, kind).await,
+            title: "Dentist".into(),
+            location: Some("Main street".into()),
+            start: at(5, 12),
+            end: at(5, 13),
+            source: version(Some(new)),
+            ..CalendarEvent::default()
+        };
+        let after = CalendarEvent {
+            title: "Dentist, again".into(),
+            ..before.clone()
+        };
+        assert!(!engine.change_online_event(&before, &after).await.unwrap());
+        let access = Secret::OAuth {
+            provider,
+            refresh_token: "r".into(),
+        };
+        let key = format!("{email}#{key}");
+        world.secrets.save(&key, &access).unwrap();
+        assert!(engine.change_online_event(&before, &after).await.unwrap());
+        let last = || {
+            let asked = asked.lock().unwrap();
+            asked[asked.len() - 2..].to_vec()
+        };
+        // The place is not sent: it has not changed.
+        assert_eq!(last()[0], target);
+        assert!(last()[1].contains("Dentist, again") && !last()[1].contains("Main street"));
+
+        before.source = version(Some(if kind == "gmail" { "\"old\"" } else { "old" }));
+        let refused = engine.change_online_event(&before, &after).await;
+        assert!(refused.unwrap_err().to_string().contains("in the meantime"));
+        // One with guests, or one date of many, has no version.
+        before.source = version(None);
+        assert!(engine.change_online_event(&before, &after).await.is_err());
     }
 }
 

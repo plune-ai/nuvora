@@ -91,6 +91,7 @@ fn main() {
             commands::server_events,
             commands::allow_calendar_changes,
             commands::create_online_event,
+            commands::change_online_event,
             commands::create_server_event,
             commands::open_event,
             commands::drive_files,

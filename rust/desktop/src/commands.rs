@@ -1077,6 +1077,17 @@ pub async fn create_online_event(
     created.await.map_err(text)
 }
 
+/// False, while the person has not allowed it.
+#[tauri::command]
+pub async fn change_online_event(
+    mail: State<'_, Mail>,
+    before: CalendarEvent,
+    event: CalendarEvent,
+) -> Result<bool> {
+    let changed = mail.engine.change_online_event(&before, &event);
+    changed.await.map_err(text)
+}
+
 #[tauri::command]
 pub async fn create_server_event(
     mail: State<'_, Mail>,

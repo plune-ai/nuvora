@@ -535,7 +535,7 @@ pub struct ServerCalendar {
     pub url: String,
 }
 
-/// Where an event that cannot be changed here comes from.
+/// Where an event that lives somewhere else comes from.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct EventSource {
     pub calendar: OnlineCalendar,
@@ -545,6 +545,17 @@ pub struct EventSource {
     pub account: String,
     /// Its page.
     pub link: Option<String>,
+    /// Which version of the event this is. Only for one that Nuvora can change there: the person's
+    /// own, without guests, and not one date of many.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+impl EventSource {
+    /// Whether Nuvora can only show the event.
+    pub fn read_only(&self) -> bool {
+        self.version.is_none()
+    }
 }
 
 /// What an invitation in a message asks for.
