@@ -362,3 +362,15 @@ fn a_message_the_server_does_not_move_comes_back() {
     store.fail_operation(queued.id, "refused", true).unwrap();
     assert_eq!(store.list_folder(inbox.id, ALL).unwrap().len(), 1);
 }
+
+#[test]
+fn spam_adds_no_contacts() {
+    let mut store = MailStore::in_memory().unwrap();
+    let id = account(&store, "me@example.test");
+    let junk = mailbox("Spam", Some(FolderRole::Junk));
+    let folder = store.begin_folder_sweep(id, &junk, state(7, 9)).unwrap();
+    store.save_page(&folder, &[envelope(1, "a")], 1).unwrap();
+    assert!(store.contacts().unwrap().is_empty());
+    swept(&mut store, id, "INBOX", &[2]);
+    assert_eq!(store.contacts().unwrap().len(), 2);
+}

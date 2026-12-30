@@ -368,11 +368,14 @@ fn save_envelopes(
             ],
             |row| row.get(0),
         )?;
-        save_contacts(
-            tx,
-            folder.account_id,
-            headers.from.iter().chain(&headers.to),
-        )?;
+        // Nobody wants to be offered the address of a spammer.
+        if folder.role.as_deref() != Some(FolderRole::Junk.as_str()) {
+            save_contacts(
+                tx,
+                folder.account_id,
+                headers.from.iter().chain(&headers.to),
+            )?;
+        }
         if let Some(labels) = &envelope.labels {
             save_labels(tx, folder.account_id, id, labels)?;
         }
