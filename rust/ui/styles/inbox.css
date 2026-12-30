@@ -2553,13 +2553,40 @@ dialog.compose-overlay::backdrop {
   gap: 6px;
 }
 
-/* Send-later picker in the composer footer (#37). */
+/* When to send the message, above the buttons of the composer. */
+.compose__later {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+}
+
+.compose__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.compose__when .settings-modal__name {
+  flex: 1;
+}
+
+.compose__later .settings-modal__choice {
+  align-items: center;
+}
+
+/* The time that a person picks for a reminder. */
 .compose__schedule {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.compose__when input,
 .compose__schedule input {
   padding: 4px 8px;
   border: 1px solid var(--nv-border-strong);

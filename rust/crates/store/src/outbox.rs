@@ -53,6 +53,15 @@ pub struct OutboxCounts {
     pub failed: i64,
 }
 
+/// The messages that `message` answers, as a JSON list. The one before it may be deleted by now, so
+/// any earlier one will do.
+fn answered_ids(message: &ComposedMessage) -> Result<String, StoreError> {
+    let ids = [&message.in_reply_to, &message.references];
+    let ids = ids.into_iter().flatten();
+    let ids: Vec<&str> = ids.flat_map(|ids| ids.split_whitespace()).collect();
+    serde_json::to_string(&ids).map_err(|_| StoreError::Missing)
+}
+
 impl MailStore {
     /// Queue a message: for `send_at`, or for now. It is on disk before anything is sent.
     pub fn queue_send(
@@ -150,11 +159,36 @@ impl MailStore {
                     _ => SendState::Unknown,
                 },
                 error: row.get(4)?,
+                thread_id: None,
                 // An unreadable message still has to be seen, to be dismissed.
                 message: serde_json::from_str(&payload).unwrap_or_default(),
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut sends = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        for send in &mut sends {
+            if send.state == SendState::Answered {
+                send.thread_id = self.conversation(send.account_id, &send.message)?;
+            }
+        }
+        Ok(sends)
+    }
+
+    fn conversation(
+        &self,
+        account: i64,
+        message: &ComposedMessage,
+    ) -> Result<Option<i64>, StoreError> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT thread_id FROM messages
+                 WHERE account_id = ?1 AND thread_id IS NOT NULL
+                     AND message_id IN (SELECT value FROM json_each(?2))
+                 ORDER BY date DESC, id DESC LIMIT 1",
+                params![account, answered_ids(message)?],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Take a message out of the queue, for editing. `None` when it is being sent or gone.
@@ -284,13 +318,6 @@ impl MailStore {
         account: i64,
         message: &ComposedMessage,
     ) -> Result<Option<(i64, String)>, StoreError> {
-        // The message itself may be deleted by now, so any earlier one will do.
-        let ids: Vec<&str> = [&message.in_reply_to, &message.references]
-            .into_iter()
-            .flatten()
-            .flat_map(|ids| ids.split_whitespace())
-            .collect();
-        let ids = serde_json::to_string(&ids).map_err(|_| StoreError::Missing)?;
         Ok(self
             .db
             .query_row(
@@ -304,7 +331,7 @@ impl MailStore {
                      AND (rf.role IS NULL OR rf.role NOT IN ('sent', 'drafts'))
                      AND lower(coalesce(r.from_address, '')) <> lower(me.email)
                  ORDER BY r.date DESC, r.id DESC LIMIT 1",
-                params![account, ids],
+                params![account, answered_ids(message)?],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?)

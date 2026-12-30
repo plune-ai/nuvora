@@ -931,6 +931,13 @@ async fn a_reply_that_comes_first_stops_a_scheduled_message() {
     engine.retry_send(answered).unwrap();
     until("it is sent after all", || count("answered") == 1).await;
     let rest = engine.store(|store| store.unsent_sends().unwrap());
+    // Its conversation is the one that got the reply.
+    let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+    let late = rows
+        .iter()
+        .find(|row| row.subject.as_deref() == Some("late"));
+    assert_eq!(rest[0].thread_id, late.unwrap().thread_id);
+    assert!(rest[0].thread_id.is_some());
     let back = engine.cancel_send(rest[0].id).unwrap().unwrap();
     assert_eq!(back.message.text.as_deref(), Some("Hello"));
 }

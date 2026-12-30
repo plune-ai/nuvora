@@ -822,5 +822,8 @@ pub struct UnsentSend {
     pub state: SendState,
     /// Why the last attempt did not work.
     pub error: Option<String>,
+    /// Only if a reply stopped it: the conversation that has the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<i64>,
     pub message: ComposedMessage,
 }
