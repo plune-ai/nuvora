@@ -312,6 +312,14 @@ fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
     if changed["changed"] != 1 {
         return Err(format!("it was told {changed}").into());
     }
+    // Far away, so that it is not in the week on the screen. The second launch takes it back.
+    let given = json!({ "title": "Smoke plan", "start": "2030-05-06", "end": "2030-05-07" });
+    let added = ask(key, "add_event", given)?;
+    let there = json!({ "from": "2030-05-07", "to": "2030-05-07" });
+    let there = ask(key, "list_events", there)?;
+    if added["state"] != "added" || there["events"][0]["end"] != "2030-05-07" {
+        return Err(format!("the event: {added}, {there}").into());
+    }
     // The person refuses the first one and allows the second one.
     for (to, state) in [
         ("stranger@example.test", "refused"),

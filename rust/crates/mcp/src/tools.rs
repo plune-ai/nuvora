@@ -153,6 +153,7 @@ pub(crate) fn list(rights: Rights) -> Value {
         let draft =
             "Keep a message in the Drafts folder. The person can go on with it and send it.";
         tools.push(write("save_draft", "Save a draft", draft, &["text"]));
+        tools.push(new_event());
     }
     if rights >= Rights::Everything {
         let send = "Ask the person to send a message. They see all of it and decide. The state says \
@@ -209,6 +210,37 @@ fn write(name: &str, title: &str, description: &str, needed: &[&str]) -> Value {
             "destructiveHint": false,
             "idempotentHint": false,
             "openWorldHint": name == "send_message",
+        },
+    })
+}
+
+/// Nobody else is told of the event, and the person can take it back from the log.
+fn new_event() -> Value {
+    let text = |description: &str| json!({ "type": "string", "description": description });
+    json!({
+        "name": "add_event",
+        "title": "Add an event",
+        "description": "Put an event into the calendar of Nuvora on this computer. It does not go \
+                        to an online calendar, and nobody is invited.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": { "type": "string" },
+                "start": text("Like 2026-12-31T09:00, where the person is. For whole days only the \
+                               first day, like 2026-12-31."),
+                "end": text("Like start. For whole days the last day."),
+                "place": { "type": "string" },
+                "notes": { "type": "string" },
+                "account": text("Whose event it is, like account-1."),
+            },
+            "required": ["title", "start", "end"],
+            "additionalProperties": false,
+        },
+        "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
         },
     })
 }
@@ -318,10 +350,15 @@ pub(crate) fn call(
         if let Some(asked) = asked {
             return Some(asked.and_then(|asked| change(store, access, asked, got)));
         }
-        if name == "save_draft" || name == "send_message" && access.rights >= Rights::Everything {
+        let sends = name == "send_message" && access.rights >= Rights::Everything;
+        if name == "save_draft" || name == "add_event" || sends {
             if let Some(Got::Written { state, note }) = got {
                 let done = json!({ "state": state, "note": note });
                 return Some(Ok(Outcome::Done(done)));
+            }
+            if name == "add_event" {
+                let event = arguments(given).and_then(|given| planned(accounts, given));
+                return Some(event.map(|event| Outcome::Need(Need::Event(Box::new(event)))));
             }
             let written = arguments(given).and_then(|given| written(store, accounts, given));
             return Some(written.and_then(|written| {
@@ -515,6 +552,66 @@ fn written(store: &MailStore, accounts: &[i64], given: Letter) -> Answer<Written
     })
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    title: String,
+    start: String,
+    end: String,
+    place: Option<String>,
+    notes: Option<String>,
+    account: Option<String>,
+}
+
+fn planned(accounts: &[i64], given: Plan) -> Answer<CalendarEvent> {
+    let &[account_id] = &scope(accounts, given.account.as_deref())?[..] else {
+        return Err("Say for which account.".into());
+    };
+    let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = line(&given.title);
+    if title.is_empty() {
+        return Err("Give it a title.".into());
+    }
+    let location = given.place.as_deref().map(line);
+    let location = location.filter(|place| !place.is_empty());
+    let long = |text: &str| text.chars().count() > SUBJECT;
+    if long(&title) || location.as_deref().is_some_and(long) {
+        return Err(format!(
+            "The title and the place may have {SUBJECT} letters."
+        ));
+    }
+    let description = given.notes.filter(|notes| !notes.trim().is_empty());
+    if description
+        .as_ref()
+        .is_some_and(|notes| notes.chars().count() > NOTES)
+    {
+        return Err(format!("The notes may have {NOTES} letters."));
+    }
+    let whole = |text: &str| !text.contains(['T', 't', ' ']);
+    let all_day = whole(&given.start);
+    if all_day != whole(&given.end) {
+        return Err("Give two times, or two days.".into());
+    }
+    let (start, end) = match all_day {
+        // It ends when the day after it begins.
+        true => (midnight(&given.start)?, midnight_after(&given.end)?),
+        false => (moment(&given.start)?, moment(&given.end)?),
+    };
+    if end < start || all_day && end == start {
+        return Err("It cannot end before it starts.".into());
+    }
+    Ok(CalendarEvent {
+        account_id,
+        title,
+        description,
+        location,
+        start,
+        end,
+        all_day,
+        ..CalendarEvent::default()
+    })
+}
+
 /// Nothing is changed unless every message may be.
 fn change(
     store: &MailStore,
@@ -688,6 +785,12 @@ fn midnight(day: &str) -> Answer<i64> {
     });
     let start = start.ok_or_else(|| format!("{day:?} is not a day like 2026-12-30."))?;
     Ok(start.as_millisecond())
+}
+
+/// The end of a day, also of one with 23 or 25 hours.
+fn midnight_after(day: &str) -> Answer<i64> {
+    let next = self::day(midnight(day)? + DAY * 3 / 2).ok_or("This day is too far away.")?;
+    midnight(&next)
 }
 
 fn person(name: Option<&str>, address: &str) -> String {
@@ -913,10 +1016,7 @@ fn event(one: &CalendarEvent) -> Value {
 fn list_events(accounts: &[i64], given: &Events, got: Option<&Got>) -> Answer<Outcome> {
     let start = start(given.cursor.as_deref())?;
     let scope = scope(accounts, given.account.as_deref())?;
-    let (from, last) = (midnight(&given.from)?, midnight(&given.to)?);
-    // The next midnight, also on a day with 23 or 25 hours.
-    let to = day(last + DAY * 3 / 2).ok_or("This day is too far away.")?;
-    let to = midnight(&to)?;
+    let (from, to) = (midnight(&given.from)?, midnight_after(&given.to)?);
     if to <= from {
         return Err("The first day comes after the last one.".into());
     }

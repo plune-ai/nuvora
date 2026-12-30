@@ -227,7 +227,8 @@ impl Engine {
 
     /// Add an event, or change the one with the same `id`. Of a series only the reminder
     /// changes: the rest belongs to who has made it, and one date may differ from the others.
-    pub fn change_event(&self, event: &CalendarEvent) -> Result<()> {
+    /// Returns its `id`.
+    pub fn change_event(&self, event: &CalendarEvent) -> Result<i64> {
         let refuse = |why: &str| Err(Failure::Refused(why.into()));
         let Some(title) = one_line(&Some(event.title.clone())) else {
             return refuse("The event needs a title.");
@@ -261,8 +262,7 @@ impl Engine {
             record.remind_at = event.remind_at;
             record.reminded &= before == (record.start, record.remind_at);
         }
-        self.store(|store| store.save_event(&record))?;
-        Ok(())
+        Ok(self.store(|store| store.save_event(&record))?)
     }
 
     /// The invitation in a file of a message, or `None` when it has none. Looking changes
