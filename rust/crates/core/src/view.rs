@@ -649,8 +649,70 @@ pub struct Agent {
     pub name: String,
     /// The only ones it sees.
     pub accounts: Vec<i64>,
+    #[serde(default)]
+    pub rights: Rights,
     /// In epoch milliseconds, to the minute.
     pub used_at: Option<i64>,
+}
+
+/// How much an agent may do. Each one has everything of the ones before it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Rights {
+    #[default]
+    Read,
+    /// Marks, labels, folders and snoozing: all of it can be taken back.
+    Organize,
+}
+
+/// What an agent wants to change in messages.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Change {
+    Read {
+        on: bool,
+    },
+    Star {
+        on: bool,
+    },
+    Label {
+        name: String,
+        on: bool,
+    },
+    Move {
+        folder: i64,
+        /// For the log: the folder may be gone when somebody reads it.
+        name: String,
+    },
+    Snooze {
+        until: Option<i64>,
+    },
+}
+
+/// A line of the log of agents.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Deed {
+    /// It has searched for `query`, or only looked through lists, and read messages.
+    Looked {
+        query: Option<String>,
+        read: u32,
+    },
+    Changed {
+        change: Change,
+        count: usize,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LogEntry {
+    pub id: i64,
+    /// Its name.
+    pub agent: String,
+    pub at: i64,
+    pub deed: Deed,
+    /// `None` when there is nothing to take back.
+    pub undone: Option<bool>,
 }
 
 /// Pictures that only tell the sender that the message was opened.

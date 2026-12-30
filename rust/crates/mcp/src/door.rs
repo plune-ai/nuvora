@@ -5,6 +5,7 @@
 //! The relay says its key first. Nothing goes back to somebody who does not have one.
 
 use crate::{Answer, Got, Need, Session};
+use nuvora_store::Access;
 use std::{io, path::Path, pin::pin, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
@@ -29,21 +30,21 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 /// The app, as an agent sees it.
 pub trait Host: Send + Sync + 'static {
-    /// The accounts that the owner of this key may read. `None` if there is no such key. It is
-    /// asked before each answer, so what a person takes away is gone at once.
-    fn accounts(&self, key: &str) -> Option<Vec<i64>>;
+    /// What the owner of this key may do. `None` if there is no such key. It is asked before each
+    /// answer, so what a person takes away is gone at once.
+    fn access(&self, key: &str) -> Option<Access>;
 
     /// [`Session::answer`] with the mail.
     fn answer(
         &self,
         session: &mut Session,
-        accounts: &[i64],
+        access: &Access,
         line: &str,
         got: Option<&Got>,
     ) -> Answer;
 
-    /// Get what an answer needs, as far as that works.
-    fn get(&self, need: Need) -> impl Future<Output = Got> + Send;
+    /// Get or do what an answer needs, as far as that works.
+    fn get(&self, access: &Access, need: Need) -> impl Future<Output = Got> + Send;
 }
 
 /// Let agents in, until the task is dropped. Only one process at a time may do this for a profile.
@@ -76,7 +77,7 @@ async fn serve(relay: impl AsyncRead + AsyncWrite, host: &impl Host) -> io::Resu
     let Ok(Some(key)) = timeout(KEY_WAIT, line(&mut from)).await? else {
         return Ok(());
     };
-    if host.accounts(&key).is_none() {
+    if host.access(&key).is_none() {
         return Ok(());
     }
     to.write_all(format!("{READY}\n").as_bytes()).await?;
@@ -95,17 +96,17 @@ async fn serve(relay: impl AsyncRead + AsyncWrite, host: &impl Host) -> io::Resu
         count += 1;
         let mut got = None;
         loop {
-            let Some(accounts) = host.accounts(&key) else {
+            let Some(access) = host.access(&key) else {
                 return Ok(());
             };
-            match host.answer(&mut session, &accounts, &line, got.as_ref()) {
+            match host.answer(&mut session, &access, &line, got.as_ref()) {
                 Answer::Nothing => break,
                 Answer::Line(answer) => {
                     to.write_all(format!("{answer}\n").as_bytes()).await?;
                     to.flush().await?;
                     break;
                 }
-                Answer::Need(need) => got = Some(host.get(need).await),
+                Answer::Need(need) => got = Some(host.get(&access, need).await),
             }
         }
     }

@@ -1,4 +1,4 @@
-//! The tab with the programs that may read the mail. Nobody is let in before a person turns it on.
+//! The tab with the programs that may work with the mail. Nobody is let in before a person turns it on.
 
 use crate::{
     app::{Mail, soon},
@@ -10,7 +10,60 @@ use crate::{
     settings::{Choice, focus},
 };
 use leptos::{html, prelude::*, task::spawn_local};
-use nuvora_core::view::{Agent, MailAccount};
+use nuvora_core::view::{Agent, Change, Deed, LogEntry, MailAccount, Rights};
+
+/// The name of a choice of rights, and what it means.
+fn rights_text(rights: Rights) -> (&'static str, &'static str) {
+    match rights {
+        Rights::Read => (
+            "Read only",
+            "Read and search mail, people and events. It changes and sends nothing.",
+        ),
+        Rights::Organize => (
+            "Organize",
+            "Read and search, mark, label, move, archive and snooze. No deleting, no sending.",
+        ),
+    }
+}
+
+/// `3 messages`
+fn messages(count: usize) -> String {
+    match count {
+        1 => "1 message".into(),
+        _ => format!("{count} messages"),
+    }
+}
+
+/// A line of the log: `Moved 12 messages to Receipts`.
+fn deed_text(deed: &Deed) -> String {
+    let (change, count) = match deed {
+        Deed::Changed { change, count } => (change, messages(*count)),
+        Deed::Looked { query, read } => {
+            let read = messages(*read as usize);
+            return match query {
+                Some(query) if read.starts_with("0 ") => format!("Searched for “{query}”"),
+                Some(query) => format!("Searched for “{query}” and read {read}"),
+                None if read.starts_with("0 ") => "Looked through lists".into(),
+                None => format!("Read {read}"),
+            };
+        }
+    };
+    match change {
+        Change::Read { on: true } => format!("Marked {count} as read"),
+        Change::Read { on: false } => format!("Marked {count} as unread"),
+        Change::Star { on: true } => format!("Put a star on {count}"),
+        Change::Star { on: false } => format!("Took the star off {count}"),
+        Change::Label { name, on: true } => format!("Put the label “{name}” on {count}"),
+        Change::Label { name, on: false } => format!("Took the label “{name}” off {count}"),
+        Change::Move { name, .. } => format!("Moved {count} to {name}"),
+        Change::Snooze { until: Some(until) } => {
+            let until = Local::at(*until);
+            let day = until.day_month();
+            format!("Snoozed {count} until {day}, {}", until.time())
+        }
+        Change::Snooze { until: None } => format!("Brought {count} back from snoozing"),
+    }
+}
 
 /// The line under the name: `Read only · anna@work.io · not used yet`.
 fn describe(agent: &Agent, accounts: &[MailAccount], now: Local) -> String {
@@ -26,7 +79,7 @@ fn describe(agent: &Agent, accounts: &[MailAccount], now: Local) -> String {
         Some(at) => format!("last used {}", format::past_time(Local::at(at), now)),
         None => "not used yet".into(),
     };
-    format!("Read only · {names} · {used}")
+    format!("{} · {names} · {used}", rights_text(agent.rights).0)
 }
 
 /// An agent in the editor. A new one comes with its key and what to paste.
@@ -38,8 +91,9 @@ struct Edited {
 
 #[component]
 pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
-    let known = RwSignal::new(None::<(bool, Vec<Agent>)>);
+    let known = RwSignal::new(None::<(bool, Vec<Agent>, bool)>);
     let editing = RwSignal::new(None::<Edited>);
+    let log = RwSignal::new(None::<Vec<LogEntry>>);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
     let on = Memo::new(move |_| known.with(|known| known.as_ref().is_some_and(|known| known.0)));
@@ -141,6 +195,90 @@ pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
             </li>
         }
     };
+    let show_log = move |shown: Option<Vec<LogEntry>>, to: &'static str| {
+        log.try_set(shown);
+        soon(move || focus(document().query_selector(to).ok().flatten()));
+    };
+    let open_log = move |_| {
+        busy.set(true);
+        spawn_local(async move {
+            let found = host::agent_log().await;
+            tell(found.as_ref().err().cloned());
+            if let Ok(found) = found {
+                show_log(Some(found), ".agents__back");
+            }
+        });
+    };
+    let undo = move |id| {
+        busy.set(true);
+        spawn_local(async move {
+            let done = host::undo_agent(id).await;
+            // Also after an error: a part of it may be back.
+            if let Ok(found) = host::agent_log().await {
+                show_log(Some(found), ".agents__back");
+            }
+            tell(done.err());
+        });
+    };
+    let close_log = move || {
+        error.set(None);
+        show_log(None, ".agents__log");
+    };
+    let entry = move |entry: LogEntry| {
+        let text = deed_text(&entry.deed);
+        let when = format::past_time(Local::at(entry.at), Local::at(js_sys::Date::now() as i64));
+        let id = entry.id;
+        let right = match entry.undone {
+            None => ().into_any(),
+            Some(true) => view! { <span class="agents__undone">"Undone"</span> }.into_any(),
+            Some(false) => view! {
+                <button
+                    type="button"
+                    class="cal-btn"
+                    aria-label=format!("Undo: {text}")
+                    disabled=busy
+                    on:click=move |_| undo(id)
+                >
+                    "Undo"
+                </button>
+            }
+            .into_any(),
+        };
+        view! {
+            <li class="assistant__row assistant__row--short agents__row">
+                <div class="settings-modal__copy">
+                    <span class="settings-modal__name">{text}</span>
+                    <span class="settings-modal__text">{entry.agent}" · "{when}</span>
+                </div>
+                {right}
+            </li>
+        }
+    };
+    let log_view = move |entries: Vec<LogEntry>| {
+        view! {
+            <div class="compose__form settings-modal__body">
+                <Row
+                    name="What agents did"
+                    text="Kept for 30 days on this computer. The text of messages is not in it."
+                        .to_owned()
+                    short=true
+                >
+                    <button
+                        type="button"
+                        class="cal-btn agents__back"
+                        on:click=move |_| close_log()
+                    >
+                        "Back"
+                    </button>
+                </Row>
+                {move || error.get().map(|why| view! { <Refusal id="agents-error" why /> })}
+                <ul class="agents__list" aria-label="What agents did">
+                    {entries.into_iter().map(entry).collect_view()}
+                </ul>
+            </div>
+        }
+    };
+    let logged = move || known.with(|known| known.as_ref().is_some_and(|known| known.2));
     let none = Memo::new(move |_| {
         known.with(|known| known.as_ref().is_none_or(|known| known.1.is_empty()))
     });
@@ -167,7 +305,7 @@ pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
                             {move || if none.get() { "No agents yet" } else { "Another agent" }}
                         </span>
                         <span class="settings-modal__text">
-                            "Each one has its own key and its own accounts."
+                            "Each one has its own key, its own accounts and its own rights."
                         </span>
                     </div>
                     <button
@@ -179,6 +317,26 @@ pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
                         "Add agent"
                     </button>
                 </div>
+            </Show>
+            // Also when agents are off now: there may be something to take back.
+            <Show when=logged>
+                <hr class="settings-modal__line" />
+                <Row
+                    name="What agents did"
+                    text="Kept for 30 days. Here you can also undo it.".to_owned()
+                    short=true
+                >
+                    <button
+                        type="button"
+                        class="cal-btn agents__log"
+                        disabled=busy
+                        on:click=open_log
+                    >
+                        "Open the log"
+                    </button>
+                </Row>
+            </Show>
+            <Show when=move || on.get()>
                 <p class="settings-modal__note" role="note">
                     <Glyph icon=Icon::Alert size=16 />
                     <span>
@@ -189,15 +347,21 @@ pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
             </Show>
         }
     };
-    // From the editor the way out is the list.
-    let back = move |()| match editing.with_untracked(Option::is_some) {
-        true => edit(None),
-        false => leave.run(()),
+    // From the editor and from the log the way out is the list.
+    let back = move |()| {
+        if editing.with_untracked(Option::is_some) {
+            edit(None);
+        } else if log.with_untracked(Option::is_some) {
+            close_log();
+        } else {
+            leave.run(());
+        }
     };
     view! {
         <Modal title="Agents" class="settings-modal" leave=back>
-            {move || match editing.get() {
-                Some(edited) => view! {
+            {move || match (editing.get(), log.get()) {
+                (None, Some(entries)) => log_view(entries).into_any(),
+                (Some(edited), _) => view! {
                     <Editor
                         mail
                         edited
@@ -208,7 +372,7 @@ pub fn AgentsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoV
                     />
                 }
                 .into_any(),
-                None => view! {
+                (None, None) => view! {
                     <div class="compose__form settings-modal__body">
                         {list}
                         {move || error.get().map(|why| view! {
@@ -236,6 +400,7 @@ fn Editor(
     let (key, connection) = key.unzip();
     let name = agent.name.clone();
     let draft = RwSignal::new(agent);
+    let rights = move || draft.with(|draft| draft.rights);
     let copied = RwSignal::new("Copy");
     let settings = NodeRef::<html::Pre>::new();
     let accounts = mail.accounts.get_untracked().unwrap_or_default();
@@ -327,13 +492,20 @@ fn Editor(
                 </div>
             </Row>
             <hr class="settings-modal__line" />
-            <Row
-                name="Rights"
-                short=true
-                text="Read and search mail, people and events. It changes and sends nothing."
-                    .to_owned()
-            >
-                <span class="assistant__saved">"Read only"</span>
+            <Row name="Rights" text=Signal::derive(move || rights_text(rights()).1.to_owned())>
+                <div class="cal-seg agents__rights" role="group" aria-label="Rights">
+                    {[Rights::Read, Rights::Organize].map(|choice| view! {
+                        <button
+                            type="button"
+                            class="cal-seg__btn"
+                            class=("cal-seg__btn--active", move || rights() == choice)
+                            aria-pressed=move || (rights() == choice).to_string()
+                            on:click=move |_| draft.update(|draft| draft.rights = choice)
+                        >
+                            {rights_text(choice).0}
+                        </button>
+                    }).collect_view()}
+                </div>
             </Row>
             {connection}
             {move || error.get().map(|why| view! { <Refusal id="agent-error" why /> })}
@@ -383,5 +555,37 @@ mod tests {
             "Read only · a@x.test, b@x.test · not used yet"
         );
         assert_eq!(tell(&[]), "Read only · no accounts · not used yet");
+    }
+
+    #[test]
+    fn the_log_says_what_was_done() {
+        let looked = |query: Option<&str>, read| {
+            deed_text(&Deed::Looked {
+                query: query.map(str::to_owned),
+                read,
+            })
+        };
+        assert_eq!(looked(Some("invoice"), 0), "Searched for “invoice”");
+        assert_eq!(
+            looked(Some("invoice"), 8),
+            "Searched for “invoice” and read 8 messages"
+        );
+        assert_eq!(looked(None, 0), "Looked through lists");
+        assert_eq!(looked(None, 1), "Read 1 message");
+        let changed = |change, count| deed_text(&Deed::Changed { change, count });
+        assert_eq!(
+            changed(Change::Read { on: true }, 3),
+            "Marked 3 messages as read"
+        );
+        let there = Change::Move {
+            folder: 7,
+            name: "Receipts".into(),
+        };
+        assert_eq!(changed(there, 12), "Moved 12 messages to Receipts");
+        let label = Change::Label {
+            name: "Work".into(),
+            on: false,
+        };
+        assert_eq!(changed(label, 1), "Took the label “Work” off 1 message");
     }
 }

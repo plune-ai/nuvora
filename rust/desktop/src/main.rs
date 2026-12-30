@@ -128,6 +128,8 @@ fn main() {
             agents::new_agent_key,
             agents::save_agent,
             agents::remove_agent,
+            agents::agent_log,
+            agents::undo_agent,
             assistant::assistant,
             assistant::save_assistant,
             assistant::assistant_models,
@@ -279,7 +281,7 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
     app.manage(Mail::new(engine.clone(), tls, http));
     let entrance = agents::Entrance::default();
     entrance.open(
-        &engine,
+        app.handle(),
         &profile,
         engine.store(|store| store.settings())?.agents,
     );

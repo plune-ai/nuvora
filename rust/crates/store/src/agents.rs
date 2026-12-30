@@ -1,23 +1,33 @@
 //! The programs that a person lets read the mail, and what each of them may see.
 
 use crate::{MailStore, StoreError};
-use nuvora_core::view::Agent;
+use nuvora_core::view::{Agent, Rights};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 /// The time of the last use is only for a person to read, so it is not written each time.
 const MINUTE: i64 = 60_000;
+
+/// What the owner of a key may do now.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Access {
+    /// The name of the agent.
+    pub name: String,
+    pub accounts: Vec<i64>,
+    pub rights: Rights,
+}
 
 impl MailStore {
     /// All agents, the oldest first.
     pub fn agents(&self) -> Result<Vec<Agent>, StoreError> {
         let mut stmt = self
             .db
-            .prepare("SELECT id, name, used_at FROM agents ORDER BY id")?;
+            .prepare("SELECT id, name, used_at, rights FROM agents ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
             Ok(Agent {
                 id: Some(row.get(0)?),
                 name: row.get(1)?,
                 used_at: row.get(2)?,
+                rights: rights(&row.get::<_, String>(3)?),
                 accounts: Vec::new(),
             })
         })?;
@@ -39,19 +49,19 @@ impl MailStore {
     pub fn add_agent(&mut self, agent: &Agent, key_hash: &str) -> Result<(), StoreError> {
         let tx = self.db.transaction()?;
         tx.execute(
-            "INSERT INTO agents(name, key_hash) VALUES (?1, ?2)",
-            [&agent.name, key_hash],
+            "INSERT INTO agents(name, key_hash, rights) VALUES (?1, ?2, ?3)",
+            [&agent.name, key_hash, word(agent.rights)],
         )?;
         allow(&tx, tx.last_insert_rowid(), &agent.accounts)?;
         Ok(tx.commit()?)
     }
 
-    /// Give an agent another name or other accounts. Its key stays.
+    /// Give an agent another name, other accounts or other rights. Its key stays.
     pub fn change_agent(&mut self, agent: &Agent) -> Result<(), StoreError> {
         let tx = self.db.transaction()?;
         let changed = tx.execute(
-            "UPDATE agents SET name = ?2 WHERE id = ?1",
-            params![agent.id, agent.name],
+            "UPDATE agents SET name = ?2, rights = ?3 WHERE id = ?1",
+            params![agent.id, agent.name, word(agent.rights)],
         )?;
         let id = agent.id.filter(|_| changed > 0);
         let id = id.ok_or(StoreError::Missing)?;
@@ -65,16 +75,23 @@ impl MailStore {
         Ok(())
     }
 
-    /// The accounts that the owner of this key may read now. `None` for an unknown key, and for
+    /// What the owner of this key may do now. `None` for an unknown key, and for
     /// everybody while agents are not let in at all.
-    pub fn agent_accounts(&self, key_hash: &str, now: i64) -> Result<Option<Vec<i64>>, StoreError> {
+    pub fn agent_access(&self, key_hash: &str, now: i64) -> Result<Option<Access>, StoreError> {
         if !self.settings()?.agents {
             return Ok(None);
         }
-        let sql = "SELECT id FROM agents WHERE key_hash = ?1";
+        let sql = "SELECT id, name, rights FROM agents WHERE key_hash = ?1";
         let mut stmt = self.db.prepare_cached(sql)?;
-        let agent = stmt.query_row([key_hash], |row| row.get(0)).optional()?;
-        let Some(agent) = agent else {
+        let agent = stmt.query_row([key_hash], |row| {
+            let access = Access {
+                name: row.get(1)?,
+                rights: rights(&row.get::<_, String>(2)?),
+                accounts: Vec::new(),
+            };
+            Ok((row.get(0)?, access))
+        });
+        let Some((agent, access)) = agent.optional()? else {
             return Ok(None);
         };
         self.db.execute(
@@ -82,7 +99,23 @@ impl MailStore {
              WHERE id = ?1 AND (used_at IS NULL OR abs(?2 - used_at) >= ?3)",
             [agent, now, MINUTE],
         )?;
-        self.accounts_of(agent).map(Some)
+        let accounts = self.accounts_of(agent)?;
+        Ok(Some(Access { accounts, ..access }))
+    }
+}
+
+fn word(rights: Rights) -> &'static str {
+    match rights {
+        Rights::Read => "read",
+        Rights::Organize => "organize",
+    }
+}
+
+/// The least, for a word of a later version.
+fn rights(word: &str) -> Rights {
+    match word {
+        "organize" => Rights::Organize,
+        _ => Rights::Read,
     }
 }
 
@@ -112,6 +145,11 @@ mod tests {
         store
     }
 
+    fn may(store: &MailStore, key: &str) -> Option<Vec<i64>> {
+        let access = store.agent_access(key, 0).unwrap();
+        access.map(|access| access.accounts)
+    }
+
     fn let_in(store: &MailStore, agents: bool) {
         let settings = Settings {
             agents,
@@ -138,24 +176,30 @@ mod tests {
                 "second",
             )
             .unwrap();
-        assert_eq!(store.agent_accounts("first", 0).unwrap(), None, "off");
+        assert_eq!(may(&store, "first"), None, "off");
         let_in(&store, true);
-        assert_eq!(store.agent_accounts("first", 0).unwrap(), Some(vec![2]));
-        assert_eq!(store.agent_accounts("second", 0).unwrap(), Some(vec![1, 2]));
-        assert_eq!(store.agent_accounts("third", 0).unwrap(), None);
-        assert_eq!(store.agent_accounts("", 0).unwrap(), None);
+        assert_eq!(may(&store, "first"), Some(vec![2]));
+        assert_eq!(may(&store, "second"), Some(vec![1, 2]));
+        assert_eq!(may(&store, "third"), None);
+        assert_eq!(may(&store, ""), None);
 
         let mut first = store.agents().unwrap().remove(0);
         (first.name, first.accounts) = ("Two".into(), vec![1]);
+        first.rights = Rights::Organize;
         store.change_agent(&first).unwrap();
         assert_eq!(store.agents().unwrap()[0], first);
-        assert_eq!(store.agent_accounts("first", 0).unwrap(), Some(vec![1]));
+        let rights = |key| store.agent_access(key, 0).unwrap().unwrap().rights;
+        assert_eq!(
+            ["first", "second"].map(rights),
+            [Rights::Organize, Rights::Read]
+        );
+        assert_eq!(may(&store, "first"), Some(vec![1]));
 
         store.delete_agent(first.id.unwrap()).unwrap();
-        assert_eq!(store.agent_accounts("first", 0).unwrap(), None);
+        assert_eq!(may(&store, "first"), None);
         assert!(store.change_agent(&first).is_err());
         let_in(&store, false);
-        assert_eq!(store.agent_accounts("second", 0).unwrap(), None);
+        assert_eq!(may(&store, "second"), None);
     }
 
     #[test]
@@ -179,7 +223,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert_eq!(store.agent_accounts("key", 0).unwrap(), Some(vec![1]));
+        assert_eq!(may(&store, "key"), Some(vec![1]));
     }
 
     #[test]
@@ -188,7 +232,7 @@ mod tests {
         let_in(&store, true);
         store.add_agent(&Agent::default(), "key").unwrap();
         let used = |at| {
-            store.agent_accounts("key", at).unwrap();
+            store.agent_access("key", at).unwrap();
             store.agents().unwrap()[0].used_at
         };
         assert_eq!([0, 59_999, 60_000].map(used), [0, 0, 60_000].map(Some));

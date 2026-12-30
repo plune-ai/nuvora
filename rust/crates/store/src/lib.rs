@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod agent_log;
 mod agents;
 mod apps;
 mod backup;
@@ -22,6 +23,8 @@ mod templates;
 mod threads;
 pub use accounts::{AccountSettings, AuthType, NewAccount};
 pub use actions::{Operation, QueuedOperation};
+pub use agent_log::{Before, Look};
+pub use agents::Access;
 pub use backup::{
     ATTACHMENTS, BackupError, DATABASE, back_up, finish_restore, move_profile, stage_restore,
 };
@@ -130,6 +133,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/025_contact_details.sql"),
     ),
     ("agents", include_str!("../migrations/026_agents.sql")),
+    ("agent_log", include_str!("../migrations/027_agent_log.sql")),
 ];
 /// The first ones, which a database of the earlier app has too.
 const LEGACY: usize = 17;
@@ -233,7 +237,7 @@ mod tests {
     #[test]
     fn applies_all_legacy_migrations_with_fts_enabled() {
         let store = fixture(Connection::open_in_memory().unwrap()).unwrap();
-        assert_eq!(verify_shipped_schema().unwrap(), 26);
+        assert_eq!(verify_shipped_schema().unwrap(), 27);
         let count: i64 = store.db.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name IN ('messages_fts', 'attachments_fts')",
             [],

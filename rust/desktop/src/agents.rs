@@ -1,12 +1,13 @@
-//! Programs of a person that may read their mail: who they are, and the way in for them. The rules
+//! Programs of a person that may work with their mail: who they are, and the way in for them. The rules
 //! of the way itself are in `nuvora-mcp`.
 
 use crate::{
-    commands::{Mail, now, text},
+    commands::{self, Mail, now, text},
     windows::Profile,
 };
-use nuvora_core::view::Agent;
+use nuvora_core::view::{Agent, Change, FlagChanges, LogEntry};
 use nuvora_mcp::{Answer, Got, Host, Need, Session};
+use nuvora_store::{Access, Before, MailStore, StoreError};
 use nuvora_sync::Engine;
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,7 +17,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
-use tauri::{State, async_runtime::JoinHandle};
+use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -32,7 +33,7 @@ pub struct Entrance(Mutex<Option<JoinHandle<()>>>);
 
 impl Entrance {
     /// Conversations that go on end by themselves: each question asks for the key again.
-    pub fn open(&self, engine: &Engine, profile: &Path, open: bool) {
+    pub fn open(&self, app: &AppHandle, profile: &Path, open: bool) {
         let mut task = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(task) = task.take() {
             task.abort();
@@ -40,7 +41,7 @@ impl Entrance {
         if !open {
             return;
         }
-        let (mail, profile) = (Arc::new(Reader(engine.clone())), profile.to_owned());
+        let (mail, profile) = (Arc::new(Door(app.clone())), profile.to_owned());
         *task = Some(tauri::async_runtime::spawn(async move {
             loop {
                 if let Err(error) = nuvora_mcp::listen(&profile, mail.clone()).await {
@@ -52,47 +53,177 @@ impl Entrance {
     }
 }
 
-struct Reader(Engine);
+struct Door(AppHandle);
 
-impl Host for Reader {
-    fn accounts(&self, key: &str) -> Option<Vec<i64>> {
-        let accounts = self
-            .0
-            .store(|store| store.agent_accounts(&hash(key), now()));
-        accounts.ok().flatten()
+impl Door {
+    fn engine(&self) -> Engine {
+        self.0.state::<Mail>().engine.clone()
+    }
+}
+
+impl Host for Door {
+    fn access(&self, key: &str) -> Option<Access> {
+        let access = |store: &mut MailStore| store.agent_access(&hash(key), now());
+        self.engine().store(access).ok().flatten()
     }
 
     fn answer(
         &self,
         session: &mut Session,
-        accounts: &[i64],
+        access: &Access,
         line: &str,
         got: Option<&Got>,
     ) -> Answer {
-        self.0
-            .store(|store| session.answer(store, accounts, line, got))
+        self.engine().store(|store| {
+            let answer = session.answer(store, access, line, got);
+            if let Some(look) = session.look()
+                && let Err(error) = store.note_look(&access.name, now(), look)
+            {
+                eprintln!("the log of agents: {error}");
+            }
+            answer
+        })
     }
 
-    async fn get(&self, need: Need) -> Got {
+    async fn get(&self, access: &Access, need: Need) -> Got {
+        let engine = self.engine();
         match need {
             Need::Text(message) => {
                 // The answer says that the text is not here.
-                if let Err(error) = self.0.fetch_body(message).await {
+                if let Err(error) = engine.fetch_body(message).await {
                     eprintln!("message {message}: {error}");
                 }
                 Got::Text
             }
             Need::Events { from, to } => {
-                let mut events = self.0.events_between(from, to).unwrap_or_default();
-                let accounts = self.0.store(|store| store.accounts()).unwrap_or_default();
+                let mut events = engine.events_between(from, to).unwrap_or_default();
+                let accounts = engine.store(|store| store.accounts()).unwrap_or_default();
                 for account in accounts {
                     // Nothing, without access to the calendar or without a network.
-                    let online = self.0.online_events(account.id, from, to).await;
+                    let online = engine.online_events(account.id, from, to).await;
                     events.extend(online.ok().flatten().unwrap_or_default());
                 }
                 Got::Events(events)
             }
+            Need::Change { messages, change } => {
+                let (app, agent) = (self.0.clone(), access.name.clone());
+                let work = move || organize(&app, &agent, &messages, &change);
+                let done = tauri::async_runtime::spawn_blocking(work).await;
+                let (count, problem) = done.unwrap_or_else(|error| (0, Some(error.to_string())));
+                Got::Changed { count, problem }
+            }
         }
+    }
+}
+
+/// Change messages as the interface does, and keep how they were. Returns how many changed, and
+/// why it stopped.
+fn organize(
+    app: &AppHandle,
+    agent: &str,
+    messages: &[i64],
+    change: &Change,
+) -> (usize, Option<String>) {
+    let mail = app.state::<Mail>();
+    let mut changed = Vec::new();
+    let mut work = || -> Result<()> {
+        for message in messages {
+            let before = mail.engine.store(|store| store.before(*message, change));
+            if let Some(before) = before.map_err(text)? {
+                apply(app, *message, change)?;
+                changed.push(before);
+            }
+        }
+        Ok(())
+    };
+    let mut problem = work().err();
+    if !changed.is_empty() {
+        let note = |store: &mut MailStore| store.note_change(agent, now(), change, &changed);
+        if let Err(error) = mail.engine.store(note) {
+            problem = Some(error.to_string());
+        }
+    }
+    (changed.len(), problem)
+}
+
+fn apply(app: &AppHandle, message: i64, change: &Change) -> Result<()> {
+    let (app, mail) = (app.clone(), app.state::<Mail>());
+    let flags = |seen, flagged| FlagChanges { seen, flagged };
+    match change {
+        Change::Read { on } => commands::set_flags(app, mail, message, flags(Some(*on), None)),
+        Change::Star { on } => commands::set_flags(app, mail, message, flags(None, Some(*on))),
+        Change::Label { name, on } => {
+            let op = if *on { "add" } else { "remove" };
+            commands::set_label(app, mail, message, name.clone(), op.into())
+        }
+        Change::Move { folder, .. } => {
+            commands::move_to_folder(app, mail, message, *folder).map(drop)
+        }
+        Change::Snooze { until } => commands::snooze(app, mail, message, *until),
+    }
+}
+
+/// Make a message again as it was. `false` when it is not where the agent has left it.
+fn put_back(app: &AppHandle, before: &Before, change: &Change) -> Result<bool> {
+    let mail = app.state::<Mail>();
+    let there = match change {
+        Change::Move { folder, .. } => Some(*folder),
+        _ => None,
+    };
+    let message = mail.engine.store(|store| store.after(before, there));
+    let Some(message) = message.map_err(text)? else {
+        // A move that the server does not know of yet.
+        let waits = there.is_some()
+            && commands::undo_move(app.clone(), mail, before.message, before.folder).is_ok();
+        return Ok(waits);
+    };
+    let back = match change {
+        Change::Read { on } => Change::Read { on: !on },
+        Change::Star { on } => Change::Star { on: !on },
+        Change::Label { name, on } => Change::Label {
+            name: name.clone(),
+            on: !on,
+        },
+        Change::Move { .. } => Change::Move {
+            folder: before.folder,
+            name: String::new(),
+        },
+        Change::Snooze { .. } => Change::Snooze {
+            until: before.snoozed.filter(|until| *until > now()),
+        },
+    };
+    Ok(apply(app, message, &back).is_ok())
+}
+
+/// What agents did, the newest first.
+#[tauri::command(async)]
+pub fn agent_log(mail: State<'_, Mail>) -> Result<Vec<LogEntry>> {
+    let log = mail.engine.store(|store| store.agent_log(now()));
+    log.map_err(text)
+}
+
+/// Take back what one line of the log says.
+#[tauri::command(async)]
+pub fn undo_agent(app: AppHandle, mail: State<'_, Mail>, id: i64) -> Result<()> {
+    let changed = mail.engine.store(|store| store.changed_by(id));
+    let Some((change, messages)) = changed.map_err(text)? else {
+        return Ok(());
+    };
+    let all = messages.len();
+    let mut left = Vec::new();
+    for before in messages {
+        if !put_back(&app, &before, &change)? {
+            left.push(before);
+        }
+    }
+    let noted = mail.engine.store(|store| store.note_undone(id, &left));
+    noted.map_err(text)?;
+    match left.len() {
+        0 => Ok(()),
+        left => Err(format!(
+            "{left} of {all} messages could not be put back. They have been moved or deleted, or \
+             the new folder is not synchronized yet."
+        )),
     }
 }
 
@@ -123,17 +254,19 @@ fn connection(program: &Path, profile: Option<&str>, key: &str) -> String {
     )
 }
 
-/// Whether agents are let in, and all of them.
+/// Whether agents are let in, all of them, and whether there is something in their log.
 #[tauri::command(async)]
-pub fn agents(mail: State<'_, Mail>) -> Result<(bool, Vec<Agent>)> {
+pub fn agents(mail: State<'_, Mail>) -> Result<(bool, Vec<Agent>, bool)> {
     let known = mail.engine.store(|store| {
-        Ok::<_, nuvora_store::StoreError>((store.settings()?.agents, store.agents()?))
+        let logged = !store.agent_log(now())?.is_empty();
+        Ok::<_, StoreError>((store.settings()?.agents, store.agents()?, logged))
     });
     known.map_err(text)
 }
 
 #[tauri::command(async)]
 pub fn allow_agents(
+    app: AppHandle,
     mail: State<'_, Mail>,
     entrance: State<'_, Entrance>,
     profile: State<'_, Profile>,
@@ -145,7 +278,7 @@ pub fn allow_agents(
         store.save_settings(&settings)
     });
     saved.map_err(text)?;
-    entrance.open(&mail.engine, &profile.0, on);
+    entrance.open(&app, &profile.0, on);
     Ok(())
 }
 

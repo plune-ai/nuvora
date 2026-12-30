@@ -3380,6 +3380,20 @@ label + .templates__hint {
   accent-color: var(--nv-action-solid);
 }
 
+.agents__rights {
+  flex: none;
+}
+
+.agents__undone {
+  padding: 2px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
 .agents__settings {
   flex: none;
   margin: 0;
@@ -3514,6 +3528,10 @@ label + .templates__hint {
   .agents__accounts {
     justify-content: flex-start;
     max-width: none;
+  }
+
+  .agents__rights {
+    align-self: flex-start;
   }
 
   .settings .rules__row {

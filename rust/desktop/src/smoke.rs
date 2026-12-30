@@ -8,6 +8,7 @@ use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
 use nuvora_conformance::{FakeAi, FakeImap, FakePop3, FakeSmtp, events, whole};
 use nuvora_net::Tls;
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     error::Error,
@@ -245,13 +246,13 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
 /// Start what the settings of an agent name, and ask as an agent does. It was let in when there
 /// was one account; the one that came later is not for it.
 fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
-    let settings: serde_json::Value = serde_json::from_str(settings)?;
+    let settings: Value = serde_json::from_str(settings)?;
     let own = &settings["nuvora"];
     let key = own["env"]["NUVORA_KEY"].as_str().ok_or("no key")?;
     if holds(profile, key.as_bytes()) {
         return Err("its key is in a file".into());
     }
-    let ask = |key: &str| -> Result<String, Box<dyn Error>> {
+    let ask = |key: &str, tool: &str, given: Value| -> Result<Value, Box<dyn Error>> {
         let mut relay = Command::new(own["command"].as_str().ok_or("no command")?)
             .arg(own["args"][0].as_str().ok_or("no argument")?)
             .env("NUVORA_KEY", key)
@@ -262,23 +263,42 @@ fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
         let lines = [
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}"#,
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_accounts","arguments":{}}}"#,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": { "name": tool, "arguments": given },
+            })
+            .to_string(),
         ];
         let mut input = relay.stdin.take().ok_or("no input")?;
         // With a wrong key it may be gone before it has read everything.
         let _ = writeln!(input, "{}", lines.join("\n"));
         drop(input);
-        Ok(String::from_utf8(relay.wait_with_output()?.stdout)?)
+        let output = String::from_utf8(relay.wait_with_output()?.stdout)?;
+        let Some(last) = output.lines().last() else {
+            return Ok(Value::Null);
+        };
+        let last: Value = serde_json::from_str(last)?;
+        let text = &last["result"]["content"][0]["text"];
+        let text = text.as_str().ok_or_else(|| last.to_string())?;
+        Ok(serde_json::from_str(text).map_err(|_| text)?)
     };
-    let answer = ask(key)?;
+    let answer = ask(key, "list_accounts", json!({}))?.to_string();
     if !answer.contains("me@example.test") || answer.contains("old@example.test") {
         return Err(format!("it was told {answer:?}").into());
     }
-    let answer = ask(&format!("nva_{}", "0".repeat(64)))?;
-    if answer.contains("example.test") {
+    let wrong = format!("nva_{}", "0".repeat(64));
+    if !ask(&wrong, "list_accounts", json!({}))?.is_null() {
         return Err("a wrong key was let in".into());
     }
-    Ok(())
+    // The second launch takes this back.
+    let found = ask(key, "search_mail", json!({ "query": "layout" }))?;
+    let given = json!({ "messages": [found["messages"][0]["id"]], "as": "unstarred" });
+    match ask(key, "mark_messages", given)?["changed"].as_i64() {
+        Some(1) => Ok(()),
+        other => Err(format!("it changed {other:?} messages").into()),
+    }
 }
 
 /// Whether some file in `folder` has these bytes. A file that is in use elsewhere is left out.

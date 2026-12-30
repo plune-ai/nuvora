@@ -1,11 +1,11 @@
 //! What an agent gets, line by line.
 
 use nuvora_core::{
-    Address, Envelope, Headers, Mailbox, ServerConfig,
-    view::{CalendarEvent, EventSource, OnlineCalendar},
+    Address, Envelope, FolderRole, Headers, Mailbox, ServerConfig,
+    view::{CalendarEvent, Change, EventSource, OnlineCalendar, Rights},
 };
 use nuvora_mcp::{Answer, Got, Need, Session};
-use nuvora_store::{AuthType, Body, FolderState, MailStore, NewAccount};
+use nuvora_store::{Access, AuthType, Body, FolderState, Look, MailStore, NewAccount};
 use serde_json::{Value, json};
 
 const DAY: i64 = 86_400_000;
@@ -74,6 +74,7 @@ fn world(count: u32) -> World {
 
 /// An agent of the newest revision that may read the first account only.
 struct Agent {
+    rights: Rights,
     world: World,
     session: Session,
 }
@@ -81,12 +82,20 @@ struct Agent {
 impl Agent {
     fn new(count: u32) -> Self {
         let (world, session) = (world(count), Session::default());
-        Self { world, session }
+        Self {
+            rights: Rights::Read,
+            world,
+            session,
+        }
     }
 
     fn line(&mut self, line: &str, got: Option<&Got>) -> Answer {
-        let accounts = &self.world.accounts[..1];
-        self.session.answer(&self.world.store, accounts, line, got)
+        let access = Access {
+            name: "One".into(),
+            accounts: self.world.accounts[..1].to_vec(),
+            rights: self.rights,
+        };
+        self.session.answer(&self.world.store, &access, line, got)
     }
 
     fn send(&mut self, request: &Value) -> Value {
@@ -372,4 +381,146 @@ fn the_calendar_has_only_what_is_allowed() {
         let given = json!({ "from": from, "to": to });
         assert!(agent.call("list_events", given).is_err(), "{from} {to}");
     }
+}
+
+#[test]
+fn an_agent_that_only_reads_is_not_told_of_more() {
+    let mut agent = Agent::new(1);
+    let given = json!({ "messages": ["message-1"], "as": "read" });
+    let answer = agent.ask(
+        "tools/call",
+        json!({ "name": "mark_messages", "arguments": given }),
+    );
+    assert_eq!(answer["error"]["message"], "Unknown tool: mark_messages");
+    agent.rights = Rights::Organize;
+    let list = agent.ask("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 11);
+    for tool in &tools[7..] {
+        assert_eq!(tool["annotations"]["readOnlyHint"], false);
+        assert_eq!(tool["inputSchema"]["required"][0], "messages");
+    }
+}
+
+#[test]
+fn an_agent_may_organize_what_it_sees() {
+    let mut agent = Agent::new(3);
+    agent.rights = Rights::Organize;
+    let name = |id: i64| format!("message-{id}");
+    let (own, foreign) = (agent.world.mail[0].clone(), agent.world.mail[1][0]);
+    let mut folder = |account: usize, name: &str, role| {
+        let folder = Mailbox {
+            name: name.into(),
+            role,
+        };
+        let state = FolderState {
+            uid_validity: 7,
+            uid_next: 1,
+            highest_modseq: None,
+        };
+        let account = agent.world.accounts[account];
+        let store = &mut agent.world.store;
+        store
+            .begin_folder_sweep(account, &folder, state)
+            .unwrap()
+            .id
+    };
+    let receipts = folder(0, "Receipts", None);
+    let trash = folder(0, "Trash", Some(FolderRole::Trash));
+    let theirs = folder(1, "Receipts", None);
+
+    let given = json!({ "messages": [name(own[0]), name(own[1]), name(own[0])], "as": "unread" });
+    let line = tool_line("mark_messages", &given);
+    let change = Change::Read { on: false };
+    let messages = own[..2].to_vec();
+    assert_eq!(
+        agent.line(&line, None),
+        Answer::Need(Need::Change { messages, change })
+    );
+    let got = Got::Changed {
+        count: 1,
+        problem: None,
+    };
+    let Answer::Line(answer) = agent.line(&line, Some(&got)) else {
+        panic!("no answer");
+    };
+    assert!(answer.contains(r#"\"changed\":1"#), "{answer}");
+    assert_eq!(agent.session.look(), None);
+
+    let to =
+        |folder: i64| json!({ "messages": [name(own[0])], "folder": format!("folder-{folder}") });
+    assert_eq!(
+        agent.line(&tool_line("move_messages", &to(receipts)), None),
+        Answer::Need(Need::Change {
+            messages: vec![own[0]],
+            change: Change::Move {
+                folder: receipts,
+                name: "Receipts".into(),
+            },
+        })
+    );
+    let mut refused = |tool: &str, given: Value| agent.call(tool, given).unwrap_err();
+    assert_eq!(
+        refused("move_messages", to(trash)),
+        "You may not delete mail."
+    );
+    let nowhere = refused("move_messages", to(theirs));
+    assert!(
+        nowhere.ends_with(&format!("has no folder-{theirs}.")),
+        "{nowhere}"
+    );
+    assert_eq!(
+        refused(
+            "mark_messages",
+            json!({ "messages": [name(own[0]), name(foreign)], "as": "read" })
+        ),
+        format!("There is no message-{foreign}.")
+    );
+    let many = vec![name(own[0]); 101];
+    for (tool, given) in [
+        ("mark_messages", json!({ "messages": [], "as": "read" })),
+        ("mark_messages", json!({ "messages": many, "as": "read" })),
+        (
+            "mark_messages",
+            json!({ "messages": [name(own[0])], "as": "gone" }),
+        ),
+        (
+            "label_messages",
+            json!({ "messages": [name(own[0])], "label": "Work" }),
+        ),
+        (
+            "snooze_messages",
+            json!({ "messages": [name(own[0])], "until": "2020-01-01T09:00" }),
+        ),
+        (
+            "snooze_messages",
+            json!({ "messages": [name(own[0])], "until": "tomorrow" }),
+        ),
+    ] {
+        refused(tool, given);
+    }
+}
+
+#[test]
+fn the_log_hears_how_an_agent_looks() {
+    let mut agent = Agent::new(1);
+    let id = format!("message-{}", agent.world.mail[0][0]);
+    agent
+        .call("search_mail", json!({ "query": " letter " }))
+        .unwrap();
+    assert_eq!(agent.session.look(), Some(Look::Search("letter".into())));
+    agent
+        .call("search_mail", json!({ "query": "x", "cursor": "?" }))
+        .unwrap_err();
+    assert_eq!(agent.session.look(), None);
+    agent.call("list_mail", json!({})).unwrap();
+    assert_eq!(agent.session.look(), Some(Look::Lists));
+    let line = tool_line("read_message", &json!({ "message": id }));
+    assert_eq!(
+        agent.line(&line, None),
+        Answer::Need(Need::Text(agent.world.mail[0][0]))
+    );
+    assert_eq!(agent.session.look(), None);
+    agent.line(&line, Some(&Got::Text));
+    assert_eq!(agent.session.look(), Some(Look::Message));
 }

@@ -9,8 +9,8 @@ mod tools;
 
 pub use door::{Host, listen, relay};
 
-use nuvora_core::view::CalendarEvent;
-use nuvora_store::MailStore;
+use nuvora_core::view::{CalendarEvent, Change};
+use nuvora_store::{Access, Look, MailStore};
 use serde_json::{Map, Value, json};
 use tools::Outcome;
 
@@ -42,13 +42,15 @@ pub enum Answer {
     Need(Need),
 }
 
-/// What is not in the store.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// What cannot be had from the store alone.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Need {
     /// The text of this message, from its server into the store.
     Text(i64),
     /// All events that touch the time between the two, each date of a series for itself.
     Events { from: i64, to: i64 },
+    /// Change these messages. The agent may do it.
+    Change { messages: Vec<i64>, change: Change },
 }
 
 /// What came of it.
@@ -57,6 +59,12 @@ pub enum Got {
     /// The text is in the store now, if it could be had.
     Text,
     Events(Vec<CalendarEvent>),
+    Changed {
+        /// How many were not so before.
+        count: usize,
+        /// Why it is not all of them.
+        problem: Option<String>,
+    },
 }
 
 struct Problem {
@@ -79,15 +87,21 @@ fn problem(code: i64, message: impl Into<String>) -> Problem {
 pub struct Session {
     /// It has begun with `initialize`, so its requests do not say their version.
     older: bool,
+    look: Option<Look>,
 }
 
 impl Session {
-    /// Answer a line. The agent gets nothing but the mail of `accounts`, and cannot tell a message
+    /// How the agent has looked into the mail with the last answer, for the log.
+    pub fn look(&mut self) -> Option<Look> {
+        self.look.take()
+    }
+
+    /// Answer a line. The agent gets nothing but the mail of its accounts, and cannot tell a message
     /// of another account from one that does not exist.
     pub fn answer(
         &mut self,
         store: &MailStore,
-        accounts: &[i64],
+        access: &Access,
         line: &str,
         got: Option<&Got>,
     ) -> Answer {
@@ -108,7 +122,7 @@ impl Session {
         }
         let none = Map::new();
         let params = request.get("params").and_then(Value::as_object);
-        match self.result(store, accounts, method, params.unwrap_or(&none), got) {
+        match self.result(store, access, method, params.unwrap_or(&none), got) {
             Ok(Outcome::Done(result)) => {
                 Answer::Line(json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string())
             }
@@ -120,7 +134,7 @@ impl Session {
     fn result(
         &mut self,
         store: &MailStore,
-        accounts: &[i64],
+        access: &Access,
         method: &str,
         params: &Map<String, Value>,
         got: Option<&Got>,
@@ -164,7 +178,7 @@ impl Session {
             }))),
             "tools/list" => Ok(Outcome::Done(json!({
                 "resultType": "complete",
-                "tools": tools::list(),
+                "tools": tools::list(access.rights),
                 // What an agent may do can change at any time.
                 "ttlMs": 0,
                 "cacheScope": "private",
@@ -174,12 +188,16 @@ impl Session {
                 let name = name.unwrap_or_default();
                 let given = params.get("arguments").cloned();
                 let given = given.unwrap_or_else(|| json!({}));
-                let answer = tools::call(store, accounts, name, given, got);
+                let look = tools::look(name, &given);
+                let answer = tools::call(store, access, name, given, got);
                 let answer = answer
                     .ok_or_else(|| problem(INVALID_PARAMS, format!("Unknown tool: {name}")))?;
                 let (text, failed) = match answer {
                     Ok(Outcome::Need(need)) => return Ok(Outcome::Need(need)),
-                    Ok(Outcome::Done(found)) => (found.to_string(), false),
+                    Ok(Outcome::Done(found)) => {
+                        self.look = look;
+                        (found.to_string(), false)
+                    }
                     Err(why) => (why, true),
                 };
                 Ok(Outcome::Done(json!({

@@ -5,7 +5,7 @@ use nuvora_core::{
     view::{
         Agent, AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit,
         Autoconfig, CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported,
-        InboxRow, Invitation, Lane, MailAccount, ManualAccount, MessageBody, PickedFile,
+        InboxRow, Invitation, Lane, LogEntry, MailAccount, ManualAccount, MessageBody, PickedFile,
         ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature, Template,
         UnsentSend, WebApp,
     },
@@ -614,8 +614,8 @@ pub async fn save_settings(settings: Settings) -> Answer<()> {
     call("save_settings", arguments).await
 }
 
-/// Whether agents are let in, and all of them.
-pub async fn agents() -> Answer<(bool, Vec<Agent>)> {
+/// Whether agents are let in, all of them, and whether there is something in their log.
+pub async fn agents() -> Answer<(bool, Vec<Agent>, bool)> {
     call("agents", Arguments::default()).await
 }
 
@@ -648,6 +648,20 @@ pub async fn remove_agent(id: i64) -> Answer<()> {
         ..Arguments::default()
     };
     call("remove_agent", arguments).await
+}
+
+/// What agents did, the newest first.
+pub async fn agent_log() -> Answer<Vec<LogEntry>> {
+    call("agent_log", Arguments::default()).await
+}
+
+/// Take back what one line of the log says.
+pub async fn undo_agent(id: i64) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        ..Arguments::default()
+    };
+    call("undo_agent", arguments).await
 }
 
 /// Put text on the clipboard. `false` when the web view does not allow it.

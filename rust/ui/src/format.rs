@@ -65,11 +65,11 @@ impl Local {
         }
     }
 
-    fn time(self) -> String {
+    pub fn time(self) -> String {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
-    fn day_month(self) -> String {
+    pub fn day_month(self) -> String {
         let month = MONTHS.get(self.month as usize).unwrap_or(&"");
         format!("{} {month}", self.day)
     }

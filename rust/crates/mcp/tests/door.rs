@@ -1,7 +1,7 @@
 //! An agent, the relay and the app, over the real pipe or socket of the system.
 
 use nuvora_mcp::{Answer, Got, Host, Need, Session, listen, relay};
-use nuvora_store::MailStore;
+use nuvora_store::{Access, MailStore};
 use std::{
     io::ErrorKind,
     path::PathBuf,
@@ -20,24 +20,24 @@ struct App {
 }
 
 impl Host for App {
-    fn accounts(&self, key: &str) -> Option<Vec<i64>> {
-        (key == KEY && *self.known.lock().unwrap()).then(Vec::new)
+    fn access(&self, key: &str) -> Option<Access> {
+        (key == KEY && *self.known.lock().unwrap()).then(Access::default)
     }
 
     fn answer(
         &self,
         session: &mut Session,
-        accounts: &[i64],
+        access: &Access,
         line: &str,
         got: Option<&Got>,
     ) -> Answer {
         if line == "fetch" && got.is_none() {
             return Answer::Need(Need::Text(7));
         }
-        session.answer(&self.store.lock().unwrap(), accounts, line, got)
+        session.answer(&self.store.lock().unwrap(), access, line, got)
     }
 
-    async fn get(&self, need: Need) -> Got {
+    async fn get(&self, _: &Access, need: Need) -> Got {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if let Need::Text(message) = need {
             self.fetched.lock().unwrap().push(message);
