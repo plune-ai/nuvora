@@ -309,11 +309,12 @@ pub fn bytes(size: i64) -> String {
     }
     let mut value = size as f64 / 1024.0;
     let mut unit = 0;
-    while value >= 1024.0 && unit < 3 {
+    // As it will be shown: 1023.9 KB would say 1024.
+    while value.round() >= 1024.0 && unit < 3 {
         value /= 1024.0;
         unit += 1;
     }
-    let digits = usize::from(value < 10.0);
+    let digits = usize::from((value * 10.0).round() < 100.0);
     format!("{value:.digits$} {}", ["KB", "MB", "GB", "TB"][unit])
 }
 
@@ -605,6 +606,8 @@ mod tests {
     fn sizes_and_colours_match_the_react_interface() {
         let sizes = [820, 4301, 13 * 1024 * 1024].map(bytes);
         assert_eq!(sizes, ["820 B", "4.2 KB", "13 MB"]);
+        let borders = [1023, 10_188, 10_239, 10_240, 1_048_575].map(bytes);
+        assert_eq!(borders, ["1023 B", "9.9 KB", "10 KB", "10 KB", "1.0 MB"]);
         assert_eq!(account_colour(8), "background: var(--nv-account-1)");
         assert_eq!(account_colour(1), "background: var(--nv-account-2)");
         // The JavaScript hash of this name leaves 1.
