@@ -217,7 +217,14 @@ fn title(app: &AppHandle, message: i64) -> Result<String, String> {
         .store(|store| store.message_row(message))
         .map_err(text)?;
     let row = row.ok_or("The message is not here any more.")?;
-    Ok(row.subject.unwrap_or_else(|| "(no subject)".into()))
+    Ok(heading(row.subject.as_deref()).into())
+}
+
+/// The subject, or what stands in its place.
+fn heading(subject: Option<&str>) -> &str {
+    subject
+        .filter(|subject| !subject.trim().is_empty())
+        .unwrap_or("(no subject)")
 }
 
 /// The page for the printer. Only its own window gets it.
@@ -257,7 +264,7 @@ fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, Strin
         Some(html) => nuvora_mime::sanitize_html(&html),
         None => format!("<pre>{}</pre>", escape(&message.text.unwrap_or_default())),
     };
-    let subject = escape(message.subject.as_deref().unwrap_or("(no subject)"));
+    let subject = escape(heading(message.subject.as_deref()));
     let people = |people: Vec<Address>| {
         let people = people.into_iter().map(|person| match person.name {
             Some(name) => format!("{name} <{}>", person.address),
@@ -363,10 +370,12 @@ mod tests {
 
         let mut bare = message(Some(" "));
         bare.to.clear();
+        bare.subject = Some(" ".into());
         bare.date = None;
         let (policy, page) = paper(bare, true, TimeZone::UTC);
         assert!(policy.contains("img-src data: https:;"));
         assert!(page.contains("&lt;ann@example.test></p>"));
+        assert!(page.contains("<h1>(no subject)</h1>"));
         assert!(page.ends_with("<pre>One\nTwo &lt;i></pre>"));
     }
 
