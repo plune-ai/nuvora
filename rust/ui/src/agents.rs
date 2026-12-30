@@ -21,8 +21,8 @@ fn rights_text(rights: Rights) -> (&'static str, &'static str) {
         ),
         Rights::Organize => (
             "Organize",
-            "Read and search, mark, label, move, archive, snooze, and save drafts. No deleting, \
-             no sending.",
+            "Read and search, mark, label, move, archive, snooze, save drafts, and add events. \
+             No deleting, no sending.",
         ),
         Rights::Everything => (
             "Everything",
@@ -44,6 +44,7 @@ fn deed_text(deed: &Deed) -> String {
     let (change, count) = match deed {
         Deed::Changed { change, count } => (change, messages(*count)),
         Deed::Drafted { subject } => return format!("Saved a draft: {subject}"),
+        Deed::Planned { title, .. } => return format!("Added an event: {title}"),
         Deed::Asked { subject, reply } => {
             let reply = match reply {
                 Permission::Send => "You allowed it.",
@@ -594,6 +595,11 @@ mod tests {
             deed_text(&asked),
             "Asked to send “Re: Studio visit”. You did not allow it."
         );
+        let planned = Deed::Planned {
+            title: "Studio visit".into(),
+            start: 0,
+        };
+        assert_eq!(deed_text(&planned), "Added an event: Studio visit");
         let changed = |change, count| deed_text(&Deed::Changed { change, count });
         assert_eq!(
             changed(Change::Read { on: true }, 3),

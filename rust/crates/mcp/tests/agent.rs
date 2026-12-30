@@ -395,7 +395,7 @@ fn an_agent_that_only_reads_is_not_told_of_more() {
     agent.rights = Rights::Organize;
     let list = agent.ask("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 13);
     for tool in &tools[7..11] {
         assert_eq!(tool["annotations"]["readOnlyHint"], false);
         assert_eq!(tool["inputSchema"]["required"][0], "messages");
@@ -526,6 +526,49 @@ fn the_log_hears_how_an_agent_looks() {
 }
 
 #[test]
+fn an_agent_may_add_an_event_for_nobody_else() {
+    let mut agent = Agent::new(1);
+    let plan =
+        |start: &str, end: &str| json!({ "title": " Studio\nvisit ", "start": start, "end": end });
+    let params = json!({ "name": "add_event", "arguments": plan("2027-01-06", "2027-01-06") });
+    let unknown = agent.ask("tools/call", params);
+    assert_eq!(unknown["error"]["message"], "Unknown tool: add_event");
+
+    agent.rights = Rights::Organize;
+    let mut asked = |given: &Value| match agent.line(&tool_line("add_event", given), None) {
+        Answer::Need(Need::Event(event)) => *event,
+        other => panic!("{other:?}"),
+    };
+    let one = asked(&plan("2027-01-06T10:00:00Z", "2027-01-06T11:00:00Z"));
+    assert_eq!((one.title.as_str(), one.all_day), ("Studio visit", false));
+    assert_eq!(one.end - one.start, 3_600_000);
+    let days = asked(&plan("2027-01-06", "2027-01-07"));
+    assert!(days.all_day);
+    assert_eq!(days.end - days.start, 2 * 86_400_000, "the last day too");
+
+    let account = agent.world.accounts[0];
+    assert_eq!((one.account_id, days.account_id), (account, account));
+    let mut foreign = plan("2027-01-06", "2027-01-06");
+    foreign["account"] = json!(format!("account-{}", agent.world.accounts[1]));
+    let mut guests = plan("2027-01-06", "2027-01-06");
+    guests["guests"] = json!(["bob@example.test"]);
+    for (why, given) in [
+        ("not its account", foreign),
+        ("guests", guests),
+        ("backwards", plan("2027-01-07", "2027-01-06")),
+        ("backwards", plan("2027-01-06T11:00", "2027-01-06T10:00")),
+        ("a day and a time", plan("2027-01-06", "2027-01-06T10:00")),
+        ("no day", plan("tomorrow", "tomorrow")),
+        (
+            "no title",
+            json!({ "title": " ", "start": "2027-01-06", "end": "2027-01-06" }),
+        ),
+    ] {
+        assert!(agent.call("add_event", given).is_err(), "{why}");
+    }
+}
+
+#[test]
 fn an_agent_writes_drafts_and_asks_to_send() {
     let mut agent = Agent::new(1);
     let own = agent.world.mail[0][0];
@@ -553,7 +596,7 @@ fn an_agent_writes_drafts_and_asks_to_send() {
 
     agent.rights = Rights::Everything;
     let list = agent.ask("tools/list", json!({}));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 14);
     let line = tool_line("send_message", &reply);
     assert_eq!(
         agent.line(&line, None),

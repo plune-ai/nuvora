@@ -443,6 +443,7 @@ pub fn App() -> impl IntoView {
     host::on("sync:progress", move |_: IgnoredAny| mail.refresh());
     host::on("mail:unsnoozed", move |_: IgnoredAny| mail.refresh());
     host::on("outbox:changed", move |_: IgnoredAny| mail.refresh());
+    host::on("calendar:changed", move |()| mail.events.notify());
     host::on("app:unread", move |unread: AppUnread| {
         mail.app_unread.update(|all| {
             all.insert(unread.app_id, unread.count);

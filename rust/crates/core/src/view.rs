@@ -707,6 +707,11 @@ pub enum Deed {
     Drafted {
         subject: String,
     },
+    /// It has put an event into the calendar.
+    Planned {
+        title: String,
+        start: i64,
+    },
     /// It wanted to send a message, and this is what the person said.
     Asked {
         subject: String,

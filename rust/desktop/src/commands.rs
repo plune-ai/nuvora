@@ -1127,7 +1127,7 @@ pub fn open_event(link: String) -> Result<()> {
 
 #[tauri::command(async)]
 pub fn save_event(mail: State<'_, Mail>, event: CalendarEvent) -> Result<()> {
-    mail.engine.change_event(&event).map_err(text)
+    mail.engine.change_event(&event).map(drop).map_err(text)
 }
 
 #[tauri::command(async)]

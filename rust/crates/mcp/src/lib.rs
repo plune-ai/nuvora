@@ -56,6 +56,8 @@ pub enum Need {
     Change { messages: Vec<i64>, change: Change },
     /// Keep this message as a draft. The agent may do it.
     Draft(Box<Written>),
+    /// Put this event into the calendar on this computer. The agent may do it.
+    Event(Box<CalendarEvent>),
     /// Ask the person whether this message may be sent.
     Send(Box<Written>),
 }
@@ -75,7 +77,7 @@ pub enum Got {
     /// The text is in the store now, if it could be had.
     Text,
     Events(Vec<CalendarEvent>),
-    /// What became of a written message, and what the agent should know about that.
+    /// What became of a written message or a new event, and what the agent should know about that.
     Written {
         state: &'static str,
         note: Option<String>,

@@ -20,7 +20,7 @@ pub enum Look {
     Message,
 }
 
-/// A message before an agent changed it.
+/// A message before an agent changed it, or the number of an event that it has added.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Before {
     pub message: i64,
@@ -32,6 +32,17 @@ pub struct Before {
 }
 
 impl Before {
+    /// There was nothing before a new event either.
+    pub fn event(account: i64, id: i64) -> Self {
+        Self {
+            message: id,
+            header: None,
+            account,
+            folder: 0,
+            snoozed: None,
+        }
+    }
+
     /// There was nothing before a draft: taken back, it is gone.
     pub fn draft(account: i64, header: String) -> Self {
         Self {

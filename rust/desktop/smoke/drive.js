@@ -633,6 +633,8 @@
     await until('what it looked for', () => named('.agents__row span', 'Searched for “layout”'))
     await click('the way back', () => one('[aria-label="Undo: Took the star off 1 message"]'))
     await until('the line to be undone', () => one('.agents__undone'))
+    await click('the event of the agent', () => one('[aria-label="Undo: Added an event: Smoke plan"]:enabled'))
+    await until('the event to be gone', () => all('.agents__undone').length === 2)
     one('.agents__back').click()
     await until('the list of agents', () => one('.agents__log'))
     await closeSettings()

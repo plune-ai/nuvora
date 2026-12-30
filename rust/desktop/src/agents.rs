@@ -7,7 +7,7 @@ use crate::{
 };
 use nuvora_core::{
     Address,
-    view::{Agent, Change, Deed, FlagChanges, LogEntry, Permission, Question},
+    view::{Agent, CalendarEvent, Change, Deed, FlagChanges, LogEntry, Permission, Question},
 };
 use nuvora_mcp::{Answer, Got, Host, Need, Session, Written};
 use nuvora_store::{Access, Before, MailStore, StoreError};
@@ -135,6 +135,16 @@ impl Host for Door {
                     note: Some(why),
                 },
             },
+            Need::Event(event) => match self.plan(&access.name, &event) {
+                Ok(()) => Got::Written {
+                    state: "added",
+                    note: None,
+                },
+                Err(why) => Got::Written {
+                    state: "not added",
+                    note: Some(why),
+                },
+            },
             Need::Send(written) => self.ask(&access.name, *written).await,
             Need::Change { messages, change } => {
                 let (app, agent) = (self.0.clone(), access.name.clone());
@@ -166,6 +176,26 @@ impl Door {
         let before = [Before::draft(account, id)];
         let note = |store: &mut MailStore| store.note_deed(agent, now(), &deed, Some(&before));
         engine.store(note).map_err(text)
+    }
+
+    fn plan(&self, agent: &str, event: &CalendarEvent) -> Result<()> {
+        let engine = self.engine();
+        let id = engine.change_event(event).map_err(text)?;
+        let deed = Deed::Planned {
+            title: event.title.clone(),
+            start: event.start,
+        };
+        let before = [Before::event(event.account_id, id)];
+        let noted = engine.store(|store| {
+            let noted = store.note_deed(agent, now(), &deed, Some(&before));
+            if noted.is_err() {
+                // What the person cannot take back is not done.
+                store.delete_event(id)?;
+            }
+            noted
+        });
+        crate::events::emit(&self.0, "calendar:changed", ());
+        noted.map_err(text)
     }
 
     /// Show the message to the person, and wait a while for what they say.
@@ -399,6 +429,25 @@ pub async fn undo_agent(app: AppHandle, mail: State<'_, Mail>, id: i64) -> Resul
             }
             let noted = mail.engine.store(|store| store.note_undone(id, &[]));
             return noted.map_err(text);
+        }
+        Deed::Planned { title, start } => {
+            let taken = mail.engine.store(|store| {
+                for before in &messages {
+                    // The number of a deleted event can belong to another one by now.
+                    let event = store.event(before.message)?;
+                    let same = event.is_some_and(|one| one.title == title && one.start == start);
+                    if !same {
+                        return Ok(false);
+                    }
+                    store.delete_event(before.message)?;
+                }
+                store.note_undone(id, &[]).map(|()| true)
+            });
+            if !taken.map_err(text)? {
+                return Err("The event is not there any more, or it has been changed.".into());
+            }
+            crate::events::emit(&app, "calendar:changed", ());
+            return Ok(());
         }
         Deed::Looked { .. } | Deed::Asked { .. } => return Ok(()),
     };
