@@ -123,6 +123,29 @@ pub struct AttachmentPart {
     pub inline: bool,
 }
 
+/// The subject without the `known` words before it: `Re:`, `Re[2]:` and the like.
+pub fn without_prefixes<'a>(subject: &'a str, known: &[&str]) -> &'a str {
+    let mut rest = subject.trim();
+    while let Some((prefix, tail)) = rest.split_once(':') {
+        let prefix = prefix.trim_end();
+        let word = match prefix.split_once('[') {
+            Some((word, count))
+                if count.strip_suffix(']').is_some_and(|digits| {
+                    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+                }) =>
+            {
+                word
+            }
+            _ => prefix,
+        };
+        if !known.iter().any(|known| word.eq_ignore_ascii_case(known)) {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    rest
+}
+
 /// Everything a list row needs, without the body.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Envelope {

@@ -4,6 +4,7 @@
 use nuvora_core::{
     Address, ComposedAttachment, ComposedMessage, StoredDraft,
     view::{PickedFile, ReplyContext, Signature, UnsentSend},
+    without_prefixes,
 };
 
 const PARTIAL: &str = "The mail server did not answer, so other recipients may be missing. Check \
@@ -64,12 +65,12 @@ impl Draft {
         draft.note = (original.partial && reply == Reply::All).then_some(PARTIAL);
         let subject = original.subject.as_deref().unwrap_or("").trim();
         if reply == Reply::Forward {
-            let subject = without_prefix(subject, &["fwd:", "fw:", "forward:"]);
+            let subject = without_prefixes(subject, &FORWARDS);
             draft.subject = format!("Fwd: {subject}");
             draft.body = forwarded(&original, date);
             return draft;
         }
-        draft.subject = format!("Re: {}", without_prefix(subject, &["re:"]));
+        draft.subject = format!("Re: {}", without_prefixes(subject, &REPLIES));
         draft.body = quoted(&original, date);
         // Writing again after one's own message is not writing to oneself.
         let own = original.from.iter().any(|from| {
@@ -306,17 +307,10 @@ pub fn addresses(list: &[Address]) -> String {
     list.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
-/// `Re: RE: plan` is only `plan`.
-fn without_prefix<'a>(mut subject: &'a str, prefixes: &[&str]) -> &'a str {
-    while let Some(rest) = prefixes.iter().find_map(|prefix| {
-        let start = subject.get(..prefix.len())?;
-        let same = start.eq_ignore_ascii_case(prefix);
-        same.then(|| subject[prefix.len()..].trim_start())
-    }) {
-        subject = rest;
-    }
-    subject
-}
+/// What programs write before the subject: `AW` in German, `SV` in Swedish, Danish and Norwegian.
+const REPLIES: [&str; 3] = ["re", "aw", "sv"];
+/// `WG` in German.
+const FORWARDS: [&str; 4] = ["fwd", "fw", "forward", "wg"];
 
 fn author(original: &ReplyContext) -> String {
     match original.from.is_empty() {
@@ -523,6 +517,23 @@ mod tests {
         // As many as there were.
         let shown = laid_out("  1   2").replace("&nbsp;", " ");
         assert_eq!(shown, "  1   2");
+    }
+
+    #[test]
+    fn the_word_before_a_subject_does_not_pile_up() {
+        let answer = |subject: &str, kind| {
+            let subject = Some(subject.into());
+            let original = ReplyContext {
+                subject,
+                ..original()
+            };
+            Draft::answer(original, kind, None).subject
+        };
+        assert_eq!(answer("AW: Re: Plan", Reply::Sender), "Re: Plan");
+        assert_eq!(answer("Re[2]: SV:Plan", Reply::All), "Re: Plan");
+        assert_eq!(answer("Swap: Monday", Reply::Sender), "Re: Swap: Monday");
+        assert_eq!(answer("WG: Fw: Plan", Reply::Forward), "Fwd: Plan");
+        assert_eq!(answer("Re: Plan", Reply::Forward), "Fwd: Re: Plan");
     }
 
     #[test]
