@@ -260,10 +260,8 @@ fn kind(name: &str, mime_type: Option<&str>, size: Option<i64>) -> Kind {
     // Some programs do not say what a file is.
     let unknown = matches!(mime_type.as_str(), "" | "application/octet-stream");
     let ending = name.rsplit_once('.');
-    let text = ending.is_some_and(|(_, ending)| {
-        let known = |text: &&str| text.eq_ignore_ascii_case(ending);
-        TEXTS.iter().any(|text| known(&text))
-    });
+    let text = ending
+        .is_some_and(|(_, ending)| TEXTS.iter().any(|text| text.eq_ignore_ascii_case(ending)));
     match mime_type.split('/').next() {
         _ if size.is_some_and(|size| size > PREVIEW_LIMIT) => Kind::Other,
         Some("image") => Kind::Image,
