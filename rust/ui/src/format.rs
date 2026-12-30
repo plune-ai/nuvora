@@ -398,7 +398,22 @@ pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
 pub fn is_designed(html: Option<&str>) -> bool {
     const LOOK: [&str; 5] = ["color", "background", "<style", "<table", "<font"];
     let html = html.unwrap_or_default().to_ascii_lowercase();
-    LOOK.iter().any(|look| html.contains(look))
+    // Only the tags: a text may be about colours. A value in quotes can have a `>`.
+    let (mut inside, mut quoted) = (false, false);
+    let tags = html.chars().filter(|sign| {
+        match sign {
+            '<' if !inside => inside = true,
+            '"' if inside => quoted = !quoted,
+            '>' if inside && !quoted => {
+                inside = false;
+                return true;
+            }
+            _ => {}
+        }
+        inside
+    });
+    let tags: String = tags.collect();
+    LOOK.iter().any(|look| tags.contains(look))
 }
 
 /// The document inside the message frame. The frame itself allows no script, form or
@@ -476,6 +491,13 @@ mod tests {
     fn only_a_message_without_a_look_follows_the_theme() {
         assert!(!is_designed(None));
         assert!(!is_designed(Some("<div dir=\"ltr\">Hi<br>there</div>")));
+        assert!(!is_designed(Some("<p>Which color do you like?</p>")));
+        assert!(is_designed(Some(
+            "<td background=\"https://a.test/b.png\">"
+        )));
+        assert!(is_designed(Some("<p title=\"a > b\" style=\"color:red\">")));
+        assert!(is_designed(Some("<font size=\"2\">Hi</font>")));
+        assert!(is_designed(Some("<style>p{margin:0}</style>")));
         assert!(is_designed(Some("<p STYLE=\"Color:#111\">Hi</p>")));
         assert!(is_designed(Some("<TABLE><tr><td>Hi</td></tr></TABLE>")));
         let dark = |dark| message_document(None, Some("Hi"), false, dark);
