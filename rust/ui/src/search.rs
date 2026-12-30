@@ -254,12 +254,21 @@ enum Kind {
     Other,
 }
 
-fn kind(mime_type: Option<&str>, size: Option<i64>) -> Kind {
+fn kind(name: &str, mime_type: Option<&str>, size: Option<i64>) -> Kind {
+    const TEXTS: [&str; 5] = ["txt", "csv", "log", "md", "json"];
     let mime_type = mime_type.unwrap_or_default().to_ascii_lowercase();
+    // Some programs do not say what a file is.
+    let unknown = matches!(mime_type.as_str(), "" | "application/octet-stream");
+    let ending = name.rsplit_once('.');
+    let text = ending.is_some_and(|(_, ending)| {
+        let known = |text: &&str| text.eq_ignore_ascii_case(ending);
+        TEXTS.iter().any(|text| known(&text))
+    });
     match mime_type.split('/').next() {
         _ if size.is_some_and(|size| size > PREVIEW_LIMIT) => Kind::Other,
         Some("image") => Kind::Image,
         Some("text") => Kind::Text,
+        _ if mime_type == "application/json" || unknown && text => Kind::Text,
         _ => Kind::Other,
     }
 }
@@ -286,7 +295,7 @@ fn charset(head: &str) -> &str {
 #[component]
 pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
     let (id, message) = (file.id, file.message_id);
-    let kind = kind(file.mime_type.as_deref(), file.size);
+    let kind = kind(&file.filename, file.mime_type.as_deref(), file.size);
     let content = LocalResource::new(move || async move {
         match kind {
             Kind::Other => Ok(None),
@@ -390,10 +399,22 @@ mod tests {
 
     #[test]
     fn only_small_images_and_text_are_shown() {
-        assert_eq!(kind(Some("IMAGE/png"), None), Kind::Image);
-        assert_eq!(kind(Some("text/csv"), Some(PREVIEW_LIMIT)), Kind::Text);
-        assert_eq!(kind(Some("text/csv"), Some(PREVIEW_LIMIT + 1)), Kind::Other);
-        assert_eq!(kind(Some("application/pdf"), Some(10)), Kind::Other);
-        assert_eq!(kind(None, None), Kind::Other);
+        let large = PREVIEW_LIMIT + 1;
+        for (name, mime_type, size, shown) in [
+            ("", "IMAGE/png", 1, Kind::Image),
+            ("", "text/csv", PREVIEW_LIMIT, Kind::Text),
+            ("", "text/csv", large, Kind::Other),
+            ("a.txt", "application/pdf", 10, Kind::Other),
+            ("notes.TXT", "application/octet-stream", 10, Kind::Text),
+            ("notes.txt", "", 10, Kind::Text),
+            ("notes.txt", "", large, Kind::Other),
+            ("list", "application/json", 10, Kind::Text),
+            ("setup.exe", "application/octet-stream", 10, Kind::Other),
+            ("txt", "application/octet-stream", 10, Kind::Other),
+        ] {
+            let found = kind(name, Some(mime_type), Some(size));
+            assert_eq!(found, shown, "{name} {mime_type} {size}");
+        }
+        assert_eq!(kind("", None, None), Kind::Other);
     }
 }
