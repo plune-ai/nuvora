@@ -2,7 +2,7 @@
 //! Every method commits a whole step or nothing, so an interrupted pass resumes cleanly.
 
 use crate::{MailStore, StoreError};
-use nuvora_core::{Address, Envelope, FolderRole, Mailbox, MessageState};
+use nuvora_core::{Address, Envelope, FolderRole, Mailbox, MessageState, view::RuleAction};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// The sync points a server reports when a folder is opened.
@@ -79,6 +79,20 @@ impl MailStore {
             .optional()?)
     }
 
+    /// A number that no rule knows. SQLite gives the number of a deleted folder to the next one,
+    /// and a rule that still holds it would move mail there.
+    fn new_folder_id(&self) -> Result<i64, StoreError> {
+        let sql = "SELECT coalesce(max(id), 0) FROM folders";
+        let last: i64 = self.db.query_row(sql, [], |row| row.get(0))?;
+        let rules = self.rules()?;
+        let held = rules.iter().flat_map(|rule| &rule.actions);
+        let held = held.filter_map(|action| match action {
+            RuleAction::Move { folder_id } => Some(*folder_id),
+            _ => None,
+        });
+        Ok(held.fold(last, i64::max) + 1)
+    }
+
     /// Record a folder before its initial sweep. A changed UIDVALIDITY means every cached UID
     /// now names some other message, so the cached mail goes away in the same transaction.
     pub fn begin_folder_sweep(
@@ -87,6 +101,7 @@ impl MailStore {
         mailbox: &Mailbox,
         state: FolderState,
     ) -> Result<FolderRecord, StoreError> {
+        let new_id = self.new_folder_id()?;
         let tx = self.db.transaction()?;
         let known: Option<(i64, Option<u32>)> = tx
             .query_row(
@@ -99,9 +114,18 @@ impl MailStore {
         let modseq = state.highest_modseq.map(|value| value.to_string());
         let id = match known {
             None => tx.query_row(
-                "INSERT INTO folders(account_id, name, role, uid_validity, uid_next, highest_modseq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
-                params![account, mailbox.name, role, state.uid_validity, state.uid_next, modseq],
+                "INSERT INTO folders(id, account_id, name, role, uid_validity, uid_next,
+                     highest_modseq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                params![
+                    new_id,
+                    account,
+                    mailbox.name,
+                    role,
+                    state.uid_validity,
+                    state.uid_next,
+                    modseq
+                ],
                 |row| row.get(0),
             )?,
             Some((id, validity)) => {
@@ -216,8 +240,8 @@ impl MailStore {
         mut envelope: Envelope,
     ) -> Result<Option<i64>, StoreError> {
         self.db.execute(
-            "INSERT OR IGNORE INTO folders(account_id, name) VALUES (?1, ?2)",
-            params![account, IMPORTED],
+            "INSERT OR IGNORE INTO folders(id, account_id, name) VALUES (?1, ?2, ?3)",
+            params![self.new_folder_id()?, account, IMPORTED],
         )?;
         let folder = self.folder_named(account, IMPORTED)?;
         let folder = folder.ok_or(StoreError::Missing)?;
