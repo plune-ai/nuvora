@@ -52,8 +52,9 @@ pub fn has_picture(clean: &str) -> bool {
 }
 
 /// Companies that tell senders about opened mail. Their pictures count at any size.
-const TRACKER_HOSTS: [&str; 8] = [
+const TRACKER_HOSTS: [&str; 9] = [
     "activehosted.com",
+    "awstrack.me",
     "hubspotemail.net",
     "list-manage.com",
     "mailersend.net",
@@ -167,6 +168,7 @@ mod tests {
             "<img alt='a > b' src='http://a.test/p' height=1>",
             "<img src='https://u1.ct.sendgrid.net/wf/open?md5=x' width=600 height=200>",
             "<img src='https://list-manage.com/track/open.php?u=x'>",
+            "<img src='https://r.us-east-1.awstrack.me/I0/x' width=600 height=200>",
         ] {
             assert_eq!(count(tracker), 1, "{tracker}");
         }
@@ -176,6 +178,7 @@ mod tests {
             "<img src='https://cdn.test/logo.png' style='opacity:0.05'>",
             "<img src='https://cdn.test/logo.png' style='border-width:0;min-width:0'>",
             "<img src='https://notsendgrid.net/logo.png'>",
+            "<img src='https://notawstrack.me/logo.png'>",
             "<img src='data:image/png;base64,AAA' width=1>",
             "<img alt=x><p width=1>",
             "",
