@@ -361,6 +361,7 @@
 
 .inline-reply__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1761,10 +1762,10 @@ button.remind:hover:not(:disabled) {
   border-bottom: 1px solid var(--nv-border);
 }
 
-/* The one open message grows to fill the pane; its body iframe scrolls internally. */
+/* The one open message grows to fill the pane; its body iframe scrolls internally. It never gets
+   lower than what is in it: the next message would lie over its text. */
 .thread-msg--open {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .thread-msg__header {
