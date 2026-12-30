@@ -51,7 +51,9 @@ struct Suggestion {
 
 /// The part of the field that is being typed: the text after the last separator.
 fn typing(field: &str) -> (&str, &str) {
-    let at = field.rfind([',', ';']).map_or(0, |at| at + 1);
+    let mut ends = draft::separator();
+    let last = field.char_indices().filter(|(_, c)| ends(*c)).last();
+    let at = last.map_or(0, |(at, c)| at + c.len_utf8());
     field.split_at(at)
 }
 
@@ -69,7 +71,8 @@ fn completed(field: &str, mut entries: Vec<String>) -> String {
 /// Groups first, then people: those whose name or address starts with the text, and among them
 /// those who write most.
 fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
-    let typed = typing(field).1.trim().to_lowercase();
+    // A quote is no part of the name.
+    let typed = typing(field).1.trim().trim_matches('"').to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
@@ -640,6 +643,14 @@ mod tests {
         let entries = ["Ann <ann@example.test>", "Анна Коваль <k@example.test>"];
         assert_eq!(group.entries, entries);
         assert_eq!(typing("a@b.c; d"), ("a@b.c;", " d"));
+        let field = "a@b.c, \"Lee, B";
+        assert_eq!(typing(field), ("a@b.c,", " \"Lee, B"));
+        let known = [contact("Lee, Bo", "bo@example.test", 1, &[])];
+        let found = suggest(&known, field).remove(0);
+        assert_eq!(
+            completed(field, found.entries),
+            "a@b.c, \"Lee, Bo\" <bo@example.test>, "
+        );
     }
 
     #[test]

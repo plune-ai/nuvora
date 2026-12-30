@@ -257,16 +257,20 @@ impl Draft {
 /// How mail programs know a signature (RFC 3676).
 const SEPARATOR: &str = "\n\n-- \n";
 
-/// A comma inside a quoted name does not end the entry: `"Lee, Bo" <bo@example.test>`.
-pub fn recipients(list: &str) -> Vec<String> {
+/// Whether a character ends an entry, asked for one after the other. A comma inside a quoted name
+/// does not: `"Lee, Bo" <bo@example.test>`.
+pub fn separator() -> impl FnMut(char) -> bool {
     let (mut quoted, mut escaped) = (false, false);
-    let ends = move |c: char| {
+    move |c| {
         let literal = escaped;
         escaped = quoted && !literal && c == '\\';
         quoted ^= c == '"' && !literal;
         matches!(c, ',' | ';') && !quoted || c == '\n'
-    };
-    list.split(ends)
+    }
+}
+
+pub fn recipients(list: &str) -> Vec<String> {
+    list.split(separator())
         .map(str::trim)
         .filter(|address| !address.is_empty())
         .map(str::to_owned)
