@@ -272,7 +272,8 @@ impl MailStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Drop fully synchronized folders the server no longer lists.
+    /// Drop fully synchronized folders the server no longer lists, and labels that are gone with
+    /// them: a label is a folder there. Returns how many of both.
     pub fn prune_folders(&mut self, account: i64, listed: &[Mailbox]) -> Result<usize, StoreError> {
         let tx = self.db.transaction()?;
         let local: Vec<(i64, String)> = tx
@@ -298,6 +299,19 @@ impl MailStore {
                        AND NOT EXISTS (SELECT 1 FROM messages WHERE folder_id = ?1)",
                     [id],
                 )?;
+            }
+        }
+        let unused: Vec<(i64, String)> = tx
+            .prepare(
+                "SELECT id, name FROM labels WHERE account_id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM message_labels WHERE label_id = labels.id)",
+            )?
+            .query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, name) in unused {
+            // One that is only empty can still be given to a message.
+            if !listed.iter().any(|mailbox| mailbox.name == name) {
+                pruned += tx.execute("DELETE FROM labels WHERE id = ?1", [id])?;
             }
         }
         tx.commit()?;

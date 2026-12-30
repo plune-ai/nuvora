@@ -302,6 +302,28 @@ fn folders_gone_from_the_server_are_pruned_and_accounts_are_unique() {
 }
 
 #[test]
+fn a_label_goes_when_neither_a_message_nor_the_server_has_it() {
+    let mut store = MailStore::in_memory().unwrap();
+    let id = account(&store, "me@example.test");
+    let folder = swept(&mut store, id, "INBOX", &[]);
+    let labelled = |uid, labels: &[&str]| Envelope {
+        labels: Some(labels.iter().map(|&label| label.into()).collect()),
+        ..envelope(uid, "a")
+    };
+    let mut save = |labels| {
+        store.save_page(&folder, &[labelled(1, labels)], 1).unwrap();
+        let listed = [mailbox("INBOX", None), mailbox("Empty", None)];
+        store.prune_folders(id, &listed).unwrap();
+        let account = store.list_accounts().unwrap().remove(0);
+        let names = account.labels.into_iter().map(|label| label.name);
+        names.collect::<Vec<_>>()
+    };
+    let all = ["Empty", "Gone", "Hidden"];
+    assert_eq!(save(&all), all);
+    assert_eq!(save(&["Hidden"]), ["Empty", "Hidden"]);
+}
+
+#[test]
 fn a_reply_joins_the_conversation_and_counts_unread_mail() {
     let mut store = MailStore::in_memory().unwrap();
     let account = account(&store, "me@example.test");
