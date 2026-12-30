@@ -5,6 +5,8 @@
   if (window.top !== window) return
   const ports = window.__SMOKE_PORTS__
   let step = 'start'
+  // What a person would paste into the settings of an agent.
+  let pasted = ''
 
   const all = (selector) => [...document.querySelectorAll(selector)]
   const one = (selector) => document.querySelector(selector)
@@ -273,7 +275,7 @@
     await closeSettings()
   }
 
-  // With one account it is chosen already. The other side reads what a person would paste.
+  // With one account it is chosen already.
   async function addAgent() {
     await openTab('Agents')
     const choice = await until('the agents to be off', () => {
@@ -284,7 +286,7 @@
     choice.click()
     await click('the new agent', () => one('.agents__add:enabled'))
     const settings = await until('what to paste', () => one('.agents__settings'))
-    document.title = `SMOKE AGENT {${settings.textContent}}`
+    pasted = `{${settings.textContent}}`
     await type('.agents__name input', 'Smoke agent')
     one('.agents__foot [type="submit"]').click()
     await until('the agent', () =>
@@ -706,7 +708,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     ;(ports ? firstLaunch() : secondLaunch()).then(
-      () => (document.title = 'SMOKE PASS'),
+      () => (document.title = `SMOKE PASS${pasted}`),
       (error) => (document.title = `SMOKE FAIL ${step}: ${error}`.replace(/\s+/g, ' '))
     )
   })

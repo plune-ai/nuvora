@@ -18,11 +18,10 @@ use std::{
 };
 use tauri::Manager;
 
+/// After it, on the first launch, what a person pastes into the settings of an agent.
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
 const STEP: &str = "SMOKE STEP ";
-/// Before what a person pastes into the settings of an agent.
-const AGENT: &str = "SMOKE AGENT ";
 /// `drive.js` types it.
 const KEY: &str = "sk-smoke-only";
 
@@ -173,7 +172,6 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         include_str!("../smoke/drive.js")
     );
     let files = profile.clone();
-    let agent = Mutex::new(String::new());
     Ok(Setup {
         profile,
         tls,
@@ -188,18 +186,15 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                         let _ = std::fs::write(&report, format!("Last step: {step}"));
                         return;
                     }
-                    if let Some(settings) = title.strip_prefix(AGENT) {
-                        settings.clone_into(&mut agent.lock().unwrap_or_else(|e| e.into_inner()));
-                        return;
-                    }
-                    let result = match title.strip_prefix(FAIL) {
-                        Some(reason) => Err(reason.to_owned()),
-                        None if title == PASS => servers.as_ref().map_or(Ok(()), |servers| {
+                    let result = if let Some(reason) = title.strip_prefix(FAIL) {
+                        Err(reason.to_owned())
+                    } else if let Some(settings) = title.strip_prefix(PASS) {
+                        servers.as_ref().map_or(Ok(()), |servers| {
                             delivered(servers, &files)?;
-                            let settings = agent.lock().unwrap_or_else(|e| e.into_inner());
-                            asked(&settings, &files).map_err(|why| format!("the agent: {why}"))
-                        }),
-                        None => return,
+                            asked(settings, &files).map_err(|why| format!("the agent: {why}"))
+                        })
+                    } else {
+                        return;
                     };
                     let code = i32::from(result.is_err());
                     let text = result.err().unwrap_or_else(|| "PASS".into());
