@@ -3,7 +3,7 @@
 use crate::{
     accounts::{AccountWindow, Welcome, Window},
     calendar::CalendarPanel,
-    compose::{Composer, Leaving, Outbox, UndoBar},
+    compose::{Begun, Composer, Leaving, Outbox, UndoBar},
     draft::Draft,
     format,
     host::{self, Scope},
@@ -97,6 +97,8 @@ pub struct Mail {
     pub labelled: RwSignal<Option<LabelsChanged>>,
     /// The message to answer below its text, asked for with a key.
     pub replying: RwSignal<Option<i64>>,
+    /// Replies that were begun below a message and not sent, by its id.
+    pub begun: StoredValue<HashMap<i64, Begun>>,
     pub keys: RwSignal<Keys>,
     pub signatures: RwSignal<Vec<Signature>>,
     pub templates: RwSignal<Vec<Template>>,
@@ -159,6 +161,7 @@ impl Mail {
             snoozing: RwSignal::default(),
             labelled: RwSignal::new(None),
             replying: RwSignal::new(None),
+            begun: StoredValue::default(),
             keys: RwSignal::new(keys::load()),
             signatures: RwSignal::default(),
             templates: RwSignal::default(),

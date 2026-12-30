@@ -18,7 +18,7 @@ use crate::{
 use leptos::{html, prelude::*, task::spawn_local};
 use nuvora_core::{
     Address,
-    view::{AttachmentMeta, InboxRow, MessageBody},
+    view::{AttachmentMeta, InboxRow, MessageBody, SendState, UnsentSend},
 };
 
 #[component]
@@ -144,6 +144,7 @@ fn Entry(
         at: remind_at,
         sent: row.date,
     });
+    let answered = row.thread_id.filter(|_| newest);
     let expanded = Memo::new(move |_| open.get() == Some(id));
     let date = row.date.map(Local::at);
     let time = move || {
@@ -235,7 +236,7 @@ fn Entry(
                 {chips}
             </button>
             <Show when=move || expanded.get()>
-                <Content mail id date=row.date from=from.get_value() to account labels follow />
+                <Content mail id date=row.date from=from.get_value() to account labels follow answered />
             </Show>
         </article>
     }
@@ -374,6 +375,44 @@ fn Silence(mail: Mail, id: i64, follow: FollowUp) -> impl IntoView {
     }
 }
 
+/// Says that a scheduled reply stayed, because somebody replied first.
+#[component]
+fn Held(mail: Mail, account: i64, thread: i64) -> impl IntoView {
+    let held = Memo::new(move |_| {
+        let here = |send: &&UnsentSend| {
+            (send.state, send.account_id, send.thread_id)
+                == (SendState::Answered, account, Some(thread))
+        };
+        mail.unsent.with(|unsent| {
+            let held = unsent.iter().filter(here);
+            held.map(|send| (send.id, send.error.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    let bar = move |(id, why): (i64, Option<String>)| {
+        let why = why.map_or_else(String::new, |why| format!(": {why}"));
+        view! {
+            <div class="silence" role="status">
+                <Glyph icon=Icon::Bell size=16 class="silence__mark" />
+                <span class="silence__text">
+                    {format!("Your scheduled reply was not sent{why}")}
+                </span>
+                <button type="button" class="compose__send" on:click=move |_| mail.take_back(id)>
+                    "Edit"
+                </button>
+                <button
+                    type="button"
+                    class="remind"
+                    on:click=move |_| mail.run(host::retry_send(id))
+                >
+                    "Send anyway"
+                </button>
+            </div>
+        }
+    };
+    view! { <For each=move || held.get() key=Clone::clone let:held>{bar(held)}</For> }
+}
+
 #[component]
 fn Content(
     mail: Mail,
@@ -384,6 +423,8 @@ fn Content(
     account: i64,
     labels: RwSignal<Vec<String>>,
     follow: Option<FollowUp>,
+    /// The conversation, if this message is its newest.
+    answered: Option<i64>,
 ) -> impl IntoView {
     let body = LocalResource::new(move || host::body(id));
     Effect::new(move |_| {
@@ -429,6 +470,7 @@ fn Content(
             });
             view! {
                 <div class="thread-msg__content">
+                    {answered.map(|thread| view! { <Held mail account thread /> })}
                     {follow.map(|follow| view! { <Silence mail id follow /> })}
                     <Actions mail id words images account labels follow />
                     <Frame body date from=from.clone() images />

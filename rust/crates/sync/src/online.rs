@@ -20,7 +20,10 @@ impl Service {
         Failure::Offline(format!("{} could not be reached.", self.name))
     }
 
-    fn parse<T: DeserializeOwned>(&self, bytes: &[u8]) -> std::result::Result<T, Problem> {
+    pub(crate) fn parse<T: DeserializeOwned>(
+        &self,
+        bytes: &[u8],
+    ) -> std::result::Result<T, Problem> {
         let unknown = |_| refused(&format!("{} sent an unknown answer.", self.name));
         serde_json::from_slice(bytes).map_err(unknown)
     }
@@ -151,6 +154,22 @@ impl Engine {
     ) -> std::result::Result<Response, Problem> {
         let body = body.to_string();
         Ok(self.0.auth.post(email, service.grant, path, body).await?)
+    }
+
+    /// Change something there, if it still is `version`.
+    pub(crate) async fn online_change(
+        &self,
+        service: &Service,
+        email: &str,
+        path: &[&str],
+        version: Option<&str>,
+        body: &serde_json::Value,
+    ) -> std::result::Result<Response, Problem> {
+        let body = body.to_string();
+        let auth = &self.0.auth;
+        Ok(auth
+            .patch(email, service.grant, path, version, body)
+            .await?)
     }
 
     pub(crate) async fn online_bytes(

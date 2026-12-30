@@ -172,13 +172,15 @@ pub fn Details(
     }
 }
 
-/// An event that Nuvora only shows.
+/// An event that lives somewhere else. Nuvora shows it, and can change a plain one of one's own.
 #[component]
 pub fn Elsewhere(
     event: CalendarEvent,
     source: EventSource,
     #[prop(into)] leave: Callback<()>,
+    #[prop(into)] edit: Callback<CalendarEvent>,
 ) -> impl IntoView {
+    let editable = (!source.read_only()).then(|| StoredValue::new(event.clone()));
     let error = RwSignal::new(None::<String>);
     let when = format::event_when(&event, js_sys::Date::now() as i64);
     let open = source.link.map(|link| {
@@ -205,23 +207,51 @@ pub fn Elsewhere(
         <Dialog label="Event details" class="cal-overlay" leave>
             <div class="cal-modal cal-elsewhere">
                 <header class="cal-elsewhere__head">
-                    <span class="cal-elsewhere__icon"><Glyph icon=Icon::Lock size=18 /></span>
+                    <span class="cal-elsewhere__icon">
+                        <Glyph
+                            icon=if editable.is_some() { Icon::Calendar } else { Icon::Lock }
+                            size=18
+                        />
+                    </span>
                     <span class="cal-elsewhere__titles">
                         <span class="cal-elsewhere__title">{event.title}</span>
                         <span class="cal-elsewhere__when">{when}</span>
                     </span>
                 </header>
                 <p class="cal-elsewhere__text">
-                    "This event comes from " {source.account} " on " {source.calendar.name()} ". Nuvora shows it, but \
-                     changes have to be made where it lives."
+                    {match editable {
+                        Some(_) => format!(
+                            "From the {} calendar of {}.",
+                            source.calendar.name(),
+                            source.account,
+                        ),
+                        None => format!(
+                            "This event comes from {} on {}. Nuvora shows it, but changes have to \
+                             be made where it lives.",
+                            source.account,
+                            source.calendar.name(),
+                        ),
+                    }}
                 </p>
                 {move || error.get().map(|why| view! {
                     <p class="cal-error" role="alert">{why}</p>
                 })}
-                <footer class="cal-elsewhere__foot">
+                <footer
+                    class="cal-elsewhere__foot"
+                    class=("cal-elsewhere__foot--edit", editable.is_some())
+                >
                     <button type="button" class="cal-btn" on:click=move |_| leave.run(())>
                         "Close"
                     </button>
+                    {editable.map(|event| view! {
+                        <button
+                            type="button"
+                            class="cal-btn cal-btn--primary"
+                            on:click=move |_| edit.run(event.get_value())
+                        >
+                            "Edit event"
+                        </button>
+                    })}
                     {open}
                 </footer>
             </div>
@@ -252,6 +282,30 @@ fn new_name() -> String {
     format!("{:08x}{:08x}{:08x}{:08x}", part(), part(), part(), part())
 }
 
+/// Try to change an online calendar. Without the permission, ask for it in the browser and try once
+/// more. `None` if the person has stopped waiting, or left.
+async fn permitted<F: Future<Output = host::Answer<bool>>>(
+    account: i64,
+    calendar: OnlineCalendar,
+    waiting: RwSignal<Option<OnlineCalendar>>,
+    attempt: impl Fn() -> F,
+) -> Option<host::Answer<()>> {
+    let mut done = attempt().await;
+    if done == Ok(false) {
+        waiting.set(Some(calendar));
+        done = host::allow_calendar_changes(account).await;
+        waiting.try_get_untracked().flatten()?;
+        waiting.set(None);
+        if done == Ok(true) {
+            done = attempt().await;
+        }
+    }
+    Some(done.and_then(|done| match done {
+        true => Ok(()),
+        false => Err("Nuvora is not allowed to change this calendar.".into()),
+    }))
+}
+
 #[component]
 pub fn Editor(
     mail: Mail,
@@ -259,7 +313,10 @@ pub fn Editor(
     event: CalendarEvent,
     #[prop(into)] leave: Callback<()>,
 ) -> impl IntoView {
-    let new = event.id.is_none();
+    let source = event.source.clone();
+    // It lives somewhere else, and only what Nuvora knows about it can be changed.
+    let remote = source.is_some();
+    let new = event.id.is_none() && !remote;
     let series = event.repeats.is_some();
     let title = RwSignal::new(event.title.clone());
     let location = RwSignal::new(event.location.clone().unwrap_or_default());
@@ -368,8 +425,17 @@ pub fn Editor(
         busy.set(true);
         error.set(None);
         let place = place.get_untracked().filter(|_| new);
+        let before = stored.get_value();
+        let there = before.source.as_ref().map(|source| source.calendar);
         spawn_local(async move {
             let saved = match place {
+                None if let Some(calendar) = there => {
+                    let attempt = || host::change_online_event(before.clone(), event.clone());
+                    match permitted(account, calendar, waiting, attempt).await {
+                        Some(done) => done,
+                        None => return,
+                    }
+                }
                 None => host::save_event(event).await,
                 Some(Place::Here(account_id, _)) => {
                     host::save_event(CalendarEvent {
@@ -387,23 +453,11 @@ pub fn Editor(
                         ..event
                     };
                     let name = name.get_value();
-                    let mut done = host::create_online_event(event.clone(), name.clone()).await;
-                    if done == Ok(false) {
-                        waiting.set(Some(calendar));
-                        done = host::allow_calendar_changes(account_id).await;
-                        // The person may have stopped waiting, or left.
-                        if waiting.try_get_untracked().flatten().is_none() {
-                            return;
-                        }
-                        waiting.set(None);
-                        if done == Ok(true) {
-                            done = host::create_online_event(event, name).await;
-                        }
+                    let attempt = || host::create_online_event(event.clone(), name.clone());
+                    match permitted(account_id, calendar, waiting, attempt).await {
+                        Some(done) => done,
+                        None => return,
                     }
-                    done.and_then(|done| match done {
-                        true => Ok(()),
-                        false => Err("Nuvora is not allowed to change this calendar.".into()),
-                    })
                 }
             };
             busy.set(false);
@@ -413,7 +467,13 @@ pub fn Editor(
                     online.refresh();
                     leave.run(());
                 }
-                Err(why) => error.set(Some(why)),
+                Err(why) => {
+                    error.set(Some(why));
+                    if remote {
+                        // It may have been changed there, so show the calendar as it is now.
+                        online.refresh();
+                    }
+                }
             }
         });
     };
@@ -516,13 +576,13 @@ pub fn Editor(
                             </fieldset>
                         })}
                         <div class="cal-grid cal-grid--halves">
-                            {account_name.filter(|_| !new).map(|name| view! {
+                            {account_name.filter(|_| !new && !remote).map(|name| view! {
                                 <label class="cal-field">
                                     <span class="cal-field__label">"Account"</span>
                                     <input class="cal-input" value=name disabled=true />
                                 </label>
                             })}
-                            <div class="cal-field">
+                            {(!remote).then(|| view! { <div class="cal-field">
                                 <span class="cal-field__label">"All day"</span>
                                 <label class="cal-switch">
                                     <input
@@ -538,7 +598,7 @@ pub fn Editor(
                                         {move || if all_day.get() { "On" } else { "Off" }}
                                     </span>
                                 </label>
-                            </div>
+                            </div> })}
                         </div>
                         <div class="cal-grid cal-grid--halves">
                             <label class="cal-field">
@@ -596,7 +656,7 @@ pub fn Editor(
                                     {reminders.collect_view()}
                                 </select>
                             </label>
-                            <label class="cal-field">
+                            {(!remote).then(|| view! { <label class="cal-field">
                                 <span class="cal-field__label">"Location"</span>
                                 <input
                                     class="cal-input"
@@ -607,9 +667,9 @@ pub fn Editor(
                                         location.set(event.target().value());
                                     }
                                 />
-                            </label>
+                            </label> })}
                         </div>
-                        <label class="cal-field">
+                        {(!remote).then(|| view! { <label class="cal-field">
                             <span class="cal-field__label">"Notes"</span>
                             <textarea
                                 class="cal-input"
@@ -619,7 +679,16 @@ pub fn Editor(
                                 disabled=fixed
                                 on:input:target=move |event| notes.set(event.target().value())
                             ></textarea>
-                        </label>
+                        </label> })}
+                        {source.map(|source| view! {
+                            <p class="cal-modal__note">
+                                {format!(
+                                    "Saved in the {} calendar of {}.",
+                                    source.calendar.name(),
+                                    source.account,
+                                )}
+                            </p>
+                        })}
                     </div>
                     // Not inside the part that scrolls, where nobody would see it.
                     {move || error.get().map(|why| view! {

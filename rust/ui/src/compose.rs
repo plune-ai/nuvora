@@ -12,6 +12,7 @@ use crate::{
     icons::{Glyph, Icon, IconButton},
     modal::{Modal, focused, return_focus},
     select::{Choice, ContextMenu, Menu, Reminder},
+    settings,
     templates::{insert, point_at},
     writing::{Failure, Writer, joined},
 };
@@ -32,11 +33,23 @@ const TEMPLATES: [&str; 4] = [
     "Can we discuss this?",
 ];
 
+const WITHOUT_FILES: &str = "The files of this message could not be read, so they are not \
+                             attached.";
+
 /// A message on its way that can still be taken back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leaving {
     id: i64,
     until: i64,
+}
+
+/// A short reply that is not sent yet.
+#[derive(Clone, Debug, Default)]
+pub struct Begun {
+    text: String,
+    /// What was there before the assistant wrote.
+    before: Option<String>,
+    remind_at: Option<i64>,
 }
 
 fn now() -> i64 {
@@ -64,7 +77,7 @@ impl Mail {
     }
 
     /// Take a queued message back and open it for writing.
-    fn take_back(self, id: i64) {
+    pub fn take_back(self, id: i64) {
         self.run(async move {
             let send = host::take_back(id).await?;
             self.refresh();
@@ -85,9 +98,30 @@ impl Mail {
         }
     }
 
+    /// The field of a reply goes away with its message. What is in it stays.
+    fn keep(self, message: i64, begun: Begun) {
+        self.begun
+            .update_value(|all| match begun.text.trim().is_empty() {
+                true => drop(all.remove(&message)),
+                false => drop(all.insert(message, begun)),
+            });
+    }
+
     pub fn answer(self, message: i64, reply: Reply, text: String, remind_at: Option<i64>) {
         self.run(async move {
-            let draft = answered(message, reply).await?.with_text(&text);
+            // First the files: that downloads the text too.
+            let files = match reply {
+                Reply::Forward => host::message_files(message).await,
+                _ => Ok(Vec::new()),
+            };
+            let mut draft = answered(message, reply).await?.with_text(&text);
+            match files {
+                Ok(files) => draft.attach(files),
+                Err(_) => draft.note = Some(WITHOUT_FILES),
+            }
+            if !text.is_empty() && self.composing.with_untracked(Option::is_none) {
+                self.keep(message, Begun::default());
+            }
             self.compose(Draft { remind_at, ..draft });
             Ok(())
         });
@@ -96,7 +130,7 @@ impl Mail {
     pub fn resume(self, message: i64) {
         self.run(async move {
             // First the files: that downloads the text too.
-            let files = host::draft_files(message).await?;
+            let files = host::message_files(message).await?;
             let stored = host::reply_context(message).await?;
             let stored = stored.ok_or("This draft no longer exists.")?;
             let mut draft = self.unsigned(Draft::resume(message, stored, files));
@@ -133,6 +167,7 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
     };
     // The writing starts where something is missing.
     let addressed = !draft.to.is_empty();
+    let replying = draft.in_reply_to.is_some();
     let first = draft.clone();
     let start = StoredValue::new(draft.clone());
     let draft = RwSignal::new(draft);
@@ -366,6 +401,40 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                     {move || error.get().map(|why| view! {
                         <p class="compose__error" role="alert">{why}</p>
                     })}
+                    <Show when=move || later.get() && !leaving.get()>
+                        <div class="compose__later" role="group" aria-label="Send later">
+                            <div class="compose__when">
+                                <span class="settings-modal__name">"Send later"</span>
+                                <input
+                                    type="datetime-local"
+                                    aria-label="Send at"
+                                    value=send_at.get_untracked()
+                                    min=format::local_input(Local::at(opened))
+                                    disabled=still
+                                    on:input:target=move |event| {
+                                        send_at.set(event.target().value());
+                                    }
+                                />
+                                <button
+                                    type="button"
+                                    class="compose__save-draft compose__schedule-confirm"
+                                    disabled=still
+                                    on:click=schedule
+                                >
+                                    "Schedule"
+                                </button>
+                            </div>
+                            <Show when=move || replying>
+                                <settings::Choice
+                                    name="Not if somebody replies first"
+                                    text="Then the message waits in the Outbox."
+                                    on=Signal::derive(move || draft.with(|draft| draft.unless_reply))
+                                    disabled=still
+                                    choose=move |on| draft.update(|draft| draft.unless_reply = on)
+                                />
+                            </Show>
+                        </div>
+                    </Show>
                     <Show
                         when=move || leaving.get()
                         fallback=move || view! {
@@ -391,38 +460,14 @@ pub fn Composer(mail: Mail, draft: Draft) -> impl IntoView {
                                         on:click=move |_| picking.set(true)
                                     />
                                 </Show>
-                                <Show
-                                    when=move || later.get()
-                                    fallback=move || view! {
-                                        <IconButton
-                                            tip="Send later"
-                                            icon=Icon::Clock
-                                            class="icon-btn compose__schedule-open"
-                                            disabled=still
-                                            on:click=move |_| later.set(true)
-                                        />
-                                    }
-                                >
-                                    <span class="compose__schedule">
-                                        <input
-                                            type="datetime-local"
-                                            aria-label="Send at"
-                                            value=send_at.get_untracked()
-                                            min=format::local_input(Local::at(opened))
-                                            on:input:target=move |event| {
-                                                send_at.set(event.target().value());
-                                            }
-                                        />
-                                        <button
-                                            type="button"
-                                            class="compose__attach compose__schedule-confirm"
-                                            disabled=still
-                                            on:click=schedule
-                                        >
-                                            "Schedule"
-                                        </button>
-                                    </span>
-                                </Show>
+                                <IconButton
+                                    tip="Send later"
+                                    icon=Icon::Clock
+                                    class="icon-btn compose__schedule-open"
+                                    attr:aria-expanded=move || later.get().to_string()
+                                    disabled=still
+                                    on:click=move |_| later.update(|later| *later = !*later)
+                                />
                                 <Reminder
                                     at=Signal::derive(move || draft.with(|draft| draft.remind_at))
                                     choose=move |at| draft.update(|draft| draft.remind_at = at)
@@ -575,7 +620,9 @@ pub fn QuickReply(
 ) -> impl IntoView {
     return_focus();
     let field = NodeRef::<html::Textarea>::new();
-    let text = RwSignal::new(String::new());
+    let begun = mail.begun.with_value(|all| all.get(&message).cloned());
+    let begun = begun.unwrap_or_default();
+    let text = RwSignal::new(begun.text.clone());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let empty = move || text.with(|text| text.trim().is_empty());
@@ -584,11 +631,17 @@ pub fn QuickReply(
             let _ = field.focus();
         });
     });
-    let remind_at = RwSignal::new(None::<i64>);
+    let remind_at = RwSignal::new(begun.remind_at);
     let writer = Writer::new(mail);
     let tone = RwSignal::new(Tone::default());
     // What was in the field before the assistant wrote there, until a person changes the text.
-    let before = RwSignal::new(None::<String>);
+    let before = RwSignal::new(begun.before);
+    let written = move || Begun {
+        text: text.get(),
+        before: before.get(),
+        remind_at: remind_at.get(),
+    };
+    Effect::new(move |_| mail.keep(message, written()));
     let failed = RwSignal::new(None::<String>);
     let still = move || busy.get() || writer.busy();
     let fill = move |value: String| {
@@ -704,20 +757,26 @@ pub fn QuickReply(
             return;
         }
         busy.set(true);
+        // The field may be gone before the server answers.
+        let begun = untrack(written);
+        mail.keep(message, Begun::default());
         spawn_local(async move {
             let sent = async {
                 let draft = answered(message, Reply::Sender).await?;
                 let draft = Draft {
-                    remind_at: remind_at.get_untracked(),
-                    ..draft.with_text(&text.get_untracked())
+                    remind_at: begun.remind_at,
+                    ..draft.with_text(&begun.text)
                 };
                 mail.send(&draft).await
             };
             match sent.await {
-                Ok(()) => open.set(false),
+                Ok(()) => drop(open.try_set(false)),
                 Err(why) => {
-                    error.set(Some(why));
-                    busy.set(false);
+                    mail.keep(message, begun);
+                    if let Some(Some(why)) = error.try_set(Some(why)) {
+                        mail.refused.set(Some(why));
+                    }
+                    busy.try_set(false);
                 }
             }
         });
@@ -754,6 +813,7 @@ pub fn QuickReply(
                 rows="3"
                 placeholder="Write a quick reply…"
                 aria-label="Quick reply"
+                prop:value=begun.text
                 disabled=busy
                 readonly=move || writer.busy()
                 node_ref=field
@@ -812,7 +872,10 @@ pub fn QuickReply(
                     type="button"
                     class="compose__cancel"
                     disabled=busy
-                    on:click=move |_| open.set(false)
+                    on:click=move |_| {
+                        mail.keep(message, Begun::default());
+                        open.set(false);
+                    }
                 >
                     "Cancel"
                 </button>
@@ -894,7 +957,7 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
         ),
         SendState::Waiting => (Icon::Clock, "Waiting for the server".into()),
         SendState::Sending => (Icon::Send, "Sending…".into()),
-        SendState::Failed => (Icon::Alert, "Not sent".into()),
+        SendState::Failed | SendState::Answered => (Icon::Alert, "Not sent".into()),
         SendState::Unknown => (Icon::Alert, "May have been sent".into()),
     };
     let why = match send.state {
@@ -905,7 +968,11 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
         ),
         _ => send.error,
     };
-    let stuck = matches!(send.state, SendState::Failed | SendState::Unknown);
+    let again = match send.state {
+        SendState::Failed | SendState::Unknown => Some("Send again"),
+        SendState::Answered => Some("Send anyway"),
+        _ => None,
+    };
     let subject = format::subject(&Some(send.message.subject));
     let from = mail.accounts.with_untracked(|accounts| {
         let mut accounts = accounts.iter().flatten();
@@ -924,9 +991,9 @@ fn Unsent(mail: Mail, send: UnsentSend) -> impl IntoView {
             </button>
         }
     };
-    let again = stuck.then(|| {
+    let again = again.map(|name| {
         action(
-            "Send again",
+            name,
             Callback::new(move |()| mail.run(host::retry_send(id))),
         )
     });

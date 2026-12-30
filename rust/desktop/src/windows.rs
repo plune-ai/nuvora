@@ -217,7 +217,14 @@ fn title(app: &AppHandle, message: i64) -> Result<String, String> {
         .store(|store| store.message_row(message))
         .map_err(text)?;
     let row = row.ok_or("The message is not here any more.")?;
-    Ok(row.subject.unwrap_or_else(|| "(no subject)".into()))
+    Ok(heading(row.subject.as_deref()).into())
+}
+
+/// The subject, or what stands in its place.
+fn heading(subject: Option<&str>) -> &str {
+    subject
+        .filter(|subject| !subject.trim().is_empty())
+        .unwrap_or("(no subject)")
 }
 
 /// The page for the printer. Only its own window gets it.
@@ -248,7 +255,12 @@ pub fn print_page(
 
 /// What the page of a message may load, and the page.
 fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, String) {
-    let images = if images { "data: https:" } else { "data:" };
+    // An address with `http:` is asked for over `https:`.
+    let images = if images {
+        "data: https:; upgrade-insecure-requests"
+    } else {
+        "data:"
+    };
     let policy = format!(
         "default-src 'none'; img-src {images}; style-src 'unsafe-inline'; font-src data:; \
          form-action 'none'; base-uri 'none'"
@@ -257,7 +269,7 @@ fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, Strin
         Some(html) => nuvora_mime::sanitize_html(&html),
         None => format!("<pre>{}</pre>", escape(&message.text.unwrap_or_default())),
     };
-    let subject = escape(message.subject.as_deref().unwrap_or("(no subject)"));
+    let subject = escape(heading(message.subject.as_deref()));
     let people = |people: Vec<Address>| {
         let people = people.into_iter().map(|person| match person.name {
             Some(name) => format!("{name} <{}>", person.address),
@@ -274,10 +286,13 @@ fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, Strin
             .strftime("%-d %B %Y, %H:%M")
             .to_string()
     });
+    let files = message.attachments.into_iter();
+    let files: Vec<_> = files.filter_map(|file| file.filename).collect();
     let head = [
         Some(people(message.from)),
         to.map(|to| format!("To: {to}")),
         date,
+        (!files.is_empty()).then(|| format!("Files: {}", files.join(", "))),
     ];
     let head: Vec<_> = head
         .into_iter()
@@ -306,6 +321,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nuvora_store::StoredAttachment;
 
     #[test]
     fn a_printed_message_runs_nothing_and_loads_only_what_is_allowed() {
@@ -331,6 +347,15 @@ mod tests {
             seen: true,
             attachments: Vec::new(),
         };
+        let file = |name: Option<&str>| StoredAttachment {
+            id: 1,
+            message_id: 1,
+            filename: name.map(str::to_owned),
+            mime_type: None,
+            size: None,
+            content_id: None,
+            storage_path: None,
+        };
         let html = "<p onclick=x()>Hello</p><script>x()</script>";
         let (policy, page) = paper(message(Some(html)), false, TimeZone::UTC);
         assert!(policy.starts_with("default-src 'none'; img-src data:;"));
@@ -343,12 +368,19 @@ mod tests {
         assert!(page.contains("<p>Hello</p>"));
         assert!(!page.contains("<script") && !page.contains("onclick"));
 
+        let mut with_files = message(None);
+        with_files.attachments = [Some("plan.pdf"), None, Some("<b>.jpg")].map(file).into();
+        let (_, page) = paper(with_files, false, TimeZone::UTC);
+        assert!(page.contains("14:05<br>Files: plan.pdf, &lt;b>.jpg</p>"));
+
         let mut bare = message(Some(" "));
         bare.to.clear();
+        bare.subject = Some(" ".into());
         bare.date = None;
         let (policy, page) = paper(bare, true, TimeZone::UTC);
-        assert!(policy.contains("img-src data: https:;"));
+        assert!(policy.contains("img-src data: https:; upgrade-insecure-requests;"));
         assert!(page.contains("&lt;ann@example.test></p>"));
+        assert!(page.contains("<h1>(no subject)</h1>"));
         assert!(page.ends_with("<pre>One\nTwo &lt;i></pre>"));
     }
 

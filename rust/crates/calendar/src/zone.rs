@@ -34,7 +34,9 @@ pub(crate) fn described(zone: &Component) -> Option<String> {
     };
     let (standard_start, standard) = latest("STANDARD")?;
     let standard_offset = offset(standard.value("TZOFFSETTO")?)?;
-    let Some((daylight_start, daylight)) = latest("DAYLIGHT") else {
+    let daylight =
+        latest("DAYLIGHT").filter(|(start, part)| !given_up(part, start, standard_start));
+    let Some((daylight_start, daylight)) = daylight else {
         return Some(format!("<STD>{standard_offset}"));
     };
     let daylight_offset = offset(daylight.value("TZOFFSETTO")?)?;
@@ -43,6 +45,20 @@ pub(crate) fn described(zone: &Component) -> Option<String> {
     Some(format!(
         "<STD>{standard_offset}<DST>{daylight_offset},{begin},{end}"
     ))
+}
+
+/// Whether summer time came for the last time, and standard time was set for good after that. The
+/// two of one year stand for every year.
+// ponytail: summer time that ended in the year before is still kept, because a file with
+// only one year of its zone looks the same.
+fn given_up(daylight: &Component, start: &str, standard_start: &str) -> bool {
+    let year = |text: &str| text.trim().get(..4)?.parse::<i16>().ok();
+    let last = match daylight.value("RRULE") {
+        Some(rule) => Rule::parse(rule).and_then(|rule| year(&rule.until?)),
+        None => year(start),
+    };
+    last.zip(year(standard_start))
+        .is_some_and(|(last, standard)| last + 1 < standard)
 }
 
 /// `+0200` as POSIX writes it: how far behind UTC, so with the other sign.

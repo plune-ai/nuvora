@@ -5,8 +5,8 @@ use nuvora_conformance::{Cut, FakeImap, FakePop3, FakeSmtp};
 use nuvora_core::{
     ComposedAttachment, ComposedMessage, FolderRole, StoredDraft,
     view::{
-        CalendarEvent, InvitationKind, Rsvp, Rule, RuleAction, RuleCondition, RuleField,
-        RuleOperator, RuleValue,
+        CalendarEvent, EventSource, InvitationKind, OnlineCalendar, Rsvp, Rule, RuleAction,
+        RuleCondition, RuleField, RuleOperator, RuleValue, SendState, UnsentSend,
     },
 };
 use nuvora_store::{ALL, AuthType, EventRecord, MailStore, NewAccount, SearchFilters};
@@ -691,8 +691,18 @@ async fn a_body_opens_once_from_the_server_and_then_from_disk() {
             .any(|line| line.contains("BODY.PEEK[]"))
     );
 
+    // A message that takes them along keeps its own, whatever comes to that place.
+    let taken = engine.message_files(id).await.unwrap();
+    assert_eq!(
+        taken[0].size,
+        Some(std::fs::metadata(&path).unwrap().len() as i64)
+    );
+    std::fs::write(&path, "another message").unwrap();
+
     engine.remove_account(account).await.unwrap();
     assert!(!path.exists());
+    let kept = std::fs::read(&taken[0].path).unwrap();
+    assert_eq!(kept.trim_ascii(), b"payload");
     assert!(world.secrets.0.lock().unwrap().is_empty());
     assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
 }
@@ -844,6 +854,102 @@ async fn a_reminder_travels_with_the_message_and_starts_when_it_is_sent() {
             .store(|store| store.unanswered(None).unwrap())
             .is_empty()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_comes_first_stops_a_scheduled_message() {
+    let world = World::new().await;
+    // Without IDLE nothing arrives unless this test or the engine asks.
+    world.imap.state().capabilities.retain(|c| *c != "IDLE");
+    world.imap.state().add_folder("Archive", "\\Archive");
+    let letter = |id: &str, from: &str, minute: u32, answers: &str| {
+        format!(
+            "From: {from}\r\nTo: you@example.test\r\nSubject: {id}\r\nMessage-ID: <{id}@x>\r\n\
+             References: <{answers}@x>\r\nDate: Mon, 28 Dec 2026 10:{minute:02}:00 +0000\r\n\r\nText"
+        )
+    };
+    let (ann, me) = ("Ann <ann@example.test>", "Me <ME@example.test>");
+    for id in ["quiet", "own", "answered", "offline"] {
+        let raw = letter(id, ann, 0, "none");
+        world.imap.state().deliver("INBOX", raw);
+    }
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+
+    let guarded = |answers: &str| ComposedMessage {
+        in_reply_to: Some(format!("<{answers}@x>")),
+        unless_reply: Some(0),
+        ..draft(&format!("Re: {answers}"))
+    };
+    let at = |after: i64| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.unwrap().as_millis() as i64 + after
+    };
+    let schedule = |id: &str, after| engine.schedule(account, guarded(id), at(after)).unwrap();
+    schedule("quiet", 1500);
+    schedule("own", 1500);
+    schedule("offline", 1500);
+    let answered = schedule("answered", 3_600_000);
+
+    // Filed elsewhere it is still the message that was known, and one's own mail is no reply.
+    {
+        let mut state = world.imap.state();
+        let filed = state.folder("INBOX").messages.remove(0);
+        state.deliver("Archive", filed.raw);
+        state.deliver("INBOX", letter("mine", me, 5, "own"));
+        state.deliver("INBOX", letter("reply", ann, 5, "answered"));
+    }
+    engine.sync(account);
+    pass_over(&mut events, account).await;
+
+    // The program is closed when the time comes, and the reply is only on the server.
+    drop(engine);
+    let late = letter("late", ann, 5, "offline");
+    world.imap.state().deliver("INBOX", late);
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    let engine = world.engine();
+    engine.run().unwrap();
+    let states = || {
+        let sends = engine.store(|store| store.unsent_sends().unwrap());
+        let state = |send: UnsentSend| (send.message.subject, send.state, send.error);
+        let mut states: Vec<_> = sends.into_iter().map(state).collect();
+        states.sort_by(|a, b| a.0.cmp(&b.0));
+        states
+    };
+    let held = |id: &str| {
+        let why = Some("Ann replied first".to_owned());
+        (format!("Re: {id}"), SendState::Answered, why)
+    };
+    until("two are sent and two are held", || {
+        states() == [held("answered"), held("offline")]
+    })
+    .await;
+    let count = |id: &str| {
+        let subject = format!("Subject: Re: {id}");
+        let accepted = &world.smtp.state().accepted;
+        let texts = accepted
+            .iter()
+            .map(|mail| String::from_utf8_lossy(&mail.data));
+        texts.filter(|text| text.contains(&subject)).count()
+    };
+    assert_eq!((count("quiet"), count("own")), (1, 1));
+    assert_eq!((count("answered"), count("offline")), (0, 0));
+
+    // A person can send it all the same, or take it back with its text.
+    engine.retry_send(answered).unwrap();
+    until("it is sent after all", || count("answered") == 1).await;
+    let rest = engine.store(|store| store.unsent_sends().unwrap());
+    // Its conversation is the one that got the reply.
+    let rows = engine.store(|store| store.list_inbox(Some(account)).unwrap());
+    let late = rows
+        .iter()
+        .find(|row| row.subject.as_deref() == Some("late"));
+    assert_eq!(rest[0].thread_id, late.unwrap().thread_id);
+    assert!(rest[0].thread_id.is_some());
+    let back = engine.cancel_send(rest[0].id).unwrap().unwrap();
+    assert_eq!(back.message.text.as_deref(), Some("Hello"));
 }
 
 /// Every file under the profile, the database and its journal included.
@@ -1444,7 +1550,8 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
             let request = String::from_utf8_lossy(&request).into_owned();
             let target = request.split(' ').nth(1).unwrap().to_owned();
             asked.lock().unwrap().push(target.clone());
-            if request.starts_with("POST") && target.ends_with("/events") {
+            let change = request.starts_with("PATCH");
+            if change || request.starts_with("POST") && target.ends_with("/events") {
                 let (_, body) = request.split_once("\r\n\r\n").unwrap();
                 let mut body = body.to_owned();
                 while !body.ends_with("}")
@@ -1456,7 +1563,12 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 }
                 let known = asked.lock().unwrap().contains(&body);
                 asked.lock().unwrap().push(body);
-                let status = if known { 409 } else { 201 };
+                let status = match () {
+                    () if change && request.contains("if-match: \"old\"") => 412,
+                    () if change => 200,
+                    () if known => 409,
+                    () => 201,
+                };
                 let answer = format!(
                     "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
                 );
@@ -1477,6 +1589,14 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 {
                     (503, "{}".to_owned())
                 }
+                "/calendar/v3/calendars/primary/events/a" => {
+                    (200, r#"{"reminders":{"useDefault":true}}"#.to_owned())
+                }
+                "/calendar/v3/calendars/primary/events" if target.contains("maxResults=1&") => {
+                    let all = r#"[{"method":"popup","minutes":10},{"method":"email","minutes":45}]"#;
+                    (200, format!(r#"{{"defaultReminders":{all}}}"#))
+                }
+                "/v1.0/me/events/a" => (200, r#"{"changeKey":"new"}"#.to_owned()),
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
                 "/drive/v3/files/doc" => (200, doc.to_owned()),
@@ -1597,12 +1717,28 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
     });
     let later = i64::MAX / 2;
     let id = first.schedule(account, message, later).unwrap();
+    // The app stops after the server took this one, and before the copy in the Sent folder.
+    let sent = first.drive_file(account, "doc").await.unwrap().unwrap();
+    let mut message = draft("Sent already");
+    message.attachments.push(ComposedAttachment {
+        filename: sent.filename,
+        path: Some(sent.path.clone()),
+        ..ComposedAttachment::default()
+    });
+    first.store(|store| {
+        let id = store.queue_send(account, &message, None).unwrap();
+        let claim = store.claim_send(account, id).unwrap().unwrap();
+        assert!(store.arm_send_delivery(claim).unwrap());
+        let outcome = nuvora_store::DeliveryOutcome::Accepted;
+        assert!(store.record_delivery_outcome(claim, outcome).unwrap());
+    });
     drop(first);
 
     // The next start keeps what a message waits for, and nothing else.
     let second = engine();
     second.run().unwrap();
     assert!(std::fs::exists(&file.path).unwrap());
+    assert!(std::fs::exists(&sent.path).unwrap());
     assert!(!std::fs::exists(&unused.path).unwrap());
     second.cancel_send(id).unwrap();
     drop(second);
@@ -1693,6 +1829,95 @@ async fn a_new_event_goes_online_once_and_only_when_it_is_allowed() {
         if kind == "gmail" {
             assert!(create().await.unwrap());
         }
+    }
+}
+
+#[tokio::test]
+async fn an_event_online_is_changed_only_if_nobody_did_it_before() {
+    let world = World::new().await;
+    let asked = Arc::default();
+    let engine = world.engine_with(&google(Arc::clone(&asked)).await);
+    for (kind, provider, key, calendar, new, target) in [
+        (
+            "gmail",
+            Provider::Google,
+            "calendar-changes",
+            OnlineCalendar::Google,
+            "\"new\"",
+            "/calendar/v3/calendars/primary/events/a",
+        ),
+        (
+            "outlook",
+            Provider::Microsoft,
+            "outlook-calendar-changes",
+            OnlineCalendar::Microsoft,
+            "new",
+            "/v1.0/me/events/a",
+        ),
+    ] {
+        let email = format!("me@{kind}.test");
+        let version = |version: Option<&str>| {
+            Some(EventSource {
+                calendar,
+                key: "a".into(),
+                account: email.clone(),
+                link: None,
+                version: version.map(str::to_owned),
+            })
+        };
+        let mut before = CalendarEvent {
+            account_id: world.add_kind(&engine, &email, kind).await,
+            title: "Dentist".into(),
+            location: Some("Main street".into()),
+            start: at(5, 12),
+            end: at(5, 13),
+            source: version(Some(new)),
+            ..CalendarEvent::default()
+        };
+        let after = CalendarEvent {
+            title: "Dentist, again".into(),
+            ..before.clone()
+        };
+        assert!(!engine.change_online_event(&before, &after).await.unwrap());
+        let access = Secret::OAuth {
+            provider,
+            refresh_token: "r".into(),
+        };
+        let key = format!("{email}#{key}");
+        world.secrets.save(&key, &access).unwrap();
+        assert!(engine.change_online_event(&before, &after).await.unwrap());
+        let last = || {
+            let asked = asked.lock().unwrap();
+            asked[asked.len() - 2..].to_vec()
+        };
+        // The place is not sent: it has not changed.
+        assert_eq!(last()[0], target);
+        assert!(last()[1].contains("Dentist, again") && !last()[1].contains("Main street"));
+
+        if kind == "gmail" {
+            // The one by email is not shown, and must not get lost.
+            let mut after = before.clone();
+            after.remind_at = Some(after.start - 30 * 60_000);
+            assert!(engine.change_online_event(&before, &after).await.unwrap());
+            let sent: serde_json::Value = serde_json::from_str(&last()[1]).unwrap();
+            let all = serde_json::json!([
+                { "method": "popup", "minutes": 30 },
+                { "method": "popup", "minutes": 10 },
+                { "method": "email", "minutes": 45 },
+            ]);
+            assert_eq!(sent["reminders"]["overrides"], all);
+            let mut gone = before.clone();
+            gone.source.as_mut().unwrap().key = "b".into();
+            let refused = engine.change_online_event(&gone, &after).await;
+            assert!(refused.unwrap_err().to_string().contains("any more"));
+        }
+
+        before.source = version(Some(if kind == "gmail" { "\"old\"" } else { "old" }));
+        let refused = engine.change_online_event(&before, &after).await;
+        assert!(refused.unwrap_err().to_string().contains("in the meantime"));
+        // One with guests, or one date of many, has no version.
+        before.source = version(None);
+        assert!(engine.change_online_event(&before, &after).await.is_err());
     }
 }
 

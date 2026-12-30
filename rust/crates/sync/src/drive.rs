@@ -6,6 +6,7 @@ use crate::{
 };
 use nuvora_auth::Grant;
 use nuvora_core::view::{DriveFile, PickedFile};
+use nuvora_store::StoreError;
 use serde::Deserialize;
 use std::path::PathBuf;
 
@@ -142,7 +143,7 @@ impl Engine {
             _ => file.name,
         };
         let size = i64::try_from(bytes.len()).ok();
-        let path = self.keep_drive_file(bytes).await?;
+        let path = self.keep_file(bytes).await?;
         Ok(PickedFile {
             path: path.to_string_lossy().into_owned(),
             filename,
@@ -150,9 +151,34 @@ impl Engine {
         })
     }
 
+    /// The files of a stored message, for a message that is being written. They are copies: the
+    /// stored one can go, and a new message can take its number and the place of its files.
+    pub async fn message_files(&self, message: i64) -> Result<Vec<PickedFile>> {
+        self.fetch_body(message).await?;
+        let mut files = Vec::new();
+        for file in self.store(|store| store.attachments(message))? {
+            let filename = file.filename.unwrap_or_else(|| "attachment".into());
+            let bytes = match file.storage_path {
+                Some(path) => tokio::fs::read(path).await.ok(),
+                None => None,
+            };
+            let bytes = bytes.ok_or_else(|| {
+                Failure::Store(format!("The file {filename} of this message is not here."))
+            })?;
+            let size = i64::try_from(bytes.len()).ok();
+            let path = self.keep_file(bytes).await?;
+            files.push(PickedFile {
+                path: path.to_string_lossy().into_owned(),
+                filename,
+                size,
+            });
+        }
+        Ok(files)
+    }
+
     /// In the profile and not among the temporary files: a message can wait there for days. The
     /// name on the disk is ours, because the one in Drive may be anything.
-    async fn keep_drive_file(&self, bytes: Vec<u8>) -> Result<PathBuf> {
+    async fn keep_file(&self, bytes: Vec<u8>) -> Result<PathBuf> {
         let not_kept = || Failure::Store("The file could not be saved on this computer.".into());
         let mut name = [0; 16];
         getrandom::fill(&mut name).map_err(|_| not_kept())?;
@@ -170,12 +196,22 @@ impl Engine {
         }
     }
 
-    /// Delete the files whose message is sent or was never finished.
-    pub(crate) fn remove_used_drive_files(&self) {
-        let Ok(waiting) = self.store(|store| store.unsent_sends()) else {
+    /// Delete the files whose message is sent or was never finished. One that the server took may
+    /// still need them for its copy in the Sent folder.
+    pub(crate) fn remove_used_files(&self) {
+        let waiting = self.store(|store| {
+            let unsent = store.unsent_sends()?.into_iter().map(|send| send.message);
+            let mut waiting: Vec<_> = unsent.collect();
+            for account in store.accounts()? {
+                let sent = store.delivered_sends(account.id)?;
+                waiting.extend(sent.into_iter().map(|send| send.message));
+            }
+            Ok::<_, StoreError>(waiting)
+        });
+        let Ok(waiting) = waiting else {
             return;
         };
-        let files = waiting.iter().flat_map(|send| &send.message.attachments);
+        let files = waiting.iter().flat_map(|message| &message.attachments);
         let needed: Vec<PathBuf> = files
             .filter_map(|file| file.path.as_ref().map(PathBuf::from))
             .collect();

@@ -84,6 +84,7 @@
 
 .acct-row__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
 }
@@ -110,7 +111,7 @@
 
 .acct-row__body {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 80px;
   flex-direction: column;
   gap: 3px;
   min-width: 0;

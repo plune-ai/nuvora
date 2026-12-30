@@ -361,6 +361,7 @@
 
 .inline-reply__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1761,10 +1762,10 @@ button.remind:hover:not(:disabled) {
   border-bottom: 1px solid var(--nv-border);
 }
 
-/* The one open message grows to fill the pane; its body iframe scrolls internally. */
+/* The one open message grows to fill the pane; its body iframe scrolls internally. It never gets
+   lower than what is in it: the next message would lie over its text. */
 .thread-msg--open {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .thread-msg__header {
@@ -2553,13 +2554,40 @@ dialog.compose-overlay::backdrop {
   gap: 6px;
 }
 
-/* Send-later picker in the composer footer (#37). */
+/* When to send the message, above the buttons of the composer. */
+.compose__later {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+}
+
+.compose__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.compose__when .settings-modal__name {
+  flex: 1;
+}
+
+.compose__later .settings-modal__choice {
+  align-items: center;
+}
+
+/* The time that a person picks for a reminder. */
 .compose__schedule {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.compose__when input,
 .compose__schedule input {
   padding: 4px 8px;
   border: 1px solid var(--nv-border-strong);
@@ -3406,6 +3434,27 @@ label + .templates__hint {
   }
 }
 
+.swatches {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+/* A dot, with a ring around the chosen one. */
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--nv-action-solid) content-box;
+  cursor: pointer;
+}
+
+.swatch[aria-pressed='true'] {
+  border-color: var(--nv-action-solid);
+}
+
 /* The browser's own checkbox with another look: the keyboard and screen readers know it. */
 .switch {
   flex: none;
@@ -3756,5 +3805,63 @@ dialog.speed-reader:not([open]) {
   .inbox-menu ~ .inbox-main .inbox-search {
     width: 0;
     min-width: 60px;
+  }
+}
+
+/* ---- Contrast themes (#96) -------------------------------------------- */
+/* The system gives every colour here, so what is drawn only with a background is gone. System
+   colours and outlines stay. */
+@media (forced-colors: active) {
+  [aria-checked='true'][role='radio'],
+  [aria-current],
+  [aria-pressed='true'],
+  [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible,
+  .compose__input:focus,
+  .compose__body:focus,
+  .inbox-search:focus {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+
+  /* An icon keeps the colour of the app's theme otherwise, which may be that of the page here. */
+  svg {
+    color: inherit !important;
+  }
+
+  .switch {
+    border: 1px solid CanvasText;
+    padding: 1px;
+  }
+
+  .switch::before {
+    background: CanvasText;
+  }
+
+  .switch:checked {
+    background: Highlight;
+  }
+
+  .switch:checked::before {
+    background: HighlightText;
+  }
+
+  .switch:disabled {
+    border-color: GrayText;
+  }
+
+  .msg-row__dot,
+  .speed-reader__bar-fill {
+    background: Highlight;
+  }
+
+  /* A colour is what these are about. */
+  .inbox-ctxmenu__dot,
+  .swatch {
+    forced-color-adjust: none;
   }
 }

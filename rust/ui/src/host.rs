@@ -110,6 +110,8 @@ struct Arguments {
     #[serde(skip_serializing_if = "Option::is_none")]
     event: Option<CalendarEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    before: Option<CalendarEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<WebApp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
@@ -480,6 +482,17 @@ pub async fn create_online_event(event: CalendarEvent, name: String) -> Answer<b
     call("create_online_event", arguments).await
 }
 
+/// Change an event in the online calendar of its account, if it still is as `before`. False, while
+/// that is not allowed.
+pub async fn change_online_event(before: CalendarEvent, event: CalendarEvent) -> Answer<bool> {
+    let arguments = Arguments {
+        before: Some(before),
+        event: Some(event),
+        ..Arguments::default()
+    };
+    call("change_online_event", arguments).await
+}
+
 /// The same for a calendar on a server.
 pub async fn create_server_event(
     server: i64,
@@ -785,8 +798,9 @@ pub async fn reply_context(message: i64) -> Answer<Option<ReplyContext>> {
     call("reply_context", about(message)).await
 }
 
-pub async fn draft_files(message: i64) -> Answer<Vec<PickedFile>> {
-    call("draft_files", about(message)).await
+/// The files of a stored message, to attach them to the one that is being written.
+pub async fn message_files(message: i64) -> Answer<Vec<PickedFile>> {
+    call("message_files", about(message)).await
 }
 
 pub async fn delete_draft(message: i64) -> Answer<()> {

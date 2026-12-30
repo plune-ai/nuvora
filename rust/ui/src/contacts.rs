@@ -51,7 +51,9 @@ struct Suggestion {
 
 /// The part of the field that is being typed: the text after the last separator.
 fn typing(field: &str) -> (&str, &str) {
-    let at = field.rfind([',', ';']).map_or(0, |at| at + 1);
+    let mut ends = draft::separator();
+    let last = field.char_indices().filter(|(_, c)| ends(*c)).last();
+    let at = last.map_or(0, |(at, c)| at + c.len_utf8());
     field.split_at(at)
 }
 
@@ -69,7 +71,8 @@ fn completed(field: &str, mut entries: Vec<String>) -> String {
 /// Groups first, then people: those whose name or address starts with the text, and among them
 /// those who write most.
 fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
-    let typed = typing(field).1.trim().to_lowercase();
+    // A quote is no part of the name.
+    let typed = typing(field).1.trim().trim_matches('"').to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
@@ -79,6 +82,8 @@ fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
             address: contact.email.clone(),
         }])
     };
+    // An address is meant from its start: `ann@x.test` is not `joann@x.test`.
+    let address = typed.find('@').is_some_and(|at| at > 0);
     let mut groups = BTreeMap::<&str, Vec<&Contact>>::new();
     let mut people = Vec::<&Contact>::new();
     for contact in contacts {
@@ -88,9 +93,13 @@ fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
             }
         }
         let known = |known: &&Contact| known.email == contact.email;
-        if (contact.email.contains(&typed) || name(contact).to_lowercase().contains(&typed))
-            && !people.iter().any(known)
-        {
+        let meant = match address {
+            true => contact.email.starts_with(&typed),
+            false => {
+                contact.email.contains(&typed) || name(contact).to_lowercase().contains(&typed)
+            }
+        };
+        if meant && !people.iter().any(known) {
             people.push(contact);
         }
     }
@@ -285,6 +294,8 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
         let groups = groups.map(|group| view! { <span class="contacts__group">{group}</span> });
         let groups = groups.collect_view();
         let shown = name(&contact).to_owned();
+        let whose = shown.clone();
+        let label = move |action: &str| format!("{action} {whose}");
         let id = contact.id;
         let badge = contact.online.then(|| {
             mail.accounts.with(|accounts| {
@@ -313,6 +324,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                     <IconButton
                         tip="Edit"
                         icon=Icon::Pen
+                        label=label("Edit")
                         on:click=move |_| edit(Some(contact.clone()))
                     />
                     // One from an address book would only come back from there.
@@ -321,6 +333,7 @@ pub fn ContactsWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl Int
                             tip="Delete"
                             icon=Icon::Trash
                             class="icon-btn icon-btn--danger"
+                            label=label("Delete")
                             on:click=move |_| if let Some(id) = id {
                                 run(Box::pin(host::delete_contact(id)));
                             }
@@ -636,10 +649,22 @@ mod tests {
         );
         assert_eq!(names("анна"), ["Анна Коваль"]);
         assert_eq!(names("ann, "), [""; 0]);
+        // Somebody new, and not the contact whose address ends the same way.
+        assert_eq!(names("nn@example.test"), [""; 0]);
+        assert_eq!(names("ann@ex"), ["Ann"]);
+        assert_eq!(names("@example").len(), 4);
         let group = suggest(&known, "annual").remove(0);
         let entries = ["Ann <ann@example.test>", "Анна Коваль <k@example.test>"];
         assert_eq!(group.entries, entries);
         assert_eq!(typing("a@b.c; d"), ("a@b.c;", " d"));
+        let field = "a@b.c, \"Lee, B";
+        assert_eq!(typing(field), ("a@b.c,", " \"Lee, B"));
+        let known = [contact("Lee, Bo", "bo@example.test", 1, &[])];
+        let found = suggest(&known, field).remove(0);
+        assert_eq!(
+            completed(field, found.entries),
+            "a@b.c, \"Lee, Bo\" <bo@example.test>, "
+        );
     }
 
     #[test]

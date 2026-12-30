@@ -30,7 +30,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
     time::Duration,
 };
@@ -154,6 +154,8 @@ struct Signals {
     sweep: AtomicBool,
     /// Actions were queued since the last time the queue ran.
     actions: AtomicBool,
+    /// When the last pass began that looked everywhere. Zero before the first.
+    looked: AtomicI64,
     cancel: Notify,
     /// A pass has signed in, so the watcher may too.
     open: Notify,
@@ -220,7 +222,7 @@ impl Engine {
         // Sends that a crash interrupted are settled before any new one can start.
         self.store(|store| store.recover_interrupted_sends())?;
         self.remove_orphaned_files();
-        self.remove_used_drive_files();
+        self.remove_used_files();
         for account in self.store(|store| store.accounts())? {
             self.start(account.id);
         }
@@ -273,6 +275,13 @@ impl Engine {
         for account in lock(&self.0.running).values() {
             account.signals.request_actions();
         }
+    }
+
+    /// The last pass went well, and none is running.
+    fn idle(&self, account: i64) -> bool {
+        lock(&self.0.health)
+            .get(&account)
+            .is_some_and(|health| !health.syncing && health.error.is_none())
     }
 
     /// Stop the current pass. What it already stored stays, and the next pass continues.
@@ -397,8 +406,15 @@ impl Engine {
         let mut retry = RETRY_FIRST;
         loop {
             self.set_health(id, |health| health.syncing = true);
+            let (began, look) = (outbox::now(), signals.sweep.load(Ordering::Relaxed));
             let result = tokio::select! {
-                result = self.pass(id, signals) => result,
+                result = self.pass(id, signals) => {
+                    // Asked for again meanwhile, the pass may have ended before its last folder.
+                    if look && result.is_ok() && !signals.sweep.load(Ordering::Relaxed) {
+                        signals.looked.store(began, Ordering::Relaxed);
+                    }
+                    result
+                }
                 () = signals.cancel.notified() => Ok(()),
             };
             let wait = match &result {

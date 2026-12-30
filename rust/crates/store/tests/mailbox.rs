@@ -302,6 +302,28 @@ fn folders_gone_from_the_server_are_pruned_and_accounts_are_unique() {
 }
 
 #[test]
+fn a_label_goes_when_neither_a_message_nor_the_server_has_it() {
+    let mut store = MailStore::in_memory().unwrap();
+    let id = account(&store, "me@example.test");
+    let folder = swept(&mut store, id, "INBOX", &[]);
+    let labelled = |uid, labels: &[&str]| Envelope {
+        labels: Some(labels.iter().map(|&label| label.into()).collect()),
+        ..envelope(uid, "a")
+    };
+    let mut save = |labels| {
+        store.save_page(&folder, &[labelled(1, labels)], 1).unwrap();
+        let listed = [mailbox("INBOX", None), mailbox("Empty", None)];
+        store.prune_folders(id, &listed).unwrap();
+        let account = store.list_accounts().unwrap().remove(0);
+        let names = account.labels.into_iter().map(|label| label.name);
+        names.collect::<Vec<_>>()
+    };
+    let all = ["Empty", "Gone", "Hidden"];
+    assert_eq!(save(&all), all);
+    assert_eq!(save(&["Hidden"]), ["Empty", "Hidden"]);
+}
+
+#[test]
 fn a_reply_joins_the_conversation_and_counts_unread_mail() {
     let mut store = MailStore::in_memory().unwrap();
     let account = account(&store, "me@example.test");
@@ -361,4 +383,16 @@ fn a_message_the_server_does_not_move_comes_back() {
     assert!(store.list_folder(inbox.id, ALL).unwrap().is_empty());
     store.fail_operation(queued.id, "refused", true).unwrap();
     assert_eq!(store.list_folder(inbox.id, ALL).unwrap().len(), 1);
+}
+
+#[test]
+fn spam_adds_no_contacts() {
+    let mut store = MailStore::in_memory().unwrap();
+    let id = account(&store, "me@example.test");
+    let junk = mailbox("Spam", Some(FolderRole::Junk));
+    let folder = store.begin_folder_sweep(id, &junk, state(7, 9)).unwrap();
+    store.save_page(&folder, &[envelope(1, "a")], 1).unwrap();
+    assert!(store.contacts().unwrap().is_empty());
+    swept(&mut store, id, "INBOX", &[2]);
+    assert_eq!(store.contacts().unwrap().len(), 2);
 }

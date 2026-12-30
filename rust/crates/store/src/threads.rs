@@ -199,28 +199,7 @@ fn bare_id(id: &str) -> Option<&str> {
 
 /// The subject after `Re:`, `Fwd:`, `Re[2]:` and the like.
 fn without_prefixes(subject: &str) -> &str {
-    let mut rest = subject.trim();
-    while let Some((prefix, tail)) = rest.split_once(':') {
-        let prefix = prefix.trim_end();
-        let word = match prefix.split_once('[') {
-            Some((word, count))
-                if count.strip_suffix(']').is_some_and(|digits| {
-                    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-                }) =>
-            {
-                word
-            }
-            _ => prefix,
-        };
-        if !["re", "fwd", "fw", "aw", "sv"]
-            .iter()
-            .any(|known| word.eq_ignore_ascii_case(known))
-        {
-            break;
-        }
-        rest = tail.trim_start();
-    }
-    rest
+    nuvora_core::without_prefixes(subject, &["re", "fwd", "fw", "aw", "sv"])
 }
 
 /// Drop the prefixes, case and extra spaces.

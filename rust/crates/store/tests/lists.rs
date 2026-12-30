@@ -93,7 +93,13 @@ fn every_lane_shows_its_own_mail_and_counts_it() {
             mail(2, "hello", to_me),
             mail(3, "news", |m| m.headers.list_id = Some("list".into())),
             mail(4, "Your ORDER is ready", |m| m.flags.seen = true),
-            mail(5, "Boarding pass", |_| {}),
+            // Not to me, though the address ends like mine.
+            mail(5, "Boarding pass", |m| {
+                m.headers.to = vec![Address {
+                    name: None,
+                    address: "home@example.test".into(),
+                }];
+            }),
             mail(6, "later", |_| {}),
             mail(7, "answer", |m| {
                 m.headers.in_reply_to = Some("<question@x>".into());

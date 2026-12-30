@@ -88,7 +88,10 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
 
     let check = move || {
         asked.update_value(|asked| *asked += 1);
-        let this = asked.get_value();
+        // The window may be closed by now.
+        let Some(this) = asked.try_get_value() else {
+            return;
+        };
         list.set(None);
         if !ready.get_untracked() {
             return;

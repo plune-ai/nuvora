@@ -35,7 +35,7 @@ pub struct InboxRow {
 }
 
 /// An account as the sidebar shows it; no server settings or credentials.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MailAccount {
     pub id: i64,
@@ -47,7 +47,7 @@ pub struct MailAccount {
     pub labels: Vec<MailLabel>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailFolder {
     pub id: i64,
     pub name: String,
@@ -535,7 +535,7 @@ pub struct ServerCalendar {
     pub url: String,
 }
 
-/// Where an event that cannot be changed here comes from.
+/// Where an event that lives somewhere else comes from.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct EventSource {
     pub calendar: OnlineCalendar,
@@ -545,6 +545,17 @@ pub struct EventSource {
     pub account: String,
     /// Its page.
     pub link: Option<String>,
+    /// Which version of the event this is. Only for one that Nuvora can change there: the person's
+    /// own, without guests, and not one date of many.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+impl EventSource {
+    /// Whether Nuvora can only show the event.
+    pub fn read_only(&self) -> bool {
+        self.version.is_none()
+    }
 }
 
 /// What an invitation in a message asks for.
@@ -805,6 +816,8 @@ pub enum SendState {
     Waiting,
     /// It is being handed over now.
     Sending,
+    /// Somebody replied before its time, so it was not sent.
+    Answered,
     /// It was not sent, and will not be without a person.
     Failed,
     /// The connection broke at the worst moment: it may have been delivered.
@@ -820,5 +833,8 @@ pub struct UnsentSend {
     pub state: SendState,
     /// Why the last attempt did not work.
     pub error: Option<String>,
+    /// Only if a reply stopped it: the conversation that has the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<i64>,
     pub message: ComposedMessage,
 }

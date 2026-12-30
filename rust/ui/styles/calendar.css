@@ -1196,6 +1196,17 @@ dialog.cal-overlay::backdrop {
   gap: 16px;
 }
 
+/* The way out on the left, what is done here on the right. */
+.cal-elsewhere__foot--edit {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cal-elsewhere__foot--edit .cal-btn--link {
+  order: -1;
+  margin-right: auto;
+}
+
 /* ---- A local event's details ---- */
 
 .cal-detail__when {
