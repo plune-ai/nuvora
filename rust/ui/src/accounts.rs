@@ -327,7 +327,10 @@ fn Manual(mail: Mail) -> impl IntoView {
         spawn_local(async move {
             match host::test_connection(input).await {
                 Ok(tested) => {
-                    let wrong = form.with_untracked(|form| tested.problems(form));
+                    // The form may be gone by now.
+                    let Some(wrong) = form.try_with_untracked(|form| tested.problems(form)) else {
+                        return;
+                    };
                     problems.set(wrong);
                     result.set(Some(tested));
                 }
