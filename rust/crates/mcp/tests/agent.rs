@@ -1,7 +1,10 @@
 //! What an agent gets, line by line.
 
-use nuvora_core::{Address, Envelope, Headers, Mailbox, ServerConfig};
-use nuvora_mcp::{Answer, Session};
+use nuvora_core::{
+    Address, Envelope, Headers, Mailbox, ServerConfig,
+    view::{CalendarEvent, EventSource, OnlineCalendar},
+};
+use nuvora_mcp::{Answer, Got, Need, Session};
 use nuvora_store::{AuthType, Body, FolderState, MailStore, NewAccount};
 use serde_json::{Value, json};
 
@@ -81,14 +84,13 @@ impl Agent {
         Self { world, session }
     }
 
-    fn line(&mut self, line: &str, fetched: bool) -> Answer {
+    fn line(&mut self, line: &str, got: Option<&Got>) -> Answer {
         let accounts = &self.world.accounts[..1];
-        self.session
-            .answer(&self.world.store, accounts, line, fetched)
+        self.session.answer(&self.world.store, accounts, line, got)
     }
 
     fn send(&mut self, request: &Value) -> Value {
-        match self.line(&request.to_string(), false) {
+        match self.line(&request.to_string(), None) {
             Answer::Line(line) => {
                 assert!(!line.contains('\n'));
                 serde_json::from_str(&line).unwrap()
@@ -121,6 +123,15 @@ impl Agent {
     }
 }
 
+fn tool_line(name: &str, given: &Value) -> String {
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let params = json!({ "name": name, "arguments": given, "_meta": meta });
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params }).to_string()
+}
+
 #[test]
 fn a_new_client_says_its_version_each_time() {
     let mut agent = Agent::new(1);
@@ -129,7 +140,7 @@ fn a_new_client_says_its_version_each_time() {
     assert_eq!(found["result"]["cacheScope"], "private");
     let list = agent.ask("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 6);
+    assert_eq!(tools.len(), 7);
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
@@ -162,12 +173,12 @@ fn an_older_client_begins_with_a_greeting() {
     let answer = agent.send(&hello("2024-01-01"));
     assert_eq!(answer["result"]["protocolVersion"], "2025-11-25");
     let ready = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-    assert_eq!(agent.line(ready, false), Answer::Nothing);
+    assert_eq!(agent.line(ready, None), Answer::Nothing);
     let ping = agent.send(&json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }));
     assert_eq!(ping["result"], json!({}));
     let list = agent.send(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }));
     assert!(list["result"]["tools"].is_array());
-    let Answer::Line(broken) = agent.line("{", false) else {
+    let Answer::Line(broken) = agent.line("{", None) else {
         panic!();
     };
     assert!(broken.contains("-32700") && !broken.contains("\"id\""));
@@ -249,16 +260,10 @@ fn a_text_is_fetched_first_and_comes_in_parts() {
     let mut agent = Agent::new(1);
     let id = agent.world.mail[0][0];
     let given = json!({ "message": format!("message-{id}") });
-    let meta = json!({
-        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientCapabilities": {},
-    });
-    let params = json!({ "name": "read_message", "arguments": given, "_meta": meta });
-    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
-    let line = line.to_string();
-    assert_eq!(agent.line(&line, false), Answer::Fetch(id));
+    let line = tool_line("read_message", &given);
+    assert_eq!(agent.line(&line, None), Answer::Need(Need::Text(id)));
     // It did not come. The agent hears that, and is not sent to fetch it again.
-    let Answer::Line(answer) = agent.line(&line, true) else {
+    let Answer::Line(answer) = agent.line(&line, Some(&Got::Text)) else {
         panic!();
     };
     assert!(answer.contains("could not be downloaded"));
@@ -303,4 +308,68 @@ fn a_search_keeps_to_its_days() {
     assert_eq!(count(json!({ "query": "letter", "attachments": true })), 0);
     let given = json!({ "query": "letter", "after": "yesterday" });
     assert!(agent.call("search_mail", given).is_err());
+}
+
+#[test]
+fn the_calendar_has_only_what_is_allowed() {
+    let mut agent = Agent::new(1);
+    let given = json!({ "from": "2026-12-30", "to": "2026-12-31" });
+    let line = tool_line("list_events", &given);
+    let Answer::Need(Need::Events { from, to }) = agent.line(&line, None) else {
+        panic!();
+    };
+    // Two days, also where the clock changes.
+    assert!((47..=49).contains(&((to - from) / 3_600_000)));
+
+    let mine = agent.world.accounts[0];
+    let event = |title: &str, account_id, start, end| CalendarEvent {
+        title: title.into(),
+        account_id,
+        start,
+        end,
+        ..CalendarEvent::default()
+    };
+    let hour = 3_600_000;
+    let whole = CalendarEvent {
+        all_day: true,
+        ..event("Whole", mine, from, to)
+    };
+    let server = CalendarEvent {
+        source: Some(EventSource {
+            calendar: OnlineCalendar::CalDav,
+            key: "a".into(),
+            account: "anna".into(),
+            link: None,
+            version: None,
+        }),
+        ..event("Server", mine, from, to)
+    };
+    let events = Got::Events(vec![
+        event("Later", mine, from + 9 * hour, from + 10 * hour),
+        whole,
+        server,
+        event("Theirs", agent.world.accounts[1], from, to),
+    ]);
+    let Answer::Line(answer) = agent.line(&line, Some(&events)) else {
+        panic!();
+    };
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+    let found: Value = serde_json::from_str(text).unwrap();
+    let found = found["events"].as_array().unwrap();
+    let titles: Vec<_> = found.iter().map(|one| one["title"].as_str()).collect();
+    assert_eq!(titles, [Some("Whole"), Some("Later")]);
+    assert_eq!(found[0]["start"], "2026-12-30");
+    assert_eq!(found[0]["end"], "2026-12-31");
+    let start = found[1]["start"].as_str().unwrap();
+    assert!(start.starts_with("2026-12-30T09:00:00"), "{start}");
+
+    for (from, to) in [
+        ("2026-12-31", "2026-12-30"),
+        ("2026-01-01", "2026-12-31"),
+        ("today", "2026-12-31"),
+    ] {
+        let given = json!({ "from": from, "to": to });
+        assert!(agent.call("list_events", given).is_err(), "{from} {to}");
+    }
 }

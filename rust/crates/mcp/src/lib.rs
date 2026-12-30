@@ -9,6 +9,7 @@ mod tools;
 
 pub use door::{Host, listen, relay};
 
+use nuvora_core::view::CalendarEvent;
 use nuvora_store::MailStore;
 use serde_json::{Map, Value, json};
 use tools::Outcome;
@@ -37,8 +38,25 @@ pub enum Answer {
     Nothing,
     /// Send this line, without a line break in it.
     Line(String),
-    /// Get the text of this message from its server first. Then ask again, with `fetched`.
-    Fetch(i64),
+    /// Get this first. Then ask again with it.
+    Need(Need),
+}
+
+/// What is not in the store.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Need {
+    /// The text of this message, from its server into the store.
+    Text(i64),
+    /// All events that touch the time between the two, each date of a series for itself.
+    Events { from: i64, to: i64 },
+}
+
+/// What came of it.
+#[derive(Clone, Debug)]
+pub enum Got {
+    /// The text is in the store now, if it could be had.
+    Text,
+    Events(Vec<CalendarEvent>),
 }
 
 struct Problem {
@@ -71,7 +89,7 @@ impl Session {
         store: &MailStore,
         accounts: &[i64],
         line: &str,
-        fetched: bool,
+        got: Option<&Got>,
     ) -> Answer {
         let Ok(request) = serde_json::from_str::<Value>(line) else {
             return refuse(None, problem(PARSE, "This is not JSON."));
@@ -90,11 +108,11 @@ impl Session {
         }
         let none = Map::new();
         let params = request.get("params").and_then(Value::as_object);
-        match self.result(store, accounts, method, params.unwrap_or(&none), fetched) {
+        match self.result(store, accounts, method, params.unwrap_or(&none), got) {
             Ok(Outcome::Done(result)) => {
                 Answer::Line(json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string())
             }
-            Ok(Outcome::Fetch(message)) => Answer::Fetch(message),
+            Ok(Outcome::Need(need)) => Answer::Need(need),
             Err(problem) => refuse(Some(id), problem),
         }
     }
@@ -105,7 +123,7 @@ impl Session {
         accounts: &[i64],
         method: &str,
         params: &Map<String, Value>,
-        fetched: bool,
+        got: Option<&Got>,
     ) -> Result<Outcome, Problem> {
         let meta = params.get("_meta").and_then(Value::as_object);
         let version = meta.and_then(|meta| meta.get(VERSION));
@@ -156,11 +174,11 @@ impl Session {
                 let name = name.unwrap_or_default();
                 let given = params.get("arguments").cloned();
                 let given = given.unwrap_or_else(|| json!({}));
-                let answer = tools::call(store, accounts, name, given, fetched);
+                let answer = tools::call(store, accounts, name, given, got);
                 let answer = answer
                     .ok_or_else(|| problem(INVALID_PARAMS, format!("Unknown tool: {name}")))?;
                 let (text, failed) = match answer {
-                    Ok(Outcome::Fetch(message)) => return Ok(Outcome::Fetch(message)),
+                    Ok(Outcome::Need(need)) => return Ok(Outcome::Need(need)),
                     Ok(Outcome::Done(found)) => (found.to_string(), false),
                     Err(why) => (why, true),
                 };

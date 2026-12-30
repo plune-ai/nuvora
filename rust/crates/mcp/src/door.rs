@@ -4,7 +4,7 @@
 //!
 //! The relay says its key first. Nothing goes back to somebody who does not have one.
 
-use crate::{Answer, Session};
+use crate::{Answer, Got, Need, Session};
 use std::{io, path::Path, pin::pin, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
@@ -32,10 +32,16 @@ pub trait Host: Send + Sync + 'static {
     fn accounts(&self, key: &str) -> Option<Vec<i64>>;
 
     /// [`Session::answer`] with the mail.
-    fn answer(&self, session: &mut Session, accounts: &[i64], line: &str, fetched: bool) -> Answer;
+    fn answer(
+        &self,
+        session: &mut Session,
+        accounts: &[i64],
+        line: &str,
+        got: Option<&Got>,
+    ) -> Answer;
 
-    /// Get the text of a message, if that works.
-    fn fetch(&self, message: i64) -> impl Future<Output = ()> + Send;
+    /// Get what an answer needs, as far as that works.
+    fn get(&self, need: Need) -> impl Future<Output = Got> + Send;
 }
 
 /// Let agents in, until the task is dropped. Only one process at a time may do this for a profile.
@@ -82,22 +88,19 @@ async fn serve(relay: impl AsyncRead + AsyncWrite, host: &impl Host) -> io::Resu
             (minute, count) = (Instant::now(), 0);
         }
         count += 1;
-        let mut fetched = false;
+        let mut got = None;
         loop {
             let Some(accounts) = host.accounts(&key) else {
                 return Ok(());
             };
-            match host.answer(&mut session, &accounts, &line, fetched) {
+            match host.answer(&mut session, &accounts, &line, got.as_ref()) {
                 Answer::Nothing => break,
                 Answer::Line(answer) => {
                     to.write_all(format!("{answer}\n").as_bytes()).await?;
                     to.flush().await?;
                     break;
                 }
-                Answer::Fetch(message) => {
-                    host.fetch(message).await;
-                    fetched = true;
-                }
+                Answer::Need(need) => got = Some(host.get(need).await),
             }
         }
     }
