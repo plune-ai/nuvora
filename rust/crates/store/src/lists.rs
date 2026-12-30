@@ -28,10 +28,13 @@ impl Query for Lane {
             Self::Sent => "f.role = 'sent'".into(),
             Self::Drafts => "f.role = 'drafts'".into(),
             Self::Snoozed => "m.snooze_until IS NOT NULL".into(),
+            // The quotes of the JSON end the address; imported mail has a plain list.
             Self::Mentions => format!(
                 "{INBOX} AND EXISTS (SELECT 1 FROM accounts me
                      WHERE (?1 IS NULL OR me.id = ?1)
-                         AND instr(lower(m.to_addresses), lower(me.email)))"
+                         AND (instr(lower(m.to_addresses), '\"' || lower(me.email) || '\"')
+                             OR (m.to_addresses NOT LIKE '[%'
+                                 AND instr(lower(m.to_addresses), lower(me.email)))))"
             ),
             Self::Attachments => "m.has_attachments = 1".into(),
             Self::Newsletters => format!("{INBOX} AND m.list_id IS NOT NULL"),
