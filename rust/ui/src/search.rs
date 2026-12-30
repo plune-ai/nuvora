@@ -293,6 +293,8 @@ pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
             _ => host::preview(id).await,
         }
     });
+    // The browser does not know every kind of picture.
+    let broken = RwSignal::new(false);
     let name = file.filename;
     let title = name.clone();
     let state = |line: &'static str, detail: String| {
@@ -309,7 +311,7 @@ pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
     };
     let body = {
         let name = name.clone();
-        move || match (kind, content.get()) {
+        move || match (if broken.get() { Kind::Other } else { kind }, content.get()) {
             (Kind::Other, _) => state(
                 "No preview for this type of file.",
                 "Use Download to open it in another app.".into(),
@@ -326,7 +328,12 @@ pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
             }
             .into_any(),
             (Kind::Image, Some(Ok(Some(file)))) => view! {
-                <img class="attach-preview__image" src=file.data_url alt=name.clone() />
+                <img
+                    class="attach-preview__image"
+                    src=file.data_url
+                    alt=name.clone()
+                    on:error=move |_| broken.set(true)
+                />
             }
             .into_any(),
             (Kind::Text, Some(Ok(Some(file)))) => match decode(&file.data_url) {
