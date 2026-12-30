@@ -373,7 +373,10 @@ pub fn account_name(account: &MailAccount) -> String {
 }
 
 pub fn initial(label: &str) -> String {
-    let first = label.trim().chars().next();
+    let label = label.trim();
+    // Some programs send a name in quotes.
+    let first = label.chars().find(|sign| sign.is_alphanumeric());
+    let first = first.or_else(|| label.chars().next());
     first.map_or("?".into(), |first| first.to_uppercase().collect())
 }
 
@@ -609,6 +612,21 @@ mod tests {
         assert_eq!(account_colour(1), "background: var(--nv-account-2)");
         // The JavaScript hash of this name leaves 1.
         assert_eq!(label_colour("Work"), "background: var(--nv-account-2)");
+    }
+
+    #[test]
+    fn a_circle_shows_a_letter_of_the_name() {
+        for (name, shown) in [
+            ("'Ann Lee'", "A"),
+            ("\"ann\"", "A"),
+            (" (Shop)", "S"),
+            ("«Їжак»", "Ї"),
+            ("7 days", "7"),
+            ("***", "*"),
+            (" ", "?"),
+        ] {
+            assert_eq!(initial(name), shown, "{name}");
+        }
     }
 
     #[test]
