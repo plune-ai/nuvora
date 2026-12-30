@@ -1,13 +1,13 @@
 //! What an agent can ask for. All of it reads, or can be taken back.
 
-use crate::{Got, Need};
+use crate::{Got, Need, Written};
 use jiff::{
     Timestamp,
     civil::{Date, DateTime},
     tz::TimeZone,
 };
 use nuvora_core::{
-    Address, FolderRole,
+    Address, ComposedMessage, FolderRole, REPLY_PREFIXES,
     view::{CalendarEvent, Change, Contact, InboxRow, Lane, OnlineCalendar, Rights, SearchFilters},
 };
 use nuvora_store::{Access, Look, MailStore, StoreError};
@@ -26,6 +26,10 @@ const NOTES: usize = 1_000;
 const DAYS: i64 = 92;
 const DAY: i64 = 86_400_000;
 
+/// The most letters of a message that an agent writes, of its subject, and the most people in it.
+const LETTER: usize = 100_000;
+const SUBJECT: usize = 500;
+const PEOPLE: usize = 50;
 /// The most messages that change at once.
 const AT_ONCE: usize = 100;
 
@@ -146,8 +150,67 @@ pub(crate) fn list(rights: Rights) -> Value {
     ];
     if rights >= Rights::Organize {
         tools.extend(changes());
+        let draft =
+            "Keep a message in the Drafts folder. The person can go on with it and send it.";
+        tools.push(write("save_draft", "Save a draft", draft, &["text"]));
+    }
+    if rights >= Rights::Everything {
+        let send = "Ask the person to send a message. They see all of it and decide. The state says \
+                    what they did: sent, refused or editing. waiting: they have not answered yet, \
+                    so do not ask again.";
+        tools.push(write(
+            "send_message",
+            "Send a message",
+            send,
+            &["text", "to"],
+        ));
     }
     tools.into()
+}
+
+fn write(name: &str, title: &str, description: &str, needed: &[&str]) -> Value {
+    let people = |description: &str| {
+        json!({
+            "type": "array",
+            "items": { "type": "string" },
+            "maxItems": PEOPLE,
+            "description": description,
+        })
+    };
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "to": people("Only the addresses, like bob@example.com."),
+                "cc": people("Only the addresses."),
+                "subject": {
+                    "type": "string",
+                    "description": "A reply has the subject of the message it replies to.",
+                },
+                "text": { "type": "string", "description": "Plain text. Nothing is added to it." },
+                "reply_to": {
+                    "type": "string",
+                    "description": "The id of the message that this replies to, like message-1.",
+                },
+                "account": {
+                    "type": "string",
+                    "description": "Who sends it, like account-1. A reply goes from the account \
+                                    of the message it replies to.",
+                },
+            },
+            "required": needed,
+            "additionalProperties": false,
+        },
+        "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": name == "send_message",
+        },
+    })
 }
 
 /// The person can take each of these back from the log.
@@ -202,8 +265,7 @@ fn changes() -> [Value; 4] {
             "move_messages",
             "Move messages",
             "Move messages to another folder of their account. To archive, move them to the folder \
-             with the use archive. After a move a message has another id. Nothing can be moved to \
-             the trash.",
+             with the use archive. After a move a message has another id.",
             json!({
                 "folder": { "type": "string", "description": "Like folder-1." },
             }),
@@ -254,7 +316,24 @@ pub(crate) fn call(
             _ => None,
         };
         if let Some(asked) = asked {
-            return Some(asked.and_then(|asked| change(store, accounts, asked, got)));
+            return Some(asked.and_then(|asked| change(store, access, asked, got)));
+        }
+        if name == "save_draft" || name == "send_message" && access.rights >= Rights::Everything {
+            if let Some(Got::Written { state, note }) = got {
+                let done = json!({ "state": state, "note": note });
+                return Some(Ok(Outcome::Done(done)));
+            }
+            let written = arguments(given).and_then(|given| written(store, accounts, given));
+            return Some(written.and_then(|written| {
+                let written = Box::new(written);
+                if name == "save_draft" {
+                    return Ok(Outcome::Need(Need::Draft(written)));
+                }
+                if written.message.to.is_empty() {
+                    return Err("Say who it goes to.".into());
+                }
+                Ok(Outcome::Need(Need::Send(written)))
+            }));
         }
     }
     let found = match name {
@@ -356,10 +435,90 @@ fn moment(text: &str) -> Answer<i64> {
     Ok(at.as_millisecond())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Letter {
+    #[serde(default)]
+    to: Vec<String>,
+    #[serde(default)]
+    cc: Vec<String>,
+    subject: Option<String>,
+    text: String,
+    reply_to: Option<String>,
+    account: Option<String>,
+}
+
+fn written(store: &MailStore, accounts: &[i64], given: Letter) -> Answer<Written> {
+    if given.text.chars().count() > LETTER {
+        return Err(format!("The text may have {LETTER} letters."));
+    }
+    if given.to.len() + given.cc.len() > PEOPLE {
+        return Err(format!("A message may go to {PEOPLE} people."));
+    }
+    // A name could say another address than the one the message goes to.
+    let bare = |address: &String| {
+        let odd = |letter: char| {
+            letter.is_whitespace() || letter.is_control() || "<>,;\"".contains(letter)
+        };
+        address.contains('@') && !address.contains(odd)
+    };
+    if let Some(wrong) = given.to.iter().chain(&given.cc).find(|one| !bare(one)) {
+        return Err(format!("{wrong:?} is not an address like bob@example.com."));
+    }
+    let asked = match &given.account {
+        Some(account) => Some(scope(accounts, Some(account))?[0]),
+        None => None,
+    };
+    let mut message = ComposedMessage {
+        to: given.to,
+        cc: given.cc,
+        text: Some(given.text),
+        ..ComposedMessage::default()
+    };
+    let mut subject = given.subject;
+    let (account, replies) = match &given.reply_to {
+        Some(id) => {
+            let (replies, account) = allowed(store, accounts, id)?;
+            if asked.is_some_and(|asked| asked != account) {
+                return Err(format!("{id} is in another account."));
+            }
+            let before = store.message(replies).map_err(broken)?;
+            let before = before.ok_or_else(|| format!("There is no {id}."))?;
+            let old = before.subject.unwrap_or_default();
+            let old = nuvora_core::without_prefixes(&old, &REPLY_PREFIXES);
+            subject = Some(format!("Re: {old}"));
+            if let Some(id) = before.message_id.filter(|id| !id.is_empty()) {
+                let known = before.references.unwrap_or_default();
+                message.references = Some(format!("{} {id}", known.trim()).trim().to_owned());
+                message.in_reply_to = Some(id);
+            }
+            (account, Some(replies))
+        }
+        None => match (asked, accounts) {
+            (Some(account), _) | (None, &[account]) => (account, None),
+            _ => return Err("Say from which account.".into()),
+        },
+    };
+    let subject = subject.unwrap_or_default();
+    // One line, as in the list of the person.
+    message.subject = subject.split_whitespace().collect::<Vec<_>>().join(" ");
+    if message.subject.is_empty() {
+        return Err("Give it a subject.".into());
+    }
+    if message.subject.chars().count() > SUBJECT {
+        return Err(format!("The subject may have {SUBJECT} letters."));
+    }
+    Ok(Written {
+        account,
+        message,
+        replies,
+    })
+}
+
 /// Nothing is changed unless every message may be.
 fn change(
     store: &MailStore,
-    accounts: &[i64],
+    access: &Access,
     (names, change): Asked,
     got: Option<&Got>,
 ) -> Answer<Outcome> {
@@ -373,7 +532,7 @@ fn change(
     }
     let mut messages = Vec::new();
     for name in &names {
-        let (message, account) = allowed(store, accounts, name)?;
+        let (message, account) = allowed(store, &access.accounts, name)?;
         match &change {
             Change::Label { name: label, .. } => {
                 if label.is_empty() || label.starts_with('\\') {
@@ -392,7 +551,8 @@ fn change(
                 let known = known.filter(|known| known.account_id == account);
                 let known = known
                     .ok_or_else(|| format!("The account of {name} has no folder-{folder}."))?;
-                if known.role.as_deref() == Some(FolderRole::Trash.as_str()) {
+                let trash = known.role.as_deref() == Some(FolderRole::Trash.as_str());
+                if trash && access.rights < Rights::Everything {
                     return Err("You may not delete mail.".into());
                 }
             }

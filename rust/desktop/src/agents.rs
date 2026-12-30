@@ -5,19 +5,26 @@ use crate::{
     commands::{self, Mail, now, text},
     windows::Profile,
 };
-use nuvora_core::view::{Agent, Change, FlagChanges, LogEntry};
-use nuvora_mcp::{Answer, Got, Host, Need, Session};
+use nuvora_core::{
+    Address,
+    view::{Agent, Change, Deed, FlagChanges, LogEntry, Permission, Question},
+};
+use nuvora_mcp::{Answer, Got, Host, Need, Session, Written};
 use nuvora_store::{Access, Before, MailStore, StoreError};
-use nuvora_sync::Engine;
+use nuvora_sync::{Engine, SendResult, message_id};
 use sha2::{Digest, Sha256};
 use std::{
     env,
     error::Error,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicI64, Ordering},
+    },
     time::Duration,
 };
-use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
+use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
+use tokio::sync::oneshot;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -26,6 +33,19 @@ const RELAY: &str = "--mcp";
 /// The relay takes its key from here: a command line can be read by others.
 const KEY: &str = "NUVORA_KEY";
 const PREFIX: &str = "nva_";
+
+/// How long an agent waits for the person. Its own patience is often a minute.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// What agents want to send, until a person says something to it.
+#[derive(Default)]
+pub struct Questions(Mutex<Vec<(Question, Option<oneshot::Sender<Permission>>)>>);
+
+impl Questions {
+    fn all(&self) -> MutexGuard<'_, Vec<(Question, Option<oneshot::Sender<Permission>>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// The task that lets agents in, while a person wants that.
 #[derive(Default)]
@@ -105,6 +125,17 @@ impl Host for Door {
                 }
                 Got::Events(events)
             }
+            Need::Draft(written) => match self.draft(&access.name, *written).await {
+                Ok(()) => Got::Written {
+                    state: "saved",
+                    note: None,
+                },
+                Err(why) => Got::Written {
+                    state: "not saved",
+                    note: Some(why),
+                },
+            },
+            Need::Send(written) => self.ask(&access.name, *written).await,
             Need::Change { messages, change } => {
                 let (app, agent) = (self.0.clone(), access.name.clone());
                 let work = move || organize(&app, &agent, &messages, &change);
@@ -114,6 +145,153 @@ impl Host for Door {
             }
         }
     }
+}
+
+impl Door {
+    async fn draft(&self, agent: &str, written: Written) -> Result<()> {
+        let engine = self.engine();
+        let (account, mut message) = (written.account, written.message);
+        let known = engine.store(|store| store.accounts()).map_err(text)?;
+        let known = known.into_iter().find(|known| known.id == account);
+        // Known before, so that it can be found again to take it back.
+        let id = message_id(&known.ok_or("There is no such account.")?.email).map_err(text)?;
+        message.message_id = Some(id.clone());
+        engine
+            .save_draft(account, &message, None)
+            .await
+            .map_err(text)?;
+        let deed = Deed::Drafted {
+            subject: message.subject,
+        };
+        let before = [Before::draft(account, id)];
+        let note = |store: &mut MailStore| store.note_deed(agent, now(), &deed, Some(&before));
+        engine.store(note).map_err(text)
+    }
+
+    /// Show the message to the person, and wait a while for what they say.
+    async fn ask(&self, agent: &str, written: Written) -> Got {
+        static NEXT: AtomicI64 = AtomicI64::new(1);
+        let refused = |why: String| Got::Written {
+            state: "not asked",
+            note: Some(why),
+        };
+        let engine = self.engine();
+        if let Err(error) = nuvora_smtp::check_recipients(&written.message) {
+            return refused(error.to_string());
+        }
+        let known = engine.store(|store| store.accounts()).unwrap_or_default();
+        let Some(account) = known.into_iter().find(|one| one.id == written.account) else {
+            return refused("There is no such account.".into());
+        };
+        let message = written.message;
+        let mut strangers = Vec::new();
+        if let Some(replies) = written.replies
+            && let Ok(Some(before)) = engine.reply_context(replies).await
+        {
+            let there = [&before.from, &before.reply_to, &before.to, &before.cc];
+            let there: Vec<&Address> = there.into_iter().flatten().collect();
+            let here = |address: &&String| {
+                let mut known = there.iter().map(|known| &known.address);
+                address.eq_ignore_ascii_case(&account.email)
+                    || known.any(|known| known.eq_ignore_ascii_case(address))
+            };
+            let all = message.to.iter().chain(&message.cc);
+            strangers = all.filter(|address| !here(address)).cloned().collect();
+        }
+        let (say, said) = oneshot::channel();
+        let questions = self.0.state::<Questions>();
+        {
+            let mut all = questions.all();
+            if all.iter().any(|(question, _)| question.agent == agent) {
+                let why = "The person has not answered the last question yet.";
+                return refused(why.into());
+            }
+            let question = Question {
+                id: NEXT.fetch_add(1, Ordering::Relaxed),
+                agent: agent.into(),
+                account_id: account.id,
+                from: account.email,
+                message,
+                strangers,
+            };
+            all.push((question, Some(say)));
+        }
+        let _ = self.0.emit("agent:question", ());
+        if !crate::windows::in_front(&self.0) {
+            let title = format!("{agent} wants to send a message");
+            let text = "Nothing is sent before you answer.".to_owned();
+            crate::events::tell(&self.0, title, text, Vec::new());
+        }
+        let state = match tokio::time::timeout(PATIENCE, said).await {
+            Ok(Ok(Permission::Send)) => "sent",
+            Ok(Ok(Permission::Refuse)) => "refused",
+            Ok(Ok(Permission::Edit)) => "editing",
+            _ => "waiting",
+        };
+        Got::Written { state, note: None }
+    }
+}
+
+/// What agents want to send now.
+#[tauri::command]
+pub fn agent_questions(questions: State<'_, Questions>) -> Vec<Question> {
+    let all = questions.all();
+    all.iter().map(|(question, _)| question.clone()).collect()
+}
+
+/// What the person says to a question. After an error it is still there.
+#[tauri::command]
+pub async fn answer_agent(
+    app: AppHandle,
+    mail: State<'_, Mail>,
+    questions: State<'_, Questions>,
+    id: i64,
+    permission: Permission,
+) -> Result<()> {
+    let place = |(question, _): &(Question, _)| question.id == id;
+    // Taken out at once: two clicks do not send it twice.
+    let taken = {
+        let mut all = questions.all();
+        let at = all.iter().position(place);
+        at.map(|at| all.remove(at))
+    };
+    let Some((question, say)) = taken else {
+        return Ok(());
+    };
+    if permission == Permission::Send {
+        let sent = mail
+            .engine
+            .send(question.account_id, question.message.clone())
+            .await;
+        let failed = match sent {
+            Ok(SendResult::Sent | SendResult::Queued(_)) => None,
+            Ok(SendResult::Failed(why) | SendResult::SignInNeeded(why)) => Some(why),
+            Ok(SendResult::Unknown) => Some(
+                "The connection broke while sending. The message may have been delivered: look in \
+                 your Sent folder before you send it again."
+                    .into(),
+            ),
+            Err(error) => Some(error.to_string()),
+        };
+        if let Some(why) = failed {
+            questions.all().push((question, say));
+            return Err(why);
+        }
+    }
+    let deed = Deed::Asked {
+        subject: question.message.subject,
+        reply: permission,
+    };
+    let note = |store: &mut MailStore| store.note_deed(&question.agent, now(), &deed, None);
+    if let Err(error) = mail.engine.store(note) {
+        eprintln!("the log of agents: {error}");
+    }
+    if let Some(say) = say {
+        // The agent may be gone, or tired of waiting.
+        let _ = say.send(permission);
+    }
+    let _ = app.emit("agent:question", ());
+    Ok(())
 }
 
 /// Change messages as the interface does, and keep how they were. Returns how many changed, and
@@ -203,11 +381,26 @@ pub fn agent_log(mail: State<'_, Mail>) -> Result<Vec<LogEntry>> {
 }
 
 /// Take back what one line of the log says.
-#[tauri::command(async)]
-pub fn undo_agent(app: AppHandle, mail: State<'_, Mail>, id: i64) -> Result<()> {
+#[tauri::command]
+pub async fn undo_agent(app: AppHandle, mail: State<'_, Mail>, id: i64) -> Result<()> {
     let changed = mail.engine.store(|store| store.changed_by(id));
-    let Some((change, messages)) = changed.map_err(text)? else {
+    let Some((deed, messages)) = changed.map_err(text)? else {
         return Ok(());
+    };
+    let change = match deed {
+        Deed::Changed { change, .. } => change,
+        Deed::Drafted { .. } => {
+            for before in &messages {
+                let draft = mail.engine.store(|store| store.after(before, None));
+                let draft = draft.map_err(text)?;
+                let why = "The draft is not there any more, or it is not synchronized yet.";
+                let draft = draft.ok_or(why)?;
+                mail.engine.delete_draft(draft).await.map_err(text)?;
+            }
+            let noted = mail.engine.store(|store| store.note_undone(id, &[]));
+            return noted.map_err(text);
+        }
+        Deed::Looked { .. } | Deed::Asked { .. } => return Ok(()),
     };
     let all = messages.len();
     let mut left = Vec::new();

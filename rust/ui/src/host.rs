@@ -5,9 +5,9 @@ use nuvora_core::{
     view::{
         Agent, AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit,
         Autoconfig, CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported,
-        InboxRow, Invitation, Lane, LogEntry, MailAccount, ManualAccount, MessageBody, PickedFile,
-        ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings, Signature, Template,
-        UnsentSend, WebApp,
+        InboxRow, Invitation, Lane, LogEntry, MailAccount, ManualAccount, MessageBody, Permission,
+        PickedFile, Question, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings,
+        Signature, Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -102,6 +102,8 @@ struct Arguments {
     key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     on: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permission: Option<Permission>,
     #[serde(skip_serializing_if = "Option::is_none")]
     task: Option<AssistantTask>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -662,6 +664,20 @@ pub async fn undo_agent(id: i64) -> Answer<()> {
         ..Arguments::default()
     };
     call("undo_agent", arguments).await
+}
+
+/// What agents want to send now.
+pub async fn agent_questions() -> Answer<Vec<Question>> {
+    call("agent_questions", Arguments::default()).await
+}
+
+pub async fn answer_agent(id: i64, permission: Permission) -> Answer<()> {
+    let arguments = Arguments {
+        id: Some(id),
+        permission: Some(permission),
+        ..Arguments::default()
+    };
+    call("answer_agent", arguments).await
 }
 
 /// Put text on the clipboard. `false` when the web view does not allow it.

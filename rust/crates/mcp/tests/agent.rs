@@ -395,8 +395,8 @@ fn an_agent_that_only_reads_is_not_told_of_more() {
     agent.rights = Rights::Organize;
     let list = agent.ask("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 11);
-    for tool in &tools[7..] {
+    assert_eq!(tools.len(), 12);
+    for tool in &tools[7..11] {
         assert_eq!(tool["annotations"]["readOnlyHint"], false);
         assert_eq!(tool["inputSchema"]["required"][0], "messages");
     }
@@ -523,4 +523,77 @@ fn the_log_hears_how_an_agent_looks() {
     assert_eq!(agent.session.look(), None);
     agent.line(&line, Some(&Got::Text));
     assert_eq!(agent.session.look(), Some(Look::Message));
+}
+
+#[test]
+fn an_agent_writes_drafts_and_asks_to_send() {
+    let mut agent = Agent::new(1);
+    let own = agent.world.mail[0][0];
+    let account = agent.world.accounts[0];
+    let reply = json!({
+        "to": ["bob@example.test"], "text": "Yes.", "subject": "Other",
+        "reply_to": format!("message-{own}"),
+    });
+    agent.rights = Rights::Organize;
+    let Answer::Need(Need::Draft(written)) = agent.line(&tool_line("save_draft", &reply), None)
+    else {
+        panic!("no draft");
+    };
+    assert_eq!((written.account, written.replies), (account, Some(own)));
+    let message = &written.message;
+    assert_eq!(
+        message.subject, "Re: Letter 1 to anna",
+        "not the one it gave"
+    );
+    assert_eq!(message.in_reply_to.as_deref(), Some("<1@anna>"));
+    assert_eq!(message.references.as_deref(), Some("<1@anna>"));
+    let given = json!({ "name": "send_message", "arguments": reply });
+    let unknown = agent.ask("tools/call", given);
+    assert_eq!(unknown["error"]["message"], "Unknown tool: send_message");
+
+    agent.rights = Rights::Everything;
+    let list = agent.ask("tools/list", json!({}));
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 13);
+    let line = tool_line("send_message", &reply);
+    assert_eq!(
+        agent.line(&line, None),
+        Answer::Need(Need::Send(written)),
+        "nothing goes out by itself"
+    );
+    let got = Got::Written {
+        state: "refused",
+        note: None,
+    };
+    let Answer::Line(answer) = agent.line(&line, Some(&got)) else {
+        panic!("no answer");
+    };
+    assert!(answer.contains(r#"\"state\":\"refused\""#), "{answer}");
+
+    let foreign = format!("message-{}", agent.world.mail[1][0]);
+    let new = |to: &str| json!({ "to": [to], "text": "x", "subject": "x" });
+    for (to, given) in [
+        ("a name", new("bob@example.test <eve@example.test>")),
+        ("two", new("bob@example.test,eve@example.test")),
+        ("a line", new("bob@example.test\nBcc:eve@example.test")),
+        ("nobody", json!({ "to": [], "text": "x", "subject": "x" })),
+        (
+            "no subject",
+            json!({ "to": ["a@b.c"], "text": "x", "subject": " \n" }),
+        ),
+        (
+            "not its message",
+            json!({ "to": ["a@b.c"], "text": "x", "reply_to": foreign }),
+        ),
+        (
+            "not its account",
+            json!({ "to": ["a@b.c"], "text": "x", "subject": "x",
+            "account": format!("account-{}", agent.world.accounts[1]) }),
+        ),
+        (
+            "a file",
+            json!({ "to": ["a@b.c"], "text": "x", "subject": "x", "attachments": ["/etc/passwd"] }),
+        ),
+    ] {
+        assert!(agent.call("send_message", given).is_err(), "{to}");
+    }
 }

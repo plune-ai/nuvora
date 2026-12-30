@@ -3412,6 +3412,53 @@ label + .templates__hint {
   gap: 8px;
 }
 
+/* What an agent wants to send. */
+.question__mark {
+  display: flex;
+  color: var(--nv-action);
+}
+
+.question .compose__title:focus {
+  outline: none;
+}
+
+.question__body {
+  gap: 14px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.question__body > * {
+  flex: none;
+}
+
+.question__fields {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.question__fields dt {
+  color: var(--nv-text-muted);
+}
+
+.question__fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.question__text {
+  max-height: 40vh;
+  padding: 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* The settings: one window with a tab for each. It keeps its size, so nothing jumps from tab to
    tab. */
 .settings {
@@ -3532,6 +3579,11 @@ label + .templates__hint {
 
   .agents__rights {
     align-self: flex-start;
+  }
+
+  .agents__rights .cal-seg__btn {
+    padding: 0 10px;
+    white-space: nowrap;
   }
 
   .settings .rules__row {

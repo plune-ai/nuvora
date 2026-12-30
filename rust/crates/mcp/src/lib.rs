@@ -9,7 +9,10 @@ mod tools;
 
 pub use door::{Host, listen, relay};
 
-use nuvora_core::view::{CalendarEvent, Change};
+use nuvora_core::{
+    ComposedMessage,
+    view::{CalendarEvent, Change},
+};
 use nuvora_store::{Access, Look, MailStore};
 use serde_json::{Map, Value, json};
 use tools::Outcome;
@@ -51,6 +54,19 @@ pub enum Need {
     Events { from: i64, to: i64 },
     /// Change these messages. The agent may do it.
     Change { messages: Vec<i64>, change: Change },
+    /// Keep this message as a draft. The agent may do it.
+    Draft(Box<Written>),
+    /// Ask the person whether this message may be sent.
+    Send(Box<Written>),
+}
+
+/// A message that an agent has written.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Written {
+    pub account: i64,
+    pub message: ComposedMessage,
+    /// The message it replies to.
+    pub replies: Option<i64>,
 }
 
 /// What came of it.
@@ -59,6 +75,11 @@ pub enum Got {
     /// The text is in the store now, if it could be had.
     Text,
     Events(Vec<CalendarEvent>),
+    /// What became of a written message, and what the agent should know about that.
+    Written {
+        state: &'static str,
+        note: Option<String>,
+    },
     Changed {
         /// How many were not so before.
         count: usize,

@@ -108,6 +108,7 @@ fn word(rights: Rights) -> &'static str {
     match rights {
         Rights::Read => "read",
         Rights::Organize => "organize",
+        Rights::Everything => "everything",
     }
 }
 
@@ -115,6 +116,7 @@ fn word(rights: Rights) -> &'static str {
 fn rights(word: &str) -> Rights {
     match word {
         "organize" => Rights::Organize,
+        "everything" => Rights::Everything,
         _ => Rights::Read,
     }
 }

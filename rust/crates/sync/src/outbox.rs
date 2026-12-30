@@ -372,7 +372,7 @@ impl Engine {
 }
 
 /// A random id under the sender's domain. It names neither this computer nor the time.
-fn message_id(email: &str) -> Result<String> {
+pub fn message_id(email: &str) -> Result<String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes)
         .map_err(|_| Failure::Store("The system has no random numbers.".into()))?;

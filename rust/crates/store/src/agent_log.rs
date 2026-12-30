@@ -31,6 +31,19 @@ pub struct Before {
     pub snoozed: Option<i64>,
 }
 
+impl Before {
+    /// There was nothing before a draft: taken back, it is gone.
+    pub fn draft(account: i64, header: String) -> Self {
+        Self {
+            message: 0,
+            header: Some(header),
+            account,
+            folder: 0,
+            snoozed: None,
+        }
+    }
+}
+
 impl MailStore {
     /// How a message is before this change. `None` when there would be nothing to change.
     pub fn before(&self, message: i64, change: &Change) -> Result<Option<Before>, StoreError> {
@@ -90,7 +103,7 @@ impl MailStore {
             change: change.clone(),
             count: before.len(),
         };
-        self.note(agent, now, &deed, Some(before))
+        self.note_deed(agent, now, &deed, Some(before))
     }
 
     /// Looks that follow each other are one line: `Searched for "invoice" and read 8 messages`.
@@ -104,7 +117,7 @@ impl MailStore {
             last.optional()?
                 .and_then(|(id, deed)| match serde_json::from_str(&deed).ok()? {
                     Deed::Looked { query, read } => Some((id, query, read)),
-                    Deed::Changed { .. } => None,
+                    _ => None,
                 });
         let (line, query, read) = match (last, look) {
             (Some((id, query, read)), Look::Message) => (Some(id), query, read + 1),
@@ -118,7 +131,7 @@ impl MailStore {
         };
         let deed = Deed::Looked { query, read };
         let Some(line) = line else {
-            return self.note(agent, now, &deed, None);
+            return self.note_deed(agent, now, &deed, None);
         };
         self.db.execute(
             "UPDATE agent_log SET at = ?2, deed = ?3 WHERE id = ?1",
@@ -127,7 +140,8 @@ impl MailStore {
         Ok(())
     }
 
-    fn note(
+    /// `before` is what is needed to take it back.
+    pub fn note_deed(
         &self,
         agent: &str,
         now: i64,
@@ -176,7 +190,7 @@ impl MailStore {
     }
 
     /// What to take back. `None` when that was done already, or when nothing was changed.
-    pub fn changed_by(&self, entry: i64) -> Result<Option<(Change, Vec<Before>)>, StoreError> {
+    pub fn changed_by(&self, entry: i64) -> Result<Option<(Deed, Vec<Before>)>, StoreError> {
         let row = self.db.query_row(
             "SELECT deed, before FROM agent_log
              WHERE id = ?1 AND undone = 0 AND before IS NOT NULL",
@@ -184,10 +198,8 @@ impl MailStore {
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         );
         Ok(row.optional()?.and_then(|(deed, before)| {
-            let Deed::Changed { change, .. } = serde_json::from_str(&deed).ok()? else {
-                return None;
-            };
-            Some((change, serde_json::from_str(&before).ok()?))
+            let deed = serde_json::from_str(&deed).ok()?;
+            Some((deed, serde_json::from_str(&before).ok()?))
         }))
     }
 
@@ -258,7 +270,11 @@ mod tests {
         let entry = &store.agent_log(6).unwrap()[0];
         assert_eq!((entry.agent.as_str(), entry.undone), ("One", Some(false)));
         let back = store.changed_by(entry.id).unwrap();
-        assert_eq!(back, Some((on, vec![before.clone()])));
+        let deed = Deed::Changed {
+            change: on,
+            count: 1,
+        };
+        assert_eq!(back, Some((deed, vec![before.clone()])));
         store.note_undone(entry.id, &[before]).unwrap();
         assert!(store.changed_by(entry.id).unwrap().is_some());
         store.note_undone(entry.id, &[]).unwrap();
@@ -283,7 +299,7 @@ mod tests {
             .into_iter()
             .map(|line| match line.deed {
                 Deed::Looked { query, read } => (line.agent, line.at, query, read),
-                Deed::Changed { .. } => unreachable!(),
+                _ => unreachable!(),
             })
             .collect();
         let line = |agent: &str, at, query: Option<&str>, read| {

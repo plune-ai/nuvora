@@ -288,10 +288,10 @@
     const settings = await until('what to paste', () => one('.agents__settings'))
     pasted = `{${settings.textContent}}`
     await type('.agents__name input', 'Smoke agent')
-    named('.agents__rights button', 'Organize').click()
+    named('.agents__rights button', 'Everything').click()
     one('.agents__foot [type="submit"]').click()
     await until('the agent', () =>
-      named('.agents__row .settings-modal__text', 'Organize · me@example.test · not used yet')
+      named('.agents__row .settings-modal__text', 'Everything · me@example.test · not used yet')
     )
     if (document.documentElement.outerHTML.includes('nva_')) throw new Error('the page has the key')
     await closeSettings()
@@ -470,6 +470,27 @@
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
     await answerInvitation()
+    await answerAgent()
+  }
+
+  // The agent asks twice. A message leaves only after a click on Send.
+  async function answerAgent() {
+    // Not through `step`: this title has to stay until the other side has seen it.
+    document.title = `SMOKE AGENT ${pasted}`
+    const shown = (text) => () => one('.question__fields')?.textContent.includes(text)
+    const button = (name) => () => named('.question button:not(:disabled)', name)
+    while (!shown('Tostranger@example.test')()) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (one('.question__text').textContent !== 'Hi Ann,\n\nThe layout is fine.') {
+      throw new Error('the question does not show the whole text')
+    }
+    if (!one('.question [role="note"]').textContent.startsWith('stranger@example.test is not in')) {
+      throw new Error('nobody warns about the stranger')
+    }
+    await click('the refusal', button('Do not send'))
+    await until('the second question', shown('Toann@example.test'))
+    if (one('.question [role="note"]')) throw new Error('Ann is in the conversation')
+    await click('the permission', button('Send'))
+    await until('the question to go', () => !one('.question'))
   }
 
   const everyDay = () =>
@@ -661,7 +682,7 @@
     await openFolder('Drafts')
     await showing('Changed draft')
     await openFolder('Sent')
-    await showing('Smoke answer')
+    await until('what the agent sent', () => row('Re: Design review') && row('Smoke answer'))
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
     await writeOffline()
@@ -723,7 +744,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     ;(ports ? firstLaunch() : secondLaunch()).then(
-      () => (document.title = `SMOKE PASS${pasted}`),
+      () => (document.title = 'SMOKE PASS'),
       (error) => (document.title = `SMOKE FAIL ${step}: ${error}`.replace(/\s+/g, ' '))
     )
   })

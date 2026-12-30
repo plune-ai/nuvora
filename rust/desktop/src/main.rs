@@ -130,6 +130,8 @@ fn main() {
             agents::remove_agent,
             agents::agent_log,
             agents::undo_agent,
+            agents::agent_questions,
+            agents::answer_agent,
             assistant::assistant,
             assistant::save_assistant,
             assistant::assistant_models,
@@ -279,6 +281,7 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
         profile.join(nuvora_store::ATTACHMENTS),
     );
     app.manage(Mail::new(engine.clone(), tls, http));
+    app.manage(agents::Questions::default());
     let entrance = agents::Entrance::default();
     entrance.open(
         app.handle(),

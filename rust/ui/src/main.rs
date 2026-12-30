@@ -23,6 +23,7 @@ mod modal;
 mod online;
 mod privacy;
 mod progress;
+mod question;
 mod reading;
 mod rules;
 mod search;

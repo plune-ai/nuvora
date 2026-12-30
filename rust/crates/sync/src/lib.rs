@@ -17,7 +17,7 @@ mod pop3;
 mod reader;
 mod sweep;
 
-pub use outbox::SendResult;
+pub use outbox::{SendResult, message_id};
 
 use nuvora_auth::{Auth, Error as AuthError, Provider, Secret};
 use nuvora_core::{Credentials, ServerConfig, view::AccountProblem};

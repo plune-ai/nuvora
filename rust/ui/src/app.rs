@@ -11,6 +11,7 @@ use crate::{
     keys::{self, Keys},
     list::MessageList,
     progress::SyncProgress,
+    question::Questions,
     reading::Conversation,
     search::{Files, Filters, Preview},
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar, Undo, UndoAction},
@@ -564,6 +565,7 @@ pub fn App() -> impl IntoView {
     view! {
         {content}
         <AccountWindow mail connection theme />
+        {alone.is_none().then(|| view! { <Questions mail /> })}
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         // It is always there: a screen reader reads what changes in it, not what comes with it.

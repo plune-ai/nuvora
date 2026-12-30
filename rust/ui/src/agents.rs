@@ -10,7 +10,7 @@ use crate::{
     settings::{Choice, focus},
 };
 use leptos::{html, prelude::*, task::spawn_local};
-use nuvora_core::view::{Agent, Change, Deed, LogEntry, MailAccount, Rights};
+use nuvora_core::view::{Agent, Change, Deed, LogEntry, MailAccount, Permission, Rights};
 
 /// The name of a choice of rights, and what it means.
 fn rights_text(rights: Rights) -> (&'static str, &'static str) {
@@ -21,7 +21,12 @@ fn rights_text(rights: Rights) -> (&'static str, &'static str) {
         ),
         Rights::Organize => (
             "Organize",
-            "Read and search, mark, label, move, archive and snooze. No deleting, no sending.",
+            "Read and search, mark, label, move, archive, snooze, and save drafts. No deleting, \
+             no sending.",
+        ),
+        Rights::Everything => (
+            "Everything",
+            "Organize, move to the trash, and send. Nuvora asks you before each message.",
         ),
     }
 }
@@ -38,6 +43,15 @@ fn messages(count: usize) -> String {
 fn deed_text(deed: &Deed) -> String {
     let (change, count) = match deed {
         Deed::Changed { change, count } => (change, messages(*count)),
+        Deed::Drafted { subject } => return format!("Saved a draft: {subject}"),
+        Deed::Asked { subject, reply } => {
+            let reply = match reply {
+                Permission::Send => "You allowed it.",
+                Permission::Refuse => "You did not allow it.",
+                Permission::Edit => "You went on with it yourself.",
+            };
+            return format!("Asked to send “{subject}”. {reply}");
+        }
         Deed::Looked { query, read } => {
             let read = messages(*read as usize);
             return match query {
@@ -494,7 +508,7 @@ fn Editor(
             <hr class="settings-modal__line" />
             <Row name="Rights" text=Signal::derive(move || rights_text(rights()).1.to_owned())>
                 <div class="cal-seg agents__rights" role="group" aria-label="Rights">
-                    {[Rights::Read, Rights::Organize].map(|choice| view! {
+                    {[Rights::Read, Rights::Organize, Rights::Everything].map(|choice| view! {
                         <button
                             type="button"
                             class="cal-seg__btn"
@@ -572,6 +586,14 @@ mod tests {
         );
         assert_eq!(looked(None, 0), "Looked through lists");
         assert_eq!(looked(None, 1), "Read 1 message");
+        let asked = Deed::Asked {
+            subject: "Re: Studio visit".into(),
+            reply: Permission::Refuse,
+        };
+        assert_eq!(
+            deed_text(&asked),
+            "Asked to send “Re: Studio visit”. You did not allow it."
+        );
         let changed = |change, count| deed_text(&Deed::Changed { change, count });
         assert_eq!(
             changed(Change::Read { on: true }, 3),

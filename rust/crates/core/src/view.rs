@@ -661,8 +661,10 @@ pub struct Agent {
 pub enum Rights {
     #[default]
     Read,
-    /// Marks, labels, folders and snoozing: all of it can be taken back.
+    /// Marks, labels, folders, snoozing and drafts: all of it can be taken back.
     Organize,
+    /// The trash too, and sending, which a person allows each time.
+    Everything,
 }
 
 /// What an agent wants to change in messages.
@@ -702,6 +704,38 @@ pub enum Deed {
         change: Change,
         count: usize,
     },
+    Drafted {
+        subject: String,
+    },
+    /// It wanted to send a message, and this is what the person said.
+    Asked {
+        subject: String,
+        reply: Permission,
+    },
+}
+
+/// What a person says to an agent that wants to send a message.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    Send,
+    Refuse,
+    /// The person goes on with it in the composer.
+    Edit,
+}
+
+/// A message that an agent wants to send. It waits for a person.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: i64,
+    /// Its name.
+    pub agent: String,
+    pub account_id: i64,
+    pub from: String,
+    pub message: ComposedMessage,
+    /// Addresses that are not in the conversation it replies to.
+    pub strangers: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

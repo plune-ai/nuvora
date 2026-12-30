@@ -19,7 +19,8 @@ use std::{
 };
 use tauri::Manager;
 
-/// After it, on the first launch, what a person pastes into the settings of an agent.
+/// After it, what a person pastes into the settings of an agent. That one starts now.
+const AGENT: &str = "SMOKE AGENT ";
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
 const STEP: &str = "SMOKE STEP ";
@@ -173,6 +174,7 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         include_str!("../smoke/drive.js")
     );
     let files = profile.clone();
+    let agent = Mutex::new(None::<std::thread::JoinHandle<Result<(), String>>>);
     Ok(Setup {
         profile,
         tls,
@@ -187,12 +189,23 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                         let _ = std::fs::write(&report, format!("Last step: {step}"));
                         return;
                     }
+                    let mut agent = agent.lock().unwrap_or_else(|agent| agent.into_inner());
+                    if let Some(settings) = title.strip_prefix(AGENT) {
+                        let (settings, files) = (settings.to_owned(), files.clone());
+                        *agent = Some(std::thread::spawn(move || {
+                            let done = asked(&settings, &files);
+                            done.map_err(|why| format!("the agent: {why}"))
+                                .inspect_err(|why| eprintln!("{why}"))
+                        }));
+                        return;
+                    }
                     let result = if let Some(reason) = title.strip_prefix(FAIL) {
                         Err(reason.to_owned())
-                    } else if let Some(settings) = title.strip_prefix(PASS) {
+                    } else if title == PASS {
                         servers.as_ref().map_or(Ok(()), |servers| {
-                            delivered(servers, &files)?;
-                            asked(settings, &files).map_err(|why| format!("the agent: {why}"))
+                            let agent = agent.take().ok_or("no agent came")?;
+                            agent.join().map_err(|_| "the agent broke")??;
+                            delivered(servers, &files)
                         })
                     } else {
                         return;
@@ -213,8 +226,8 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
     if holds(profile, KEY.as_bytes()) {
         return Err("the key of the assistant is in a file".into());
     }
-    // The message, and the answer to the invitation.
-    let expected = 2;
+    // The message, the answer to the invitation, and what the agent was allowed to send.
+    let expected = 3;
     let accepted = || servers.smtp.state().accepted.len();
     for _ in 0..100 {
         if accepted() < expected {
@@ -231,7 +244,7 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
         return Err("the POP3 server lost its copy".into());
     }
     let mut imap = servers.imap.state();
-    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 1), ("Drafts", 1)] {
+    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 2), ("Drafts", 1)] {
         let found = imap.uids(folder).len();
         if found != count {
             return Err(format!("{folder} holds {found} messages on the server"));
@@ -295,10 +308,26 @@ fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
     // The second launch takes this back.
     let found = ask(key, "search_mail", json!({ "query": "layout" }))?;
     let given = json!({ "messages": [found["messages"][0]["id"]], "as": "unstarred" });
-    match ask(key, "mark_messages", given)?["changed"].as_i64() {
-        Some(1) => Ok(()),
-        other => Err(format!("it changed {other:?} messages").into()),
+    let changed = ask(key, "mark_messages", given)?;
+    if changed["changed"] != 1 {
+        return Err(format!("it was told {changed}").into());
     }
+    // The person refuses the first one and allows the second one.
+    for (to, state) in [
+        ("stranger@example.test", "refused"),
+        ("ann@example.test", "sent"),
+    ] {
+        let given = json!({
+            "to": [to],
+            "text": "Hi Ann,\n\nThe layout is fine.",
+            "reply_to": found["messages"][0]["id"],
+        });
+        let answer = ask(key, "send_message", given)?;
+        if answer["state"] != state {
+            return Err(format!("the message to {to}: {answer}").into());
+        }
+    }
+    Ok(())
 }
 
 /// Whether some file in `folder` has these bytes. A file that is in use elsewhere is left out.
