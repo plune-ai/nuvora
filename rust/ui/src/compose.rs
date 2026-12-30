@@ -40,6 +40,15 @@ pub struct Leaving {
     until: i64,
 }
 
+/// A short reply that is not sent yet.
+#[derive(Clone, Debug, Default)]
+pub struct Begun {
+    text: String,
+    /// What was there before the assistant wrote.
+    before: Option<String>,
+    remind_at: Option<i64>,
+}
+
 fn now() -> i64 {
     js_sys::Date::now() as i64
 }
@@ -86,9 +95,21 @@ impl Mail {
         }
     }
 
+    /// The field of a reply goes away with its message. What is in it stays.
+    fn keep(self, message: i64, begun: Begun) {
+        self.begun
+            .update_value(|all| match begun.text.trim().is_empty() {
+                true => drop(all.remove(&message)),
+                false => drop(all.insert(message, begun)),
+            });
+    }
+
     pub fn answer(self, message: i64, reply: Reply, text: String, remind_at: Option<i64>) {
         self.run(async move {
             let draft = answered(message, reply).await?.with_text(&text);
+            if !text.is_empty() && self.composing.with_untracked(Option::is_none) {
+                self.keep(message, Begun::default());
+            }
             self.compose(Draft { remind_at, ..draft });
             Ok(())
         });
@@ -587,7 +608,9 @@ pub fn QuickReply(
 ) -> impl IntoView {
     return_focus();
     let field = NodeRef::<html::Textarea>::new();
-    let text = RwSignal::new(String::new());
+    let begun = mail.begun.with_value(|all| all.get(&message).cloned());
+    let begun = begun.unwrap_or_default();
+    let text = RwSignal::new(begun.text.clone());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let empty = move || text.with(|text| text.trim().is_empty());
@@ -596,11 +619,17 @@ pub fn QuickReply(
             let _ = field.focus();
         });
     });
-    let remind_at = RwSignal::new(None::<i64>);
+    let remind_at = RwSignal::new(begun.remind_at);
     let writer = Writer::new(mail);
     let tone = RwSignal::new(Tone::default());
     // What was in the field before the assistant wrote there, until a person changes the text.
-    let before = RwSignal::new(None::<String>);
+    let before = RwSignal::new(begun.before);
+    let written = move || Begun {
+        text: text.get(),
+        before: before.get(),
+        remind_at: remind_at.get(),
+    };
+    Effect::new(move |_| mail.keep(message, written()));
     let failed = RwSignal::new(None::<String>);
     let still = move || busy.get() || writer.busy();
     let fill = move |value: String| {
@@ -716,20 +745,26 @@ pub fn QuickReply(
             return;
         }
         busy.set(true);
+        // The field may be gone before the server answers.
+        let begun = untrack(written);
+        mail.keep(message, Begun::default());
         spawn_local(async move {
             let sent = async {
                 let draft = answered(message, Reply::Sender).await?;
                 let draft = Draft {
-                    remind_at: remind_at.get_untracked(),
-                    ..draft.with_text(&text.get_untracked())
+                    remind_at: begun.remind_at,
+                    ..draft.with_text(&begun.text)
                 };
                 mail.send(&draft).await
             };
             match sent.await {
-                Ok(()) => open.set(false),
+                Ok(()) => drop(open.try_set(false)),
                 Err(why) => {
-                    error.set(Some(why));
-                    busy.set(false);
+                    mail.keep(message, begun);
+                    if let Some(Some(why)) = error.try_set(Some(why)) {
+                        mail.refused.set(Some(why));
+                    }
+                    busy.try_set(false);
                 }
             }
         });
@@ -766,6 +801,7 @@ pub fn QuickReply(
                 rows="3"
                 placeholder="Write a quick reply…"
                 aria-label="Quick reply"
+                prop:value=begun.text
                 disabled=busy
                 readonly=move || writer.busy()
                 node_ref=field
@@ -824,7 +860,10 @@ pub fn QuickReply(
                     type="button"
                     class="compose__cancel"
                     disabled=busy
-                    on:click=move |_| open.set(false)
+                    on:click=move |_| {
+                        mail.keep(message, Begun::default());
+                        open.set(false);
+                    }
                 >
                     "Cancel"
                 </button>
