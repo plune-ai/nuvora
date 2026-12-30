@@ -83,7 +83,8 @@ fn for_microsoft(event: &CalendarEvent, key: &str, zone: &TimeZone) -> Value {
 }
 
 /// What is new in `after`. Only that is sent, so nothing that Nuvora does not show is lost. The
-/// start and the end go together: a service may move the one when it gets the other.
+/// start and the end go together: a service may move the one when it gets the other. Google merges
+/// an edge into the one it has, so what a day has and a time has not is taken away by name.
 fn changes(before: Value, after: Value) -> Value {
     let (Value::Object(before), Value::Object(mut after)) = (before, after) else {
         return Value::Null;
@@ -91,6 +92,16 @@ fn changes(before: Value, after: Value) -> Value {
     let moved = ["start", "end"]
         .iter()
         .any(|edge| before[*edge] != after[*edge]);
+    for edge in ["start", "end"] {
+        let old: &[&str] = match (&before[edge]["date"], &after[edge]["date"]) {
+            (Value::Null, Value::String(_)) => &["dateTime", "timeZone"],
+            (Value::String(_), Value::Null) => &["date"],
+            _ => &[],
+        };
+        for name in old {
+            after[edge][*name] = Value::Null;
+        }
+    }
     after.retain(|key, value| before[key] != *value || moved && (key == "start" || key == "end"));
     Value::Object(after)
 }
@@ -312,6 +323,32 @@ mod tests {
         let keys = sent(&after);
         let keys: Vec<_> = keys.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["end", "start"]);
+    }
+
+    #[test]
+    fn an_edge_has_a_day_or_a_time_but_not_both() {
+        let zone = TimeZone::UTC;
+        let timed = CalendarEvent {
+            start: 1_798_070_400_000,
+            end: 1_798_156_800_000,
+            ..CalendarEvent::default()
+        };
+        let whole = CalendarEvent {
+            all_day: true,
+            ..timed.clone()
+        };
+        let sent = |before, after| {
+            let write = |event| for_google(event, "a", &zone);
+            changes(write(before), write(after))
+        };
+        assert_eq!(
+            sent(&timed, &whole)["start"],
+            json!({ "date": "2026-12-24", "dateTime": null, "timeZone": null })
+        );
+        assert_eq!(
+            sent(&whole, &timed)["end"],
+            json!({ "dateTime": "2026-12-25T00:00:00Z", "date": null })
+        );
     }
 
     #[test]
