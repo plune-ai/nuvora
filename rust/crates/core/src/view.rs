@@ -35,7 +35,7 @@ pub struct InboxRow {
 }
 
 /// An account as the sidebar shows it; no server settings or credentials.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MailAccount {
     pub id: i64,
@@ -47,7 +47,7 @@ pub struct MailAccount {
     pub labels: Vec<MailLabel>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailFolder {
     pub id: i64,
     pub name: String,

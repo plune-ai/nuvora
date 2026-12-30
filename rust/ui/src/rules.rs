@@ -115,6 +115,23 @@ fn action(kind: usize) -> RuleAction {
     }
 }
 
+/// The action as the editor shows it. A folder that is gone, or that belongs to another account
+/// than the rule, is not among the choices, so none is chosen.
+fn shown(action: RuleAction, accounts: &[MailAccount], account: Option<i64>) -> RuleAction {
+    let RuleAction::Move { folder_id } = action else {
+        return action;
+    };
+    let mut known = accounts
+        .iter()
+        .filter(|known| account.is_none_or(|id| id == known.id))
+        .flat_map(|known| &known.folders);
+    let folder_id = match known.any(|folder| folder.id == folder_id) {
+        true => folder_id,
+        false => 0,
+    };
+    RuleAction::Move { folder_id }
+}
+
 /// The rule in one line: `When Subject contains “invoice”: move to Bills`.
 fn describe(rule: &Rule, accounts: &[MailAccount]) -> String {
     if rule.conditions.is_empty() || rule.actions.is_empty() {
@@ -342,8 +359,12 @@ fn Editor(
             account_id: account.get_untracked(),
             conditions: conditions
                 .with_untracked(|all| all.iter().map(|line| line.get_untracked()).collect()),
-            actions: actions
-                .with_untracked(|all| all.iter().map(|line| line.get_untracked()).collect()),
+            actions: actions.with_untracked(|all| {
+                let account = account.get_untracked();
+                let lines = all.iter().map(|line| line.get_untracked());
+                accounts
+                    .with_value(|known| lines.map(|action| shown(action, known, account)).collect())
+            }),
             ..rule.clone()
         });
     };
@@ -575,6 +596,25 @@ fn Remove<T: Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_that_is_not_shown_is_not_chosen() {
+        let account = |id, folder| MailAccount {
+            id,
+            folders: vec![nuvora_core::view::MailFolder {
+                id: folder,
+                ..Default::default()
+            }],
+            ..MailAccount::default()
+        };
+        let accounts = [account(1, 10), account(2, 20)];
+        let to = |folder_id| RuleAction::Move { folder_id };
+        assert_eq!(shown(to(10), &accounts, Some(1)), to(10));
+        assert_eq!(shown(to(10), &accounts, Some(2)), to(0));
+        assert_eq!(shown(to(10), &accounts, None), to(10));
+        assert_eq!(shown(to(99), &accounts, None), to(0));
+        assert_eq!(shown(RuleAction::Delete, &[], None), RuleAction::Delete);
+    }
 
     #[test]
     fn a_blocked_sender_is_a_rule_that_can_be_found_again() {
