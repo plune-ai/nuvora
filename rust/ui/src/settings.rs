@@ -7,7 +7,7 @@ use crate::{
     host,
     icons::{Glyph, Icon},
     modal::{Dialog, Frame, Modal},
-    theme::Theme,
+    theme::{ACCENTS, Accent, Theme},
     updates::Version,
 };
 use leptos::{
@@ -187,6 +187,7 @@ pub fn General(
     let tray = Signal::derive(move || known.get().is_none_or(|(_, tray)| tray));
     let summary = get(|settings| settings.summary);
     let keep_running = get(|settings| settings.keep_running);
+    let accent = expect_context::<RwSignal<Accent>>();
     view! {
         <Modal title="General" class="settings-modal" leave>
             <div class="compose__form settings-modal__body">
@@ -262,6 +263,28 @@ pub fn General(
                             >
                                 {choice.name()}
                             </button>
+                        }).collect_view()}
+                    </div>
+                </div>
+                <hr class="settings-modal__line" />
+                <div class="settings-modal__choice settings-modal__choice--theme">
+                    <span class="settings-modal__copy">
+                        <span class="settings-modal__name">"Accent colour"</span>
+                        <span class="settings-modal__text">
+                            "For buttons, links and what is selected."
+                        </span>
+                    </span>
+                    <div class="swatches" role="group" aria-label="Accent colour">
+                        {ACCENTS.map(|choice| view! {
+                            <button
+                                type="button"
+                                class="swatch"
+                                data-accent=choice.0
+                                title=choice.0
+                                aria-label=choice.0
+                                aria-pressed=move || (accent.get() == choice).to_string()
+                                on:click=move |_| accent.set(choice)
+                            ></button>
                         }).collect_view()}
                     </div>
                 </div>

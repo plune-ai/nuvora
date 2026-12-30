@@ -3406,6 +3406,27 @@ label + .templates__hint {
   }
 }
 
+.swatches {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+/* A dot, with a ring around the chosen one. */
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--nv-action-solid) content-box;
+  cursor: pointer;
+}
+
+.swatch[aria-pressed='true'] {
+  border-color: var(--nv-action-solid);
+}
+
 /* The browser's own checkbox with another look: the keyboard and screen readers know it. */
 .switch {
   flex: none;

@@ -52,16 +52,8 @@
   --nv-border: #ebeef2;
   --nv-border-strong: #dee3e9;
 
-  /* Action (blue) — `action` is the ink (links, active labels, event dots),
-     `action-solid` the filled-button ground. One token in light; they split in dark. */
-  --nv-action: #275ee4;
-  --nv-action-solid: #275ee4;
-  --nv-action-hover: #3b6bff;
-
-  /* States */
+  /* States. What is pressed or selected follows the accent: see the end of this file. */
   --nv-hover: #edf0f5;
-  --nv-selected: #eef2fe;
-  --nv-highlight: #d6e1fb;
 
   /* Semantic accents — one saturated accent per screen region, never decoration. */
   --nv-privacy: #07a968;
@@ -149,15 +141,7 @@
   --nv-border: #222c36;
   --nv-border-strong: #2e3945;
 
-  /* The split the light theme does not need: lifted blue for ink (6.4:1 on the card),
-     a deeper blue for the filled button so a white label still holds 5.8:1. */
-  --nv-action: #8aaaff;
-  --nv-action-solid: #2f5fd0;
-  --nv-action-hover: #3f70e0;
-
   --nv-hover: #1c2631;
-  --nv-selected: #1c2631;
-  --nv-highlight: #2a3a57;
 
   --nv-privacy: #22ce8c;
   --nv-privacy-bg: #0e241d;
@@ -177,4 +161,83 @@
   --nv-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   --nv-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.55);
   --nv-scrim: rgba(0, 0, 0, 0.55);
+}
+
+/*
+ * The accent: what is pressed, linked or selected. `theme.rs` stamps the chosen one on the root.
+ * A swatch in the settings carries the same attribute, so it shows its own colour; that is why
+ * blue is named here too.
+ *
+ * `action` is the ink (links, active labels, event dots), `action-solid` the filled-button ground.
+ * One value in light; they split in dark, where a lifted ink reads on the card and a deeper ground
+ * keeps a white label readable. In every accent the ink clears 4.5:1 on its own `selected`, and
+ * white clears it on the solid ground.
+ */
+:root,
+[data-accent='Blue'] {
+  --nv-action: #275ee4;
+  --nv-action-solid: #275ee4;
+  --nv-action-hover: #3b6bff;
+  --nv-selected: #eef2fe;
+  --nv-highlight: #d6e1fb;
+}
+
+[data-accent='Teal'] {
+  --nv-action: #0b7285;
+  --nv-action-solid: #0b7285;
+  --nv-action-hover: #0c7a8e;
+  --nv-selected: #e8f5f7;
+  --nv-highlight: #c9e6eb;
+}
+
+[data-accent='Pink'] {
+  --nv-action: #b3246f;
+  --nv-action-solid: #b3246f;
+  --nv-action-hover: #c7337f;
+  --nv-selected: #fdeef5;
+  --nv-highlight: #f7d3e4;
+}
+
+[data-accent='Graphite'] {
+  --nv-action: #465365;
+  --nv-action-solid: #465365;
+  --nv-action-hover: #566478;
+  --nv-selected: #eceff3;
+  --nv-highlight: #d5dbe3;
+}
+
+:root[data-theme='dark'],
+:root[data-theme='dark'] [data-accent='Blue'] {
+  --nv-action: #8aaaff;
+  --nv-action-solid: #2f5fd0;
+  --nv-action-hover: #3f70e0;
+  --nv-selected: #1c2631;
+  --nv-highlight: #2a3a57;
+}
+
+:root[data-theme='dark'][data-accent='Teal'],
+:root[data-theme='dark'] [data-accent='Teal'] {
+  --nv-action: #5cc8d8;
+  --nv-action-solid: #0f7183;
+  --nv-action-hover: #148196;
+  --nv-selected: #17282c;
+  --nv-highlight: #1f434b;
+}
+
+:root[data-theme='dark'][data-accent='Pink'],
+:root[data-theme='dark'] [data-accent='Pink'] {
+  --nv-action: #ff8fc0;
+  --nv-action-solid: #b02e70;
+  --nv-action-hover: #c23c80;
+  --nv-selected: #2c1e28;
+  --nv-highlight: #542a41;
+}
+
+:root[data-theme='dark'][data-accent='Graphite'],
+:root[data-theme='dark'] [data-accent='Graphite'] {
+  --nv-action: #b3c0d1;
+  --nv-action-solid: #526076;
+  --nv-action-hover: #61708a;
+  --nv-selected: #202832;
+  --nv-highlight: #36414f;
 }

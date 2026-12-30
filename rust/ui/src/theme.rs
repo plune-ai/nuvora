@@ -1,10 +1,12 @@
-//! Light, dark, or whatever the system uses. The choice is stored for the next start.
+//! Light, dark, or whatever the system uses, and the accent colour. Both are stored for the next
+//! start.
 
 use crate::icons::Icon;
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 
 const KEY: &str = "nv-theme";
+const ACCENT: &str = "nv-accent";
 /// Set once the theme of the Electron app was looked at, also when there was none.
 const IMPORTED: &str = "nv-legacy-theme-initialized-v1";
 
@@ -83,6 +85,27 @@ fn load() -> Theme {
     }
 }
 
+/// The colour of buttons, links and what is selected: one of [`ACCENTS`], as `tokens.css` names it.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct Accent(pub &'static str);
+
+/// The first one is there until a person chooses.
+pub const ACCENTS: [Accent; 4] = [
+    Accent("Blue"),
+    Accent("Teal"),
+    Accent("Pink"),
+    Accent("Graphite"),
+];
+
+impl Accent {
+    fn named(name: Option<&str>) -> Self {
+        let mut known = ACCENTS.into_iter();
+        known
+            .find(|accent| Some(accent.0) == name)
+            .unwrap_or(ACCENTS[0])
+    }
+}
+
 /// Whether the interface is dark now, by choice or by the system.
 #[derive(Clone, Copy)]
 pub struct Dark(pub Memo<bool>);
@@ -112,10 +135,15 @@ pub fn follow() -> RwSignal<Theme> {
         Theme::System => dark.get(),
     });
     provide_context(Dark(dark));
+    let stored = storage().and_then(|storage| storage.get_item(ACCENT).ok().flatten());
+    let accent = RwSignal::new(Accent::named(stored.as_deref()));
+    provide_context(accent);
     let paint = move || {
         let name = if dark.get() { "dark" } else { "light" };
+        let accent = accent.get().0;
         if let Some(root) = document().document_element() {
             let _ = root.set_attribute("data-theme", name);
+            let _ = root.set_attribute("data-accent", accent);
         }
     };
     untrack(paint);
@@ -132,5 +160,32 @@ pub fn follow() -> RwSignal<Theme> {
         },
         false,
     );
+    Effect::watch(
+        move || accent.get(),
+        |accent, _, _| {
+            if let Some(storage) = storage() {
+                let _ = storage.set_item(ACCENT, accent.0);
+            }
+        },
+        false,
+    );
     theme
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_accent_has_its_colours_in_both_themes() {
+        let styles = include_str!("../styles/tokens.css");
+        for Accent(name) in ACCENTS {
+            let blocks = styles
+                .matches(&format!("[data-accent='{name}'] {{"))
+                .count();
+            assert_eq!(blocks, 2, "{name}");
+            assert!(Accent::named(Some(name)) == Accent(name));
+        }
+        assert!(Accent::named(Some("Beige")) == ACCENTS[0] && Accent::named(None) == ACCENTS[0]);
+    }
 }
