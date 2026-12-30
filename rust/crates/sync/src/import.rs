@@ -28,7 +28,7 @@ impl Engine {
                 match part {
                     Part::Contacts(raw) => {
                         let (cards, empty) = parse_vcards(&raw);
-                        done.unreadable += empty;
+                        done.no_address += empty;
                         let cards = cards.into_iter().map(|card| Contact {
                             email: card.email,
                             name: card.name,

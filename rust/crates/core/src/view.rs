@@ -158,6 +158,7 @@ pub struct AttachmentPreview {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Letter {
     pub to: String,
+    pub cc: String,
     pub subject: Option<String>,
 }
 
@@ -587,6 +588,8 @@ pub struct Imported {
     pub events: usize,
     /// Here already.
     pub known: usize,
+    /// People in a contact file whom nobody can write to.
+    pub no_address: usize,
     /// Neither mail nor a contact, or damaged.
     pub unreadable: usize,
 }

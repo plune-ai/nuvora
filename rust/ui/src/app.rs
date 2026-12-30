@@ -493,6 +493,7 @@ pub fn App() -> impl IntoView {
         if document().has_focus().unwrap_or(true) {
             mail.compose(Draft {
                 to: letter.to,
+                cc: letter.cc,
                 subject: letter.subject.unwrap_or_default(),
                 ..Draft::new(mail.sender())
             });

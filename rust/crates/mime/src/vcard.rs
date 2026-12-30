@@ -17,8 +17,8 @@ pub struct Card {
 
 /// Kept for the next program, although nothing here shows them. Photos are left out: they would
 /// make every list of contacts heavy.
-const CARRIED: [&str; 9] = [
-    "TEL", "ADR", "ORG", "TITLE", "ROLE", "NOTE", "URL", "BDAY", "NICKNAME",
+const CARRIED: [&str; 10] = [
+    "TEL", "ADR", "ORG", "TITLE", "ROLE", "NOTE", "URL", "BDAY", "NICKNAME", "IMPP",
 ];
 
 /// The cards with an address, and how many had none.
@@ -240,7 +240,8 @@ mod tests {
             ADR;HOME:;;;;;;\nPHOTO;ENCODING=BASE64:AAAA\nEND:VCARD\n\
             BEGIN:VCARD\nVERSION:4.0\nEMAIL:b@example.test\n\
             item1.TEL;VALUE=uri;TYPE=\"voice,home\":tel:+44-20\n\
-            ADR;TYPE=work:;;Main St\\, 1;Lviv;;79000;UA\nORG:Example;Sales\nEND:VCARD\n\
+            ADR;TYPE=work:;;Main St\\, 1;Lviv;;79000;UA\nORG:Example;Sales\n\
+            IMPP;TYPE=home:im:bo@example.test\nEND:VCARD\n\
             BEGIN:VCARD\nEMAIL:c@example.test\nEND:VCARD";
         let (cards, _) = parse_vcards(raw.as_bytes());
         let details: Vec<_> = cards.iter().map(|card| &*card.details).collect();
@@ -250,7 +251,8 @@ mod tests {
                 // The line end inside the note cannot end the card.
                 "TEL;TYPE=CELL,PREF:+1 555\r\nNOTE:Дім\\nEND:VCARD\r\n",
                 "TEL;TYPE=VOICE,HOME:+44-20\r\n\
-                 ADR;TYPE=WORK:;;Main St\\, 1;Lviv;;79000;UA\r\nORG:Example;Sales\r\n",
+                 ADR;TYPE=WORK:;;Main St\\, 1;Lviv;;79000;UA\r\nORG:Example;Sales\r\n\
+                 IMPP;TYPE=HOME:im:bo@example.test\r\n",
                 "",
             ]
         );

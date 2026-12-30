@@ -329,7 +329,8 @@ async fn answer(mut socket: TcpStream, state: &str) -> Option<Result<String, Err
         None => ("404 Not Found", "Nothing here."),
     };
     let page = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>Nuvora</title>\
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>Nuvora</title>\
          <p style=\"font:16px system-ui;text-align:center;padding:3rem\">{text}"
     );
     let response = format!(

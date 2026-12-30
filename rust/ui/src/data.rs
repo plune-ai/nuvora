@@ -120,6 +120,9 @@ fn summary(done: Imported) -> String {
     if done.known > 0 {
         text += &format!(" {} already here.", done.known);
     }
+    if done.no_address > 0 {
+        text += &format!(" {} without a mail address left out.", done.no_address);
+    }
     if done.unreadable > 0 {
         text += &format!(" {} could not be read.", done.unreadable);
     }
@@ -201,6 +204,7 @@ mod tests {
                 events,
                 known,
                 unreadable,
+                ..Imported::default()
             })
         };
         assert_eq!(done(0, 0, 0, 0, 0), "Nothing new.");
@@ -211,6 +215,15 @@ mod tests {
         assert_eq!(
             done(3, 0, 0, 4, 1),
             "Imported 3 messages. 4 already here. 1 could not be read."
+        );
+        let phones = Imported {
+            contacts: 1,
+            no_address: 2,
+            ..Imported::default()
+        };
+        assert_eq!(
+            summary(phones),
+            "Imported 1 contact. 2 without a mail address left out."
         );
     }
 }

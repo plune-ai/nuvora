@@ -498,13 +498,16 @@ async fn mail_from_files_stays_here_and_never_reaches_the_server() {
         file("c.eml", "only words".into()),
         file(
             "d.vcf",
-            "BEGIN:VCARD\nFN:Zoe\nEMAIL:zoe@example.test\nEND:VCARD".into(),
+            "BEGIN:VCARD\nFN:Zoe\nEMAIL:zoe@example.test\nEND:VCARD\n\
+             BEGIN:VCARD\nFN:Only a phone\nTEL:1\nEND:VCARD"
+                .into(),
         ),
         world.directory.join("missing.eml"),
     ];
     let done = engine.import(account, files.clone()).await.unwrap();
     let counts = (done.messages, done.contacts, done.known, done.unreadable);
     assert_eq!(counts, (3, 1, 0, 2));
+    assert_eq!(done.no_address, 1);
     let again = engine.import(account, files).await.unwrap();
     assert_eq!((again.messages, again.contacts, again.known), (0, 0, 4));
 
