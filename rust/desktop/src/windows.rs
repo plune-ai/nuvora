@@ -274,10 +274,13 @@ fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, Strin
             .strftime("%-d %B %Y, %H:%M")
             .to_string()
     });
+    let files = message.attachments.into_iter();
+    let files: Vec<_> = files.filter_map(|file| file.filename).collect();
     let head = [
         Some(people(message.from)),
         to.map(|to| format!("To: {to}")),
         date,
+        (!files.is_empty()).then(|| format!("Files: {}", files.join(", "))),
     ];
     let head: Vec<_> = head
         .into_iter()
@@ -306,6 +309,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nuvora_store::StoredAttachment;
 
     #[test]
     fn a_printed_message_runs_nothing_and_loads_only_what_is_allowed() {
@@ -331,6 +335,15 @@ mod tests {
             seen: true,
             attachments: Vec::new(),
         };
+        let file = |name: Option<&str>| StoredAttachment {
+            id: 1,
+            message_id: 1,
+            filename: name.map(str::to_owned),
+            mime_type: None,
+            size: None,
+            content_id: None,
+            storage_path: None,
+        };
         let html = "<p onclick=x()>Hello</p><script>x()</script>";
         let (policy, page) = paper(message(Some(html)), false, TimeZone::UTC);
         assert!(policy.starts_with("default-src 'none'; img-src data:;"));
@@ -342,6 +355,11 @@ mod tests {
         ));
         assert!(page.contains("<p>Hello</p>"));
         assert!(!page.contains("<script") && !page.contains("onclick"));
+
+        let mut with_files = message(None);
+        with_files.attachments = [Some("plan.pdf"), None, Some("<b>.jpg")].map(file).into();
+        let (_, page) = paper(with_files, false, TimeZone::UTC);
+        assert!(page.contains("14:05<br>Files: plan.pdf, &lt;b>.jpg</p>"));
 
         let mut bare = message(Some(" "));
         bare.to.clear();
