@@ -82,6 +82,8 @@ fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
             address: contact.email.clone(),
         }])
     };
+    // An address is meant from its start: `ann@x.test` is not `joann@x.test`.
+    let address = typed.find('@').is_some_and(|at| at > 0);
     let mut groups = BTreeMap::<&str, Vec<&Contact>>::new();
     let mut people = Vec::<&Contact>::new();
     for contact in contacts {
@@ -91,9 +93,13 @@ fn suggest(contacts: &[Contact], field: &str) -> Vec<Suggestion> {
             }
         }
         let known = |known: &&Contact| known.email == contact.email;
-        if (contact.email.contains(&typed) || name(contact).to_lowercase().contains(&typed))
-            && !people.iter().any(known)
-        {
+        let meant = match address {
+            true => contact.email.starts_with(&typed),
+            false => {
+                contact.email.contains(&typed) || name(contact).to_lowercase().contains(&typed)
+            }
+        };
+        if meant && !people.iter().any(known) {
             people.push(contact);
         }
     }
@@ -643,6 +649,10 @@ mod tests {
         );
         assert_eq!(names("анна"), ["Анна Коваль"]);
         assert_eq!(names("ann, "), [""; 0]);
+        // Somebody new, and not the contact whose address ends the same way.
+        assert_eq!(names("nn@example.test"), [""; 0]);
+        assert_eq!(names("ann@ex"), ["Ann"]);
+        assert_eq!(names("@example").len(), 4);
         let group = suggest(&known, "annual").remove(0);
         let entries = ["Ann <ann@example.test>", "Анна Коваль <k@example.test>"];
         assert_eq!(group.entries, entries);
