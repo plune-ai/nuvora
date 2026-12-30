@@ -479,8 +479,8 @@ fn file_name(name: &str) -> String {
             c if c.is_control() => '_',
             c => c,
         })
-        .take(120)
         .collect();
+    let clean = shortened(&clean);
     let clean = clean.trim_start().trim_start_matches('.');
     let clean = clean.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
     match clean {
@@ -488,6 +488,22 @@ fn file_name(name: &str) -> String {
         clean if is_device(clean) => format!("_{clean}"),
         clean => clean.into(),
     }
+}
+
+/// At most 120 characters. The extension stays: it says which program opens the file.
+fn shortened(name: &str) -> String {
+    const LONGEST: usize = 120;
+    if name.chars().count() <= LONGEST {
+        return name.into();
+    }
+    let dot = name.rfind('.').unwrap_or(name.len());
+    let (stem, extension) = match name.split_at(dot) {
+        (stem, extension) if extension.chars().count() <= 12 => (stem, extension),
+        _ => (name, ""),
+    };
+    let room = LONGEST - extension.chars().count();
+    let stem: String = stem.chars().take(room).collect();
+    format!("{}{extension}", stem.trim_end())
 }
 
 /// `CON`, `nul.txt` and the like.
@@ -1468,5 +1484,16 @@ mod tests {
         ] {
             assert_eq!(file_name(name), clean, "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_extension() {
+        let long = "я".repeat(200);
+        let stem = "я".repeat(116);
+        assert_eq!(file_name(&format!("{long}.eml")), format!("{stem}.eml"));
+        assert_eq!(file_name(&long), "я".repeat(120));
+        // A dot in the middle of a sentence is no extension.
+        let sentence = format!("Hello. {long}");
+        assert_eq!(file_name(&sentence).chars().count(), 120);
     }
 }
