@@ -3806,3 +3806,61 @@ dialog.speed-reader:not([open]) {
     min-width: 60px;
   }
 }
+
+/* ---- Contrast themes (#96) -------------------------------------------- */
+/* The system gives every colour here, so what is drawn only with a background is gone. System
+   colours and outlines stay. */
+@media (forced-colors: active) {
+  [aria-checked='true'][role='radio'],
+  [aria-current],
+  [aria-pressed='true'],
+  [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible,
+  .compose__input:focus,
+  .compose__body:focus,
+  .inbox-search:focus {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+
+  /* An icon keeps the colour of the app's theme otherwise, which may be that of the page here. */
+  svg {
+    color: inherit !important;
+  }
+
+  .switch {
+    border: 1px solid CanvasText;
+    padding: 1px;
+  }
+
+  .switch::before {
+    background: CanvasText;
+  }
+
+  .switch:checked {
+    background: Highlight;
+  }
+
+  .switch:checked::before {
+    background: HighlightText;
+  }
+
+  .switch:disabled {
+    border-color: GrayText;
+  }
+
+  .msg-row__dot,
+  .speed-reader__bar-fill {
+    background: Highlight;
+  }
+
+  /* A colour is what these are about. */
+  .inbox-ctxmenu__dot,
+  .swatch {
+    forced-color-adjust: none;
+  }
+}
