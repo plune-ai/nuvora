@@ -3480,6 +3480,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvora-mcp"
+version = "0.2.0"
+dependencies = [
+ "jiff",
+ "nuvora-core",
+ "nuvora-store",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nuvora-mime"
 version = "0.2.0"
 dependencies = [
