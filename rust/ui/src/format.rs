@@ -275,18 +275,22 @@ pub fn is_past(event: &CalendarEvent, now: i64) -> bool {
     event.end.max(event.start) < now
 }
 
-/// `At start`, `15 min before`, `1 hour before`. Nothing reminds of an event that is
+/// `At start`, `15 min before`, `1 hour before`, `2 days before`. Nothing reminds of an event that is
 /// cancelled or declined.
 pub fn reminder(event: &CalendarEvent) -> Option<String> {
     if event.cancelled || event.answer == Some(Rsvp::Declined) {
         return None;
     }
     let minutes = (event.start - event.remind_at?) / 60_000;
-    Some(match (minutes / 60, minutes % 60) {
-        _ if minutes <= 0 => "At start".into(),
-        (1, 0) => "1 hour before".into(),
-        (hours, 0) => format!("{hours} hours before"),
-        _ => format!("{minutes} min before"),
+    if minutes <= 0 {
+        return Some("At start".into());
+    }
+    let units = [("week", 7 * 24 * 60), ("day", 24 * 60), ("hour", 60)];
+    let whole = units.iter().find(|(_, length)| minutes % length == 0);
+    Some(match whole {
+        Some((unit, length)) if minutes == *length => format!("1 {unit} before"),
+        Some((unit, length)) => format!("{} {unit}s before", minutes / length),
+        None => format!("{minutes} min before"),
     })
 }
 
@@ -536,13 +540,17 @@ mod tests {
             .unwrap()
         };
         assert_eq!(
-            [0, 15, 60, 90, 120].map(text),
+            [0, 15, 60, 90, 120, 1440, 2160, 2880, 10_080].map(text),
             [
                 "At start",
                 "15 min before",
                 "1 hour before",
                 "90 min before",
-                "2 hours before"
+                "2 hours before",
+                "1 day before",
+                "36 hours before",
+                "2 days before",
+                "1 week before"
             ]
         );
         assert_eq!(reminder(&CalendarEvent::default()), None);
