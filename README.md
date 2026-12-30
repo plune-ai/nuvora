@@ -68,6 +68,13 @@ cargo test --workspace --all-features
 `cargo xtask smoke` builds the app with mail servers inside it, opens it twice on a disposable
 profile and drives it. It needs no account and no network.
 
+## Take part
+
+[Good first issues](https://github.com/plune-ai/nuvora/labels/good%20first%20issue) are small, and each
+one names the place in the code and what has to work. Write in the issue before you start. Then make a
+branch from `main` in your fork, and open one pull request that says `Closes` with the number of the
+issue. All checks have to pass on Windows, macOS and Linux.
+
 ## Rust workspace
 
 | Crate                | Holds                                                          |
@@ -83,7 +90,9 @@ profile and drives it. It needs no account and no network.
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
 | `crates/pop3`        | POP3 client                                                    |
+| `crates/calendar`    | Calendar files, invitations, repeating events and time zones   |
 | `crates/caldav`      | CalDAV client: finds calendars and reads their events          |
+| `crates/mcp`         | Answers for agents that a person lets in; not in the app yet   |
 | `crates/conformance` | IMAP, POP3, SMTP and model servers for the tests               |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |
