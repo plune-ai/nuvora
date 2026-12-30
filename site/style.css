@@ -1033,12 +1033,16 @@ footer .say {
   margin-top: 0;
 }
 .guide p,
-.guide article ul {
+.guide article :is(ul, ol) {
   margin: 0 0 14px;
+  padding: 0;
 }
 .guide article li {
   list-style: disc;
   margin: 0 0 6px 20px;
+}
+.guide article ol li {
+  list-style: decimal;
 }
 .guide article a {
   color: var(--bluet);

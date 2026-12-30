@@ -4,7 +4,9 @@
 //! calendar knows the event by this name and does not keep it twice.
 
 use crate::{
-    Engine, Failure, Result, google_calendar, microsoft_calendar,
+    Engine, Failure, Result,
+    google_calendar::{self, Reminder},
+    microsoft_calendar,
     online::{Service, allowed, refused},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -24,6 +26,8 @@ const MICROSOFT: Service = Service {
 const CONFLICT: u16 = 409;
 /// Google takes a reminder up to four weeks before.
 const FOUR_WEEKS: i64 = 40_320;
+/// And no more than this many for one event.
+const REMINDERS: usize = 5;
 
 fn date(at: i64, zone: &TimeZone) -> Date {
     let at = Timestamp::from_millisecond(at).unwrap_or_default();
@@ -83,7 +87,8 @@ fn for_microsoft(event: &CalendarEvent, key: &str, zone: &TimeZone) -> Value {
 }
 
 /// What is new in `after`. Only that is sent, so nothing that Nuvora does not show is lost. The
-/// start and the end go together: a service may move the one when it gets the other.
+/// start and the end go together: a service may move the one when it gets the other. Google merges
+/// an edge into the one it has, so what a day has and a time has not is taken away by name.
 fn changes(before: Value, after: Value) -> Value {
     let (Value::Object(before), Value::Object(mut after)) = (before, after) else {
         return Value::Null;
@@ -91,8 +96,33 @@ fn changes(before: Value, after: Value) -> Value {
     let moved = ["start", "end"]
         .iter()
         .any(|edge| before[*edge] != after[*edge]);
+    for edge in ["start", "end"] {
+        let old: &[&str] = match (&before[edge]["date"], &after[edge]["date"]) {
+            (Value::Null, Value::String(_)) => &["dateTime", "timeZone"],
+            (Value::String(_), Value::Null) => &["date"],
+            _ => &[],
+        };
+        for name in old {
+            after[edge][*name] = Value::Null;
+        }
+    }
     after.retain(|key, value| before[key] != *value || moved && (key == "start" || key == "end"));
     Value::Object(after)
+}
+
+/// The reminders after the shown one was changed. The others stay, but who wants none on the screen
+/// gets none there.
+fn reminders(mut all: Vec<Reminder>, shown: Option<i64>, new: Option<i64>) -> Vec<Reminder> {
+    let on_screen = |one: &Reminder| one.method == "popup";
+    let Some(minutes) = new else {
+        all.retain(|one| !on_screen(one));
+        return all;
+    };
+    all.retain(|one| !on_screen(one) || Some(one.minutes) != shown && one.minutes != minutes);
+    let method = "popup".into();
+    all.insert(0, Reminder { method, minutes });
+    all.truncate(REMINDERS);
+    all
 }
 
 fn changed_meanwhile(service: &Service) -> Failure {
@@ -189,17 +219,23 @@ impl Engine {
         };
         let google = matches!(service.grant, Grant::GoogleCalendarChanges);
         let write = if google { for_google } else { for_microsoft };
-        let body = changes(write(before, key, &zone), write(event, key, &zone));
+        let mut body = changes(write(before, key, &zone), write(event, key, &zone));
         if body == json!({}) {
             return Ok(true);
         }
         let gone = |answer: &Response| match answer.status().as_u16() {
-            404 | 410 => Err(refused("This event is not there any more.")),
+            404 | 410 => Err(refused(google_calendar::GONE)),
             412 => Err(changed_meanwhile(service).into()),
             _ => Ok(()),
         };
         let sent = async {
             let answer = if google {
+                // Google puts the list that it gets in the place of the one it has.
+                if body.get("reminders").is_some() {
+                    let all = self.google_reminders(service, &email, key).await?;
+                    let all = reminders(all, minutes_before(before), minutes_before(event));
+                    body["reminders"]["overrides"] = json!(all);
+                }
                 let path = [&google_calendar::PATH[..], &[key]].concat();
                 self.online_change(service, &email, &path, Some(version), &body)
                     .await?
@@ -312,6 +348,58 @@ mod tests {
         let keys = sent(&after);
         let keys: Vec<_> = keys.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["end", "start"]);
+    }
+
+    #[test]
+    fn an_edge_has_a_day_or_a_time_but_not_both() {
+        let zone = TimeZone::UTC;
+        let timed = CalendarEvent {
+            start: 1_798_070_400_000,
+            end: 1_798_156_800_000,
+            ..CalendarEvent::default()
+        };
+        let whole = CalendarEvent {
+            all_day: true,
+            ..timed.clone()
+        };
+        let sent = |before, after| {
+            let write = |event| for_google(event, "a", &zone);
+            changes(write(before), write(after))
+        };
+        assert_eq!(
+            sent(&timed, &whole)["start"],
+            json!({ "date": "2026-12-24", "dateTime": null, "timeZone": null })
+        );
+        assert_eq!(
+            sent(&whole, &timed)["end"],
+            json!({ "dateTime": "2026-12-25T00:00:00Z", "date": null })
+        );
+    }
+
+    #[test]
+    fn a_changed_reminder_leaves_the_others_alone() {
+        let list = |all: &[(&str, i64)]| -> Vec<Reminder> {
+            let one = |(method, minutes): &(&str, i64)| Reminder {
+                method: (*method).into(),
+                minutes: *minutes,
+            };
+            all.iter().map(one).collect()
+        };
+        let all = [("email", 10), ("popup", 10), ("popup", 60)];
+        let after = |shown, new| reminders(list(&all), shown, new);
+        let expected = [("popup", 30), ("email", 10), ("popup", 60)];
+        assert_eq!(after(Some(10), Some(30)), list(&expected));
+        let expected = [("popup", 60), ("email", 10)];
+        assert_eq!(after(Some(10), Some(60)), list(&expected));
+        assert_eq!(after(Some(10), None), list(&[("email", 10)]));
+        let five = [
+            ("email", 1),
+            ("email", 2),
+            ("email", 3),
+            ("email", 4),
+            ("email", 5),
+        ];
+        assert_eq!(reminders(list(&five), None, Some(9)).len(), 5);
     }
 
     #[test]

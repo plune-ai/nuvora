@@ -17,7 +17,7 @@ mod pop3;
 mod reader;
 mod sweep;
 
-pub use outbox::SendResult;
+pub use outbox::{SendResult, message_id};
 
 use nuvora_auth::{Auth, Error as AuthError, Provider, Secret};
 use nuvora_core::{Credentials, ServerConfig, view::AccountProblem};
@@ -222,7 +222,7 @@ impl Engine {
         // Sends that a crash interrupted are settled before any new one can start.
         self.store(|store| store.recover_interrupted_sends())?;
         self.remove_orphaned_files();
-        self.remove_used_drive_files();
+        self.remove_used_files();
         for account in self.store(|store| store.accounts())? {
             self.start(account.id);
         }

@@ -125,7 +125,7 @@ fn announce(app: &AppHandle, arrived: &[i64]) {
 }
 
 /// Show a notification about messages. A click on it leads to them.
-fn tell(app: &AppHandle, title: String, text: String, news: Vec<InboxRow>) {
+pub fn tell(app: &AppHandle, title: String, text: String, news: Vec<InboxRow>) {
     // The check of the real app must not show anything on the screen.
     if cfg!(feature = "smoke") {
         return;

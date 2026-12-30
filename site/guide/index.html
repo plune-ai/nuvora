@@ -77,6 +77,7 @@
               <li><a href="#read-and-tidy-up">Read and tidy up</a></li>
               <li><a href="#search">Search</a></li>
               <li><a href="#write">Write</a></li>
+              <li><a href="#assistant">Assistant</a></li>
               <li><a href="#calendar">Calendar</a></li>
               <li><a href="#contacts">Contacts</a></li>
               <li><a href="#privacy">Privacy</a></li>
@@ -277,6 +278,44 @@
                 first time.
               </li>
             </ul>
+            <h2 id="assistant">Assistant</h2>
+            <p>
+              A language model can summarize a conversation and draft a reply. It is off until you turn it on,
+              and then it works only when you press its button. Nuvora has no model of its own: you connect one.
+            </p>
+            <ol>
+              <li>
+                Turn on <strong>AI assistant</strong> in <strong>Settings</strong> →
+                <strong>Assistant</strong>.
+              </li>
+              <li>
+                Choose the <strong>Provider</strong>. For Anthropic, OpenAI and OpenRouter you need an account
+                and an API key there, and the provider may charge you. <strong>Own server</strong> is for a
+                model on this computer, in Ollama or LM Studio, or for any server with an OpenAI-compatible API.
+              </li>
+              <li>
+                Paste the <strong>API key</strong> and press <strong>Save</strong>. Your own server may not need
+                one. If it is on another computer, its address has to begin with <code>https://</code>.
+              </li>
+              <li>Choose the <strong>Model</strong>. Now the buttons appear next to your mail.</li>
+            </ol>
+            <ul>
+              <li><strong>Summarize</strong>, in an open message, says what the conversation is about.</li>
+              <li>
+                <strong>Draft a reply</strong> is under the field that <strong>Reply</strong> opens. If you have
+                begun to write, the button is <strong>Continue my text</strong>. The list next to it chooses the
+                tone.
+              </li>
+              <li>
+                <strong>Stop</strong> ends the writing. <strong>Rewrite</strong> tries again, and
+                <strong>Undo</strong> brings back what you had.
+              </li>
+            </ul>
+            <p>
+              A model can be wrong, so read a draft before you send it: Nuvora never sends one by itself. In a
+              very long conversation the model gets only the newest part, about 24,000 characters.
+              <a href="/privacy/#assistant">Privacy</a> says what goes to the provider.
+            </p>
             <h2 id="calendar">Calendar</h2>
             <p><strong>Calendar</strong> shows a day, a week or a month.</p>
             <ul>
@@ -315,6 +354,10 @@
                 message. <strong>Show images</strong> loads them once, and you can allow a sender for good.
                 Nuvora names the tracking pixels it finds.
               </li>
+              <li>
+                The assistant is off until you turn it on. Then the conversation you ask about goes to the
+                provider you chose. <a href="/privacy/#assistant">What exactly goes there</a>.
+              </li>
               <li>There are no analytics and no crash reports.</li>
             </ul>
             <h2 id="backup-and-import">Backup and import</h2>
@@ -330,7 +373,7 @@
             <h2 id="settings">Settings</h2>
             <p>
               <strong>Settings</strong>, at the bottom of the sidebar, has a tab for each part of Nuvora:
-              accounts, contacts, rules, signatures, templates, apps, backup, shortcuts and help. The arrow
+              accounts, the assistant, contacts, rules, signatures, templates, apps, backup, shortcuts and help. The arrow
               keys go from tab to tab.
             </p>
             <p>

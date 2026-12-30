@@ -17,6 +17,7 @@ nuvora-calendar = { path = "crates/calendar" }
 nuvora-conformance = { path = "crates/conformance" }
 nuvora-core = { path = "crates/core" }
 nuvora-imap = { path = "crates/imap" }
+nuvora-mcp = { path = "crates/mcp" }
 nuvora-mime = { path = "crates/mime" }
 nuvora-net = { path = "crates/net" }
 nuvora-pop3 = { path = "crates/pop3" }

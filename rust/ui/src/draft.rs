@@ -2,8 +2,9 @@
 //! plain tests cover it.
 
 use nuvora_core::{
-    Address, ComposedAttachment, ComposedMessage, StoredDraft,
+    Address, ComposedAttachment, ComposedMessage, FORWARD_PREFIXES, REPLY_PREFIXES, StoredDraft,
     view::{PickedFile, ReplyContext, Signature, UnsentSend},
+    without_prefixes,
 };
 
 const PARTIAL: &str = "The mail server did not answer, so other recipients may be missing. Check \
@@ -64,12 +65,12 @@ impl Draft {
         draft.note = (original.partial && reply == Reply::All).then_some(PARTIAL);
         let subject = original.subject.as_deref().unwrap_or("").trim();
         if reply == Reply::Forward {
-            let subject = without_prefix(subject, &["fwd:", "fw:", "forward:"]);
+            let subject = without_prefixes(subject, &FORWARD_PREFIXES);
             draft.subject = format!("Fwd: {subject}");
             draft.body = forwarded(&original, date);
             return draft;
         }
-        draft.subject = format!("Re: {}", without_prefix(subject, &["re:"]));
+        draft.subject = format!("Re: {}", without_prefixes(subject, &REPLY_PREFIXES));
         draft.body = quoted(&original, date);
         // Writing again after one's own message is not writing to oneself.
         let own = original.from.iter().any(|from| {
@@ -200,8 +201,7 @@ impl Draft {
         let signature = self.signature(known);
         let html = signature.map(|signature| {
             let body = self.body.replace('&', "&amp;").replace('<', "&lt;");
-            let body = body.replace('\n', "<br>");
-            format!("<div>{body}</div><br>{}", signature.html)
+            format!("<div>{}</div><br>{}", laid_out(&body), signature.html)
         });
         let text = match signature {
             Some(signature) => format!("{}{SEPARATOR}{}", self.body, signature.text),
@@ -254,19 +254,36 @@ impl Draft {
     }
 }
 
+/// Text for HTML with its lines and its spaces. HTML shows several spaces as one, and none at the
+/// beginning of a line. Every other one stays a plain space, so that a long line can still break.
+fn laid_out(text: &str) -> String {
+    let lines = text.split('\n').map(|line| {
+        let line = match line.strip_prefix(' ') {
+            Some(rest) => format!("&nbsp;{rest}"),
+            None => line.to_owned(),
+        };
+        line.replace("  ", " &nbsp;")
+    });
+    lines.collect::<Vec<_>>().join("<br>")
+}
+
 /// How mail programs know a signature (RFC 3676).
 const SEPARATOR: &str = "\n\n-- \n";
 
-/// A comma inside a quoted name does not end the entry: `"Lee, Bo" <bo@example.test>`.
-pub fn recipients(list: &str) -> Vec<String> {
+/// Whether a character ends an entry, asked for one after the other. A comma inside a quoted name
+/// does not: `"Lee, Bo" <bo@example.test>`.
+pub fn separator() -> impl FnMut(char) -> bool {
     let (mut quoted, mut escaped) = (false, false);
-    let ends = move |c: char| {
+    move |c| {
         let literal = escaped;
         escaped = quoted && !literal && c == '\\';
         quoted ^= c == '"' && !literal;
         matches!(c, ',' | ';') && !quoted || c == '\n'
-    };
-    list.split(ends)
+    }
+}
+
+pub fn recipients(list: &str) -> Vec<String> {
+    list.split(separator())
         .map(str::trim)
         .filter(|address| !address.is_empty())
         .map(str::to_owned)
@@ -288,18 +305,6 @@ pub fn addresses(list: &[Address]) -> String {
         _ => person.address.clone(),
     };
     list.iter().map(one).collect::<Vec<_>>().join(", ")
-}
-
-/// `Re: RE: plan` is only `plan`.
-fn without_prefix<'a>(mut subject: &'a str, prefixes: &[&str]) -> &'a str {
-    while let Some(rest) = prefixes.iter().find_map(|prefix| {
-        let start = subject.get(..prefix.len())?;
-        let same = start.eq_ignore_ascii_case(prefix);
-        same.then(|| subject[prefix.len()..].trim_start())
-    }) {
-        subject = rest;
-    }
-    subject
 }
 
 fn author(original: &ReplyContext) -> String {
@@ -497,6 +502,33 @@ mod tests {
         });
         draft.to = "ann@example.test, Bo <bo@example.test>".into();
         assert_eq!(back, draft);
+    }
+
+    #[test]
+    fn spaces_keep_their_place_in_the_formatted_form() {
+        assert_eq!(laid_out("a b\n\nc"), "a b<br><br>c");
+        assert_eq!(laid_out("a  b"), "a &nbsp;b");
+        assert_eq!(laid_out("x\n    y"), "x<br>&nbsp; &nbsp; y");
+        // As many as there were.
+        let shown = laid_out("  1   2").replace("&nbsp;", " ");
+        assert_eq!(shown, "  1   2");
+    }
+
+    #[test]
+    fn the_word_before_a_subject_does_not_pile_up() {
+        let answer = |subject: &str, kind| {
+            let subject = Some(subject.into());
+            let original = ReplyContext {
+                subject,
+                ..original()
+            };
+            Draft::answer(original, kind, None).subject
+        };
+        assert_eq!(answer("AW: Re: Plan", Reply::Sender), "Re: Plan");
+        assert_eq!(answer("Re[2]: SV:Plan", Reply::All), "Re: Plan");
+        assert_eq!(answer("Swap: Monday", Reply::Sender), "Re: Swap: Monday");
+        assert_eq!(answer("WG: Fw: Plan", Reply::Forward), "Fwd: Plan");
+        assert_eq!(answer("Re: Plan", Reply::Forward), "Fwd: Re: Plan");
     }
 
     #[test]

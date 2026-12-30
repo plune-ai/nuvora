@@ -65,11 +65,11 @@ impl Local {
         }
     }
 
-    fn time(self) -> String {
+    pub fn time(self) -> String {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
-    fn day_month(self) -> String {
+    pub fn day_month(self) -> String {
         let month = MONTHS.get(self.month as usize).unwrap_or(&"");
         format!("{} {month}", self.day)
     }
@@ -109,12 +109,13 @@ pub fn recipients(to: &[Address]) -> String {
     }
 }
 
-/// When something was done: `today at 09:05`.
+/// When something was done: `today at 09:05`, `on 3 Dec at 09:05`, or `on 3 Dec 2025 at 09:05`.
 pub fn past_time(date: Local, now: Local) -> String {
     let day = match now.day_number - date.day_number {
         0 => "today".into(),
         1 => "yesterday".into(),
-        _ => format!("on {}", date.day_month()),
+        _ if date.year == now.year => format!("on {}", date.day_month()),
+        _ => format!("on {} {}", date.day_month(), date.year),
     };
     format!("{day} at {}", date.time())
 }
@@ -163,16 +164,23 @@ fn to_monday(weekday: u32) -> u32 {
     7 - (weekday + 6) % 7
 }
 
+/// Snooze choices as `(label, days, hour)` for a local `weekday` (Sunday is 0).
+/// On Sunday, next Monday at 8:00 is already "Tomorrow morning", so "Next week" is omitted.
+fn snooze_choices(weekday: u32) -> Vec<(&'static str, u32, u32)> {
+    let mut choices = vec![("Later today", 0, 18), ("Tomorrow morning", 1, 8)];
+    let monday = to_monday(weekday);
+    if monday > 1 {
+        choices.push(("Next week", monday, 8));
+    }
+    choices
+}
+
 /// When a message may come back. This evening is not offered in the evening.
 pub fn snooze_times(now: i64) -> Vec<(&'static str, i64)> {
-    let mut times = vec![
-        ("Later today", at_hour(now, 0, 18)),
-        ("Tomorrow morning", at_hour(now, 1, 8)),
-        (
-            "Next week",
-            at_hour(now, to_monday(Local::at(now).weekday), 8),
-        ),
-    ];
+    let mut times: Vec<_> = snooze_choices(Local::at(now).weekday)
+        .into_iter()
+        .map(|(label, days, hour)| (label, at_hour(now, days, hour)))
+        .collect();
     times.retain(|(_, at)| *at > now);
     times
 }
@@ -275,18 +283,22 @@ pub fn is_past(event: &CalendarEvent, now: i64) -> bool {
     event.end.max(event.start) < now
 }
 
-/// `At start`, `15 min before`, `1 hour before`. Nothing reminds of an event that is
+/// `At start`, `15 min before`, `1 hour before`, `2 days before`. Nothing reminds of an event that is
 /// cancelled or declined.
 pub fn reminder(event: &CalendarEvent) -> Option<String> {
     if event.cancelled || event.answer == Some(Rsvp::Declined) {
         return None;
     }
     let minutes = (event.start - event.remind_at?) / 60_000;
-    Some(match (minutes / 60, minutes % 60) {
-        _ if minutes <= 0 => "At start".into(),
-        (1, 0) => "1 hour before".into(),
-        (hours, 0) => format!("{hours} hours before"),
-        _ => format!("{minutes} min before"),
+    if minutes <= 0 {
+        return Some("At start".into());
+    }
+    let units = [("week", 7 * 24 * 60), ("day", 24 * 60), ("hour", 60)];
+    let whole = units.iter().find(|(_, length)| minutes % length == 0);
+    Some(match whole {
+        Some((unit, length)) if minutes == *length => format!("1 {unit} before"),
+        Some((unit, length)) => format!("{} {unit}s before", minutes / length),
+        None => format!("{minutes} min before"),
     })
 }
 
@@ -417,8 +429,9 @@ pub fn message_document(
         text-decoration:none!important;white-space:nowrap!important;overflow:hidden!important;\
         text-overflow:ellipsis!important}}";
     let dark = if dark { DARK } else { "" };
+    // An address with `http:` is asked for over `https:`.
     let images = if remote_images {
-        "data: https:"
+        "data: https:; upgrade-insecure-requests"
     } else {
         "data:"
     };
@@ -488,6 +501,24 @@ mod tests {
         assert_eq!([0, 1, 2, 6].map(to_monday), [1, 7, 6, 2]);
     }
 
+    #[test]
+    fn sunday_snooze_omits_duplicate_next_week() {
+        assert_eq!(
+            snooze_choices(0),
+            vec![("Later today", 0, 18), ("Tomorrow morning", 1, 8)]
+        );
+        for (weekday, monday) in [(1, 7), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2)] {
+            assert_eq!(
+                snooze_choices(weekday),
+                vec![
+                    ("Later today", 0, 18),
+                    ("Tomorrow morning", 1, 8),
+                    ("Next week", monday, 8),
+                ]
+            );
+        }
+    }
+
     fn local(year: u32, month: u32, day: u32, day_number: i64) -> Local {
         Local {
             year,
@@ -511,7 +542,19 @@ mod tests {
         assert!(day(2026, 81).ends_with(", 3 Dec, 09:05"));
         assert!(day(2025, -284).ends_with(", 3 Dec 2025, 09:05"));
         assert_eq!(past_time(now, now), "today at 09:05");
+        assert_eq!(
+            past_time(local(2026, 11, 21, 99), now),
+            "yesterday at 09:05"
+        );
+        assert_eq!(
+            past_time(local(2025, 11, 31, 99), local(2026, 0, 1, 100)),
+            "yesterday at 09:05"
+        );
         assert_eq!(past_time(local(2026, 11, 3, 81), now), "on 3 Dec at 09:05");
+        assert_eq!(
+            past_time(local(2025, 11, 3, -284), now),
+            "on 3 Dec 2025 at 09:05"
+        );
         let future = |days: i64| future_time(local(2026, 11, 22, 100 + days), now);
         assert_eq!(future(0), "Today 09:05");
         assert_eq!(future(1), "Tomorrow 09:05");
@@ -536,13 +579,17 @@ mod tests {
             .unwrap()
         };
         assert_eq!(
-            [0, 15, 60, 90, 120].map(text),
+            [0, 15, 60, 90, 120, 1440, 2160, 2880, 10_080].map(text),
             [
                 "At start",
                 "15 min before",
                 "1 hour before",
                 "90 min before",
-                "2 hours before"
+                "2 hours before",
+                "1 day before",
+                "36 hours before",
+                "2 days before",
+                "1 week before"
             ]
         );
         assert_eq!(reminder(&CalendarEvent::default()), None);
@@ -591,7 +638,10 @@ mod tests {
         );
         assert!(document.contains("img-src data:;"));
         let html = "<p>x</p>";
-        assert!(message_document(Some(html), None, true, false).contains("img-src data: https:;"));
+        assert!(
+            message_document(Some(html), None, true, false)
+                .contains("img-src data: https:; upgrade-insecure-requests;")
+        );
         for remote in [
             "<img src=\"https://a.test/x\">",
             "<td background = 'HTTP://a.test'>",

@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod agents;
 mod apps;
 mod assistant;
 mod commands;
@@ -39,6 +40,11 @@ struct Setup {
 struct ProfileLock(#[allow(dead_code)] File);
 
 fn main() {
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    if let Some(code) = agents::relay(&context.config().identifier) {
+        // At once: the thread that waits for a next line of the agent would hold the end up.
+        std::process::exit(code);
+    }
     let builder = tauri::Builder::default();
     // A second start shows the window that is there, which may be hidden. Another profile is
     // another app, and so is the check.
@@ -96,7 +102,7 @@ fn main() {
             commands::open_event,
             commands::drive_files,
             commands::attach_drive_file,
-            commands::draft_files,
+            commands::message_files,
             commands::save_draft,
             commands::delete_draft,
             commands::schedule_send,
@@ -117,6 +123,15 @@ fn main() {
             commands::answer_event,
             commands::invitation,
             commands::take_invitation,
+            agents::agents,
+            agents::allow_agents,
+            agents::new_agent_key,
+            agents::save_agent,
+            agents::remove_agent,
+            agents::agent_log,
+            agents::undo_agent,
+            agents::agent_questions,
+            agents::answer_agent,
             assistant::assistant,
             assistant::save_assistant,
             assistant::assistant_models,
@@ -179,7 +194,7 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the desktop runtime starts")
         .run(|_app, _event| {
             // The icon in the Dock is the way back to a hidden window.
@@ -266,6 +281,14 @@ fn start(app: &mut tauri::App, setup: Setup) -> Result<(), Box<dyn Error>> {
         profile.join(nuvora_store::ATTACHMENTS),
     );
     app.manage(Mail::new(engine.clone(), tls, http));
+    app.manage(agents::Questions::default());
+    let entrance = agents::Entrance::default();
+    entrance.open(
+        app.handle(),
+        &profile,
+        engine.store(|store| store.settings())?.agents,
+    );
+    app.manage(entrance);
     events::forward(app.handle().clone(), &engine);
     tauri::async_runtime::block_on(async { engine.run() })?;
 

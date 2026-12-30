@@ -14,12 +14,16 @@ or later, drafts, labels, snooze, folders, rules, contacts, signatures, template
 Contacts also come from the address book of a Google or Microsoft account, which stays as it is.
 The calendar keeps events and answers invitations. It shows the events of a Google
 calendar, a Microsoft 365 calendar and the calendars of a CalDAV server. A new event can go there
-too; to change one that is there, open it where it lives.
+too. Your own event in a Google or Microsoft calendar can be changed, if it has no guests and does
+not repeat; the others open where they live.
 Notifications tell about new mail while the window is not in front. The icon in the tray shows the
 window and quits the app. Settings turns the notifications off, and keeps the app in the tray when its
 window is closed.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
-Still missing from the earlier Electron app: the AI assistant, and taking over its profile.
+An assistant can summarize a conversation and draft a reply. It is off until you connect a language
+model: Anthropic, OpenAI or OpenRouter with your own key, or a server with an OpenAI-compatible API,
+which can run on your computer.
+Still missing from the earlier Electron app: taking over its profile.
 
 Installers are on the [releases page](https://github.com/plune-ai/nuvora/releases). The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
@@ -67,6 +71,13 @@ cargo test --workspace --all-features
 `cargo xtask smoke` builds the app with mail servers inside it, opens it twice on a disposable
 profile and drives it. It needs no account and no network.
 
+## Take part
+
+[Good first issues](https://github.com/plune-ai/nuvora/labels/good%20first%20issue) are small, and each
+one names the place in the code and what has to work. Write in the issue before you start. Then make a
+branch from `main` in your fork, and open one pull request that says `Closes` with the number of the
+issue. All checks have to pass on Windows, macOS and Linux.
+
 ## Rust workspace
 
 | Crate                | Holds                                                          |
@@ -82,7 +93,9 @@ profile and drives it. It needs no account and no network.
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
 | `crates/pop3`        | POP3 client                                                    |
+| `crates/calendar`    | Calendar files, invitations, repeating events and time zones   |
 | `crates/caldav`      | CalDAV client: finds calendars and reads their events          |
+| `crates/mcp`         | Answers for agents that a person lets in; not in the app yet   |
 | `crates/conformance` | IMAP, POP3, SMTP and model servers for the tests               |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |

@@ -3,7 +3,7 @@
 use crate::{
     accounts::{AccountWindow, Welcome, Window},
     calendar::CalendarPanel,
-    compose::{Composer, Leaving, Outbox, UndoBar},
+    compose::{Begun, Composer, Leaving, Outbox, UndoBar},
     draft::Draft,
     format,
     host::{self, Scope},
@@ -11,6 +11,7 @@ use crate::{
     keys::{self, Keys},
     list::MessageList,
     progress::SyncProgress,
+    question::Questions,
     reading::Conversation,
     search::{Files, Filters, Preview},
     select::{BulkBar, ContextMenu, Menu, Selection, SnoozeBar, Undo, UndoAction},
@@ -97,6 +98,8 @@ pub struct Mail {
     pub labelled: RwSignal<Option<LabelsChanged>>,
     /// The message to answer below its text, asked for with a key.
     pub replying: RwSignal<Option<i64>>,
+    /// Replies that were begun below a message and not sent, by its id.
+    pub begun: StoredValue<HashMap<i64, Begun>>,
     pub keys: RwSignal<Keys>,
     pub signatures: RwSignal<Vec<Signature>>,
     pub templates: RwSignal<Vec<Template>>,
@@ -159,6 +162,7 @@ impl Mail {
             snoozing: RwSignal::default(),
             labelled: RwSignal::new(None),
             replying: RwSignal::new(None),
+            begun: StoredValue::default(),
             keys: RwSignal::new(keys::load()),
             signatures: RwSignal::default(),
             templates: RwSignal::default(),
@@ -561,6 +565,7 @@ pub fn App() -> impl IntoView {
     view! {
         {content}
         <AccountWindow mail connection theme />
+        {alone.is_none().then(|| view! { <Questions mail /> })}
         {move || mail.composing.get().map(|draft| view! { <Composer mail draft /> })}
         {move || mail.leaving.get().map(|sent| view! { <UndoBar mail sent /> })}
         // It is always there: a screen reader reads what changes in it, not what comes with it.

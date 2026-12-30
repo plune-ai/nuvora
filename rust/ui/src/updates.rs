@@ -132,7 +132,9 @@ fn finish(mail: Mail, ready: Memo<bool>) {
         return;
     }
     let unfinished = document().query_selector(UNFINISHED);
-    if unfinished.is_ok_and(|unfinished| unfinished.is_some()) {
+    // A reply under a message waits also while another message is on screen.
+    let begun = mail.begun.with_value(|begun| !begun.is_empty());
+    if begun || unfinished.is_ok_and(|unfinished| unfinished.is_some()) {
         return again();
     }
     spawn_local(async move {

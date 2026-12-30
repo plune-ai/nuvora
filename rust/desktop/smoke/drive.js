@@ -5,6 +5,8 @@
   if (window.top !== window) return
   const ports = window.__SMOKE_PORTS__
   let step = 'start'
+  // What a person would paste into the settings of an agent.
+  let pasted = ''
 
   const all = (selector) => [...document.querySelectorAll(selector)]
   const one = (selector) => document.querySelector(selector)
@@ -273,6 +275,28 @@
     await closeSettings()
   }
 
+  // With one account it is chosen already.
+  async function addAgent() {
+    await openTab('Agents')
+    const choice = await until('the agents to be off', () => {
+      const choice = one('.settings-modal .switch')
+      return choice?.disabled === false && !choice.checked && choice
+    })
+    if (one('.agents__add')) throw new Error('an agent can be added while agents are off')
+    choice.click()
+    await click('the new agent', () => one('.agents__add:enabled'))
+    const settings = await until('what to paste', () => one('.agents__settings'))
+    pasted = `{${settings.textContent}}`
+    await type('.agents__name input', 'Smoke agent')
+    named('.agents__rights button', 'Everything').click()
+    one('.agents__foot [type="submit"]').click()
+    await until('the agent', () =>
+      named('.agents__row .settings-modal__text', 'Everything · me@example.test · not used yet')
+    )
+    if (document.documentElement.outerHTML.includes('nva_')) throw new Error('the page has the key')
+    await closeSettings()
+  }
+
   async function useAssistant() {
     const button = (text) => () => all('.ai-row button:not(:disabled)').find((e) => e.textContent === text)
     const field = () => one('.inline-reply__text')
@@ -404,6 +428,7 @@
     await sortMail()
     await chooseSettings()
     await connectAssistant()
+    await addAgent()
     await useAssistant()
     await addApp()
     await completeRecipient()
@@ -445,6 +470,27 @@
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
     await answerInvitation()
+    await answerAgent()
+  }
+
+  // The agent asks twice. A message leaves only after a click on Send.
+  async function answerAgent() {
+    // Not through `step`: this title has to stay until the other side has seen it.
+    document.title = `SMOKE AGENT ${pasted}`
+    const shown = (text) => () => one('.question__fields')?.textContent.includes(text)
+    const button = (name) => () => named('.question button:not(:disabled)', name)
+    while (!shown('Tostranger@example.test')()) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (one('.question__text').textContent !== 'Hi Ann,\n\nThe layout is fine.') {
+      throw new Error('the question does not show the whole text')
+    }
+    if (!one('.question [role="note"]').textContent.startsWith('stranger@example.test is not in')) {
+      throw new Error('nobody warns about the stranger')
+    }
+    await click('the refusal', button('Do not send'))
+    await until('the second question', shown('Toann@example.test'))
+    if (one('.question [role="note"]')) throw new Error('Ann is in the conversation')
+    await click('the permission', button('Send'))
+    await until('the question to go', () => !one('.question'))
   }
 
   const everyDay = () =>
@@ -574,6 +620,24 @@
     }
   }
 
+  // The star that the agent took off after the first launch comes back.
+  async function undoAgent() {
+    if (row('Design review').querySelector('[aria-label="Remove star"]')) {
+      throw new Error('the agent did not take the star off')
+    }
+    await openTab('Agents')
+    await until('the agent of the first launch', () =>
+      one('.agents__row .settings-modal__text')?.textContent.includes('me@example.test · last used ')
+    )
+    one('.agents__log').click()
+    await until('what it looked for', () => named('.agents__row span', 'Searched for “layout”'))
+    await click('the way back', () => one('[aria-label="Undo: Took the star off 1 message"]'))
+    await until('the line to be undone', () => one('.agents__undone'))
+    one('.agents__back').click()
+    await until('the list of agents', () => one('.agents__log'))
+    await closeSettings()
+  }
+
   async function secondLaunch() {
     await lettersOfInter()
     await openTab('General')
@@ -582,6 +646,7 @@
     one('.compose__close').click()
     await showing('Design review', 'Old mailbox')
     if (one('.tour')) throw new Error('the tips came again')
+    await undoAgent()
     row('Old mailbox').click()
     await bodyShows('Fetched over POP3.')
     row('Design review').click()
@@ -592,7 +657,6 @@
     await openTab('Assistant')
     await until('the stored model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
     await until('the missing server', () => one('.assistant__failed'))
-    await closeSettings()
     await openTab('Rules')
     await until('the stored rule', () => named('.rules__item-summary', ruleText))
     one('.compose__close').click()
@@ -618,7 +682,7 @@
     await openFolder('Drafts')
     await showing('Changed draft')
     await openFolder('Sent')
-    await showing('Smoke answer')
+    await until('what the agent sent', () => row('Re: Design review') && row('Smoke answer'))
     await type('input[aria-label="Search mail"]', 'layout')
     await showing('Design review')
     await writeOffline()

@@ -273,8 +273,8 @@
             <h2 class="t" style="margin-top: 0">Whom the app talks to</h2>
             <p>
               Your mail server. When you add an account, a service that knows the server settings of your
-              provider. When you allow them: Google or Microsoft, a calendar server, and the pictures inside a
-              message.
+              provider. When you allow them: Google or Microsoft, a calendar server, the pictures inside a
+              message, and the AI provider you connect.
             </p>
             <p style="margin-top: 8px">
               Once a day, GitHub: Nuvora asks for the number of the newest version. Nothing from your mail goes
@@ -289,14 +289,17 @@
             </p>
             <p style="margin-top: 8px">
               This data goes between your computer and Google or Microsoft, over an encrypted connection. We
-              don’t receive it. It is not sold, not used for advertising and not used to train AI models.
+              don’t receive it. We don’t sell it, use it for advertising or train AI models on it. It goes to
+              somebody else only if you use <a href="#assistant">the assistant</a>.
             </p>
           </div>
           <div class="box">
             <h2 class="t" style="margin-top: 0">What Nuvora does with Google data</h2>
             <p>
               <strong>Gmail.</strong> Reads your mail, folders and labels to show, search and sort them. Sends
-              the messages you write, saves drafts, and moves or deletes mail when you ask.
+              the messages you write, saves drafts, and moves or deletes mail when you ask. If you turn on the
+              assistant and press its button, the conversation goes to the AI provider you chose, to write the
+              summary or the draft you asked for.
             </p>
             <p style="margin-top: 8px">
               <strong>Google Calendar.</strong> Reads the events of your main calendar to show them, and does
@@ -329,6 +332,27 @@
             <p style="margin-top: 8px">
               To take the access back, open
               <a href="https://myaccount.google.com/linkedapps">the linked apps of your Google Account</a>.
+            </p>
+          </div>
+          <div class="box" style="grid-column: 1 / -1" id="assistant">
+            <h2 class="t" style="margin-top: 0">The assistant</h2>
+            <p>
+              It is off until you turn it on in Settings → Assistant and connect a model: Anthropic, OpenAI,
+              OpenRouter, or a server of your own. While it is off, nothing goes to an AI provider.
+            </p>
+            <p style="margin-top: 8px">
+              When you press one of its buttons, Nuvora sends the text of that conversation, its subject and
+              dates, the names or addresses of the senders, your own name and address, and the reply you have
+              begun. Attachments, your other mail, contacts and calendar are not sent.
+            </p>
+            <p style="margin-top: 8px">
+              It goes from your computer straight to the provider, with your own key. We don’t receive it. What
+              the provider keeps, and whether it trains models on it, depends on its terms and the settings of
+              your account there. Choose one that does not train on your mail, or a model that runs on
+              your own computer: then the text does not leave it.
+            </p>
+            <p style="margin-top: 8px">
+              The key is in the keychain of your system. Remove it, or turn the assistant off, in the same tab.
             </p>
           </div>
           <div class="box" style="grid-column: 1 / -1">

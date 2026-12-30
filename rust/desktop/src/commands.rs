@@ -479,8 +479,8 @@ fn file_name(name: &str) -> String {
             c if c.is_control() => '_',
             c => c,
         })
-        .take(120)
         .collect();
+    let clean = shortened(&clean);
     let clean = clean.trim_start().trim_start_matches('.');
     let clean = clean.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
     match clean {
@@ -488,6 +488,22 @@ fn file_name(name: &str) -> String {
         clean if is_device(clean) => format!("_{clean}"),
         clean => clean.into(),
     }
+}
+
+/// At most 120 characters. The extension stays: it says which program opens the file.
+fn shortened(name: &str) -> String {
+    const LONGEST: usize = 120;
+    if name.chars().count() <= LONGEST {
+        return name.into();
+    }
+    let dot = name.rfind('.').unwrap_or(name.len());
+    let (stem, extension) = match name.split_at(dot) {
+        (stem, extension) if extension.chars().count() <= 12 => (stem, extension),
+        _ => (name, ""),
+    };
+    let room = LONGEST - extension.chars().count();
+    let stem: String = stem.chars().take(room).collect();
+    format!("{}{extension}", stem.trim_end())
 }
 
 /// `CON`, `nul.txt` and the like.
@@ -768,30 +784,13 @@ pub async fn attach_drive_file(
     Ok(file)
 }
 
-/// The files of a stored draft, for going on with it. They are mail that is already here, so
-/// attaching them again gives the page nothing new to read.
+/// The files of a stored message, for going on with a draft or for forwarding. They are mail that
+/// is already here, so attaching them again gives the page nothing new to read.
 #[tauri::command]
-pub async fn draft_files(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<PickedFile>> {
-    mail.engine.fetch_body(message_id).await.map_err(text)?;
-    let files = mail
-        .engine
-        .store(|store| store.attachments(message_id))
-        .map_err(text)?;
-    files
-        .into_iter()
-        .map(|file| {
-            let filename = file.filename.unwrap_or_else(|| "attachment".into());
-            let path = file
-                .storage_path
-                .ok_or_else(|| format!("The file {filename} of this draft is not here."))?;
-            mail.choose([path.clone()]);
-            Ok(PickedFile {
-                path: path.to_string_lossy().into_owned(),
-                filename,
-                size: file.size,
-            })
-        })
-        .collect()
+pub async fn message_files(mail: State<'_, Mail>, message_id: i64) -> Result<Vec<PickedFile>> {
+    let files = mail.engine.message_files(message_id).await.map_err(text)?;
+    mail.choose(files.iter().map(|file| PathBuf::from(&file.path)));
+    Ok(files)
 }
 
 #[derive(Serialize)]
@@ -1468,5 +1467,16 @@ mod tests {
         ] {
             assert_eq!(file_name(name), clean, "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_extension() {
+        let long = "я".repeat(200);
+        let stem = "я".repeat(116);
+        assert_eq!(file_name(&format!("{long}.eml")), format!("{stem}.eml"));
+        assert_eq!(file_name(&long), "я".repeat(120));
+        // A dot in the middle of a sentence is no extension.
+        let sentence = format!("Hello. {long}");
+        assert_eq!(file_name(&sentence).chars().count(), 120);
     }
 }

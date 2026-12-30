@@ -88,7 +88,10 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
 
     let check = move || {
         asked.update_value(|asked| *asked += 1);
-        let this = asked.get_value();
+        // The window may be closed by now.
+        let Some(this) = asked.try_get_value() else {
+            return;
+        };
         list.set(None);
         if !ready.get_untracked() {
             return;
@@ -416,13 +419,16 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
 }
 
 #[component]
-fn Row(
+pub fn Row(
     name: &'static str,
     #[prop(into)] text: Signal<String>,
+    /// What is on the right stays there in a narrow window.
+    #[prop(optional)]
+    short: bool,
     children: Children,
 ) -> impl IntoView {
     view! {
-        <div class="assistant__row">
+        <div class="assistant__row" class:assistant__row--short=short>
             <div class="settings-modal__copy">
                 <span class="settings-modal__name">{name}</span>
                 <span class="settings-modal__text">{text}</span>
@@ -433,7 +439,7 @@ fn Row(
 }
 
 #[component]
-fn Refusal(id: &'static str, why: String) -> impl IntoView {
+pub fn Refusal(id: &'static str, why: String) -> impl IntoView {
     view! {
         <p id=id class="settings-modal__note assistant__refusal" role="alert">
             <Glyph icon=Icon::Alert size=16 />

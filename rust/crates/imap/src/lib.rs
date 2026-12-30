@@ -508,22 +508,58 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
         }
     }
     for (role, usual) in [
-        (FolderRole::Drafts, &["drafts"][..]),
-        (FolderRole::Sent, &["sent", "sent items", "sent messages"]),
-        (FolderRole::Junk, &["junk", "spam", "junk email"]),
+        (FolderRole::Drafts, &["drafts", "entwürfe", "чернетки"][..]),
+        (
+            FolderRole::Sent,
+            &[
+                "sent",
+                "sent items",
+                "sent messages",
+                "gesendet",
+                "gesendete objekte",
+                "gesendete elemente",
+                "надіслані",
+            ],
+        ),
+        (
+            FolderRole::Junk,
+            &[
+                "junk",
+                "spam",
+                "junk email",
+                "spamverdacht",
+                "unerwünscht",
+                "спам",
+                "небажана пошта",
+            ],
+        ),
         (
             FolderRole::Trash,
-            &["trash", "deleted items", "deleted messages"],
+            &[
+                "trash",
+                "deleted items",
+                "deleted messages",
+                "papierkorb",
+                "gelöschte objekte",
+                "gelöschte elemente",
+                "кошик",
+                "видалені",
+            ],
         ),
-        (FolderRole::Archive, &["archive", "archives"]),
+        (
+            FolderRole::Archive,
+            &["archive", "archives", "archiv", "архів"],
+        ),
     ] {
         if missing(folders, role)
-            && let Some(folder) = folders.iter_mut().find(|folder| {
-                let last = folder.name.rsplit(['/', '.']).next().unwrap_or_default();
-                folder.role.is_none() && usual.contains(&last.to_lowercase().as_str())
+            && let Some(index) = usual.iter().find_map(|&candidate| {
+                folders.iter().position(|folder| {
+                    let last = folder.name.rsplit(['/', '.']).next().unwrap_or_default();
+                    folder.role.is_none() && last.to_lowercase() == candidate
+                })
             })
         {
-            folder.role = Some(role);
+            folders[index].role = Some(role);
         }
     }
 }
@@ -639,5 +675,123 @@ mod tests {
     fn uid_sets_are_compact() {
         assert_eq!(super::uid_set(&[9, 3, 2, 1, 7, 2]), "1:3,7,9");
         assert_eq!(super::uid_set(&[u32::MAX, 4]), "4,4294967295");
+    }
+
+    #[test]
+    fn guesses_localized_folder_roles_and_respects_server_announced_roles() {
+        use nuvora_core::{FolderRole, Mailbox};
+
+        let mut german = vec![
+            Mailbox {
+                name: "INBOX/Entwürfe".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Gesendet".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Spamverdacht".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "INBOX.Papierkorb".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Archiv".into(),
+                role: None,
+            },
+        ];
+        super::guess_roles(&mut german, &[]);
+        assert_eq!(
+            german.iter().map(|f| f.role).collect::<Vec<_>>(),
+            vec![
+                Some(FolderRole::Drafts),
+                Some(FolderRole::Sent),
+                Some(FolderRole::Junk),
+                Some(FolderRole::Trash),
+                Some(FolderRole::Archive),
+            ]
+        );
+
+        let mut ukrainian = vec![
+            Mailbox {
+                name: "Чернетки".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Надіслані".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Спам".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Кошик".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Архів".into(),
+                role: None,
+            },
+        ];
+        super::guess_roles(&mut ukrainian, &[]);
+        assert_eq!(
+            ukrainian.iter().map(|f| f.role).collect::<Vec<_>>(),
+            vec![
+                Some(FolderRole::Drafts),
+                Some(FolderRole::Sent),
+                Some(FolderRole::Junk),
+                Some(FolderRole::Trash),
+                Some(FolderRole::Archive),
+            ]
+        );
+
+        // A role announced by the server via RFC 6154 always wins over a name guess.
+        let mut announced = vec![
+            Mailbox {
+                name: "Gesendet".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Outbox".into(),
+                role: Some(FolderRole::Sent),
+            },
+        ];
+        super::guess_roles(&mut announced, &[]);
+        assert_eq!(announced[0].role, None);
+        assert_eq!(announced[1].role, Some(FolderRole::Sent));
+
+        // Earlier names in the role table (English) win over localized names regardless of server order.
+        let mut english_priority = vec![
+            Mailbox {
+                name: "Gesendet".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Sent".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Papierkorb".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Trash".into(),
+                role: None,
+            },
+            Mailbox {
+                name: "Небажана пошта".into(),
+                role: None,
+            },
+        ];
+        super::guess_roles(&mut english_priority, &[]);
+        assert_eq!(english_priority[0].role, None);
+        assert_eq!(english_priority[1].role, Some(FolderRole::Sent));
+        assert_eq!(english_priority[2].role, None);
+        assert_eq!(english_priority[3].role, Some(FolderRole::Trash));
+        assert_eq!(english_priority[4].role, Some(FolderRole::Junk));
     }
 }

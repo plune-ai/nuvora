@@ -123,6 +123,12 @@ impl MailStore {
             }
             // Last, because the message is gone from here afterwards. The first rule decides.
             for action in &actions {
+                // Without its folder the message stays. A later rule may well be to delete it.
+                if let RuleAction::Move { folder_id } = action
+                    && self.folder(*folder_id)?.is_none()
+                {
+                    break;
+                }
                 let moved = match action {
                     RuleAction::Move { folder_id } => self.move_to_folder(id, *folder_id)?,
                     RuleAction::Delete => self.move_to_role(id, FolderRole::Trash)?,
@@ -224,7 +230,8 @@ fn holds(condition: &RuleCondition, target: &Target) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Operation, fixture};
+    use crate::{FolderState, Operation, fixture};
+    use nuvora_core::Mailbox;
     use rusqlite::Connection;
 
     fn store() -> MailStore {
@@ -325,6 +332,33 @@ mod tests {
         // The other account has no such folder and no Trash: read is all that can be done.
         let sorted = store.apply_rules(None).unwrap();
         assert_eq!((sorted.run.messages, sorted.run.actions), (1, 1));
+        assert_eq!(store.apply_rules(None).unwrap().run.actions, 0);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_still_belongs_to_its_rule() {
+        let mut store = store();
+        let ann = || vec![text(RuleField::From, RuleOperator::Contains, "ann@")];
+        store
+            .save_rule(&rule(ann(), vec![RuleAction::Move { folder_id: 5 }]))
+            .unwrap();
+        store
+            .save_rule(&rule(ann(), vec![RuleAction::Delete]))
+            .unwrap();
+        // Not the Trash of the second rule.
+        assert_eq!(store.apply_rules(None).unwrap().run.actions, 0);
+
+        // 5 would be the next number.
+        let new = Mailbox {
+            name: "New".into(),
+            role: None,
+        };
+        let state = FolderState {
+            uid_validity: 1,
+            uid_next: 1,
+            highest_modseq: None,
+        };
+        assert_eq!(store.begin_folder_sweep(1, &new, state).unwrap().id, 6);
         assert_eq!(store.apply_rules(None).unwrap().run.actions, 0);
     }
 

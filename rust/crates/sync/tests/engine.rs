@@ -691,8 +691,18 @@ async fn a_body_opens_once_from_the_server_and_then_from_disk() {
             .any(|line| line.contains("BODY.PEEK[]"))
     );
 
+    // A message that takes them along keeps its own, whatever comes to that place.
+    let taken = engine.message_files(id).await.unwrap();
+    assert_eq!(
+        taken[0].size,
+        Some(std::fs::metadata(&path).unwrap().len() as i64)
+    );
+    std::fs::write(&path, "another message").unwrap();
+
     engine.remove_account(account).await.unwrap();
     assert!(!path.exists());
+    let kept = std::fs::read(&taken[0].path).unwrap();
+    assert_eq!(kept.trim_ascii(), b"payload");
     assert!(world.secrets.0.lock().unwrap().is_empty());
     assert!(engine.store(|store| store.accounts().unwrap()).is_empty());
 }
@@ -1579,6 +1589,13 @@ async fn google(asked: Arc<Mutex<Vec<String>>>) -> String {
                 {
                     (503, "{}".to_owned())
                 }
+                "/calendar/v3/calendars/primary/events/a" => {
+                    (200, r#"{"reminders":{"useDefault":true}}"#.to_owned())
+                }
+                "/calendar/v3/calendars/primary/events" if target.contains("maxResults=1&") => {
+                    let all = r#"[{"method":"popup","minutes":10},{"method":"email","minutes":45}]"#;
+                    (200, format!(r#"{{"defaultReminders":{all}}}"#))
+                }
                 "/v1.0/me/events/a" => (200, r#"{"changeKey":"new"}"#.to_owned()),
                 "/token" => (200, r#"{"access_token":"t","expires_in":3600}"#.to_owned()),
                 "/drive/v3/files" => (200, format!(r#"{{"files":[{doc}]}}"#)),
@@ -1700,12 +1717,28 @@ async fn a_file_from_drive_waits_with_its_message_and_leaves_after_it() {
     });
     let later = i64::MAX / 2;
     let id = first.schedule(account, message, later).unwrap();
+    // The app stops after the server took this one, and before the copy in the Sent folder.
+    let sent = first.drive_file(account, "doc").await.unwrap().unwrap();
+    let mut message = draft("Sent already");
+    message.attachments.push(ComposedAttachment {
+        filename: sent.filename,
+        path: Some(sent.path.clone()),
+        ..ComposedAttachment::default()
+    });
+    first.store(|store| {
+        let id = store.queue_send(account, &message, None).unwrap();
+        let claim = store.claim_send(account, id).unwrap().unwrap();
+        assert!(store.arm_send_delivery(claim).unwrap());
+        let outcome = nuvora_store::DeliveryOutcome::Accepted;
+        assert!(store.record_delivery_outcome(claim, outcome).unwrap());
+    });
     drop(first);
 
     // The next start keeps what a message waits for, and nothing else.
     let second = engine();
     second.run().unwrap();
     assert!(std::fs::exists(&file.path).unwrap());
+    assert!(std::fs::exists(&sent.path).unwrap());
     assert!(!std::fs::exists(&unused.path).unwrap());
     second.cancel_send(id).unwrap();
     drop(second);
@@ -1860,6 +1893,24 @@ async fn an_event_online_is_changed_only_if_nobody_did_it_before() {
         // The place is not sent: it has not changed.
         assert_eq!(last()[0], target);
         assert!(last()[1].contains("Dentist, again") && !last()[1].contains("Main street"));
+
+        if kind == "gmail" {
+            // The one by email is not shown, and must not get lost.
+            let mut after = before.clone();
+            after.remind_at = Some(after.start - 30 * 60_000);
+            assert!(engine.change_online_event(&before, &after).await.unwrap());
+            let sent: serde_json::Value = serde_json::from_str(&last()[1]).unwrap();
+            let all = serde_json::json!([
+                { "method": "popup", "minutes": 30 },
+                { "method": "popup", "minutes": 10 },
+                { "method": "email", "minutes": 45 },
+            ]);
+            assert_eq!(sent["reminders"]["overrides"], all);
+            let mut gone = before.clone();
+            gone.source.as_mut().unwrap().key = "b".into();
+            let refused = engine.change_online_event(&gone, &after).await;
+            assert!(refused.unwrap_err().to_string().contains("any more"));
+        }
 
         before.source = version(Some(if kind == "gmail" { "\"old\"" } else { "old" }));
         let refused = engine.change_online_event(&before, &after).await;

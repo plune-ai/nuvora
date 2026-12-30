@@ -361,6 +361,7 @@
 
 .inline-reply__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1761,10 +1762,10 @@ button.remind:hover:not(:disabled) {
   border-bottom: 1px solid var(--nv-border);
 }
 
-/* The one open message grows to fill the pane; its body iframe scrolls internally. */
+/* The one open message grows to fill the pane; its body iframe scrolls internally. It never gets
+   lower than what is in it: the next message would lie over its text. */
 .thread-msg--open {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
 }
 
 .thread-msg__header {
@@ -3315,6 +3316,149 @@ label + .templates__hint {
   color: var(--nv-danger-ink);
 }
 
+/* The programs that may read the mail. */
+.agents__list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agents__list:empty {
+  display: none;
+}
+
+/* On the smallest window the buttons go under the text. */
+.agents__row {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nv-border);
+}
+
+.agents__row .settings-modal__copy {
+  flex-basis: 200px;
+}
+
+.agents__row .settings-modal__text {
+  overflow-wrap: anywhere;
+}
+
+.agents__name {
+  display: flex;
+}
+
+.agents__name .compose__input {
+  width: 100%;
+}
+
+.agents__accounts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 20px;
+  max-width: 60%;
+}
+
+.agents__account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.agents__account input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--nv-action-solid);
+}
+
+.agents__rights {
+  flex: none;
+}
+
+.agents__undone {
+  padding: 2px 8px;
+  border-radius: var(--nv-radius-pill);
+  background: var(--nv-sunken);
+  color: var(--nv-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.agents__settings {
+  flex: none;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--nv-sunken);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.agents__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* What an agent wants to send. */
+.question__mark {
+  display: flex;
+  color: var(--nv-action);
+}
+
+.question .compose__title:focus {
+  outline: none;
+}
+
+.question__body {
+  gap: 14px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.question__body > * {
+  flex: none;
+}
+
+.question__fields {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.question__fields dt {
+  color: var(--nv-text-muted);
+}
+
+.question__fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.question__text {
+  max-height: 40vh;
+  padding: 12px;
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* The settings: one window with a tab for each. It keeps its size, so nothing jumps from tab to
    tab. */
 .settings {
@@ -3426,6 +3570,20 @@ label + .templates__hint {
 
   .assistant__control {
     flex-basis: auto;
+  }
+
+  .agents__accounts {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .agents__rights {
+    align-self: flex-start;
+  }
+
+  .agents__rights .cal-seg__btn {
+    padding: 0 10px;
+    white-space: nowrap;
   }
 
   .settings .rules__row {
@@ -3804,5 +3962,63 @@ dialog.speed-reader:not([open]) {
   .inbox-menu ~ .inbox-main .inbox-search {
     width: 0;
     min-width: 60px;
+  }
+}
+
+/* ---- Contrast themes (#96) -------------------------------------------- */
+/* The system gives every colour here, so what is drawn only with a background is gone. System
+   colours and outlines stay. */
+@media (forced-colors: active) {
+  [aria-checked='true'][role='radio'],
+  [aria-current],
+  [aria-pressed='true'],
+  [aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible,
+  .compose__input:focus,
+  .compose__body:focus,
+  .inbox-search:focus {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+
+  /* An icon keeps the colour of the app's theme otherwise, which may be that of the page here. */
+  svg {
+    color: inherit !important;
+  }
+
+  .switch {
+    border: 1px solid CanvasText;
+    padding: 1px;
+  }
+
+  .switch::before {
+    background: CanvasText;
+  }
+
+  .switch:checked {
+    background: Highlight;
+  }
+
+  .switch:checked::before {
+    background: HighlightText;
+  }
+
+  .switch:disabled {
+    border-color: GrayText;
+  }
+
+  .msg-row__dot,
+  .speed-reader__bar-fill {
+    background: Highlight;
+  }
+
+  /* A colour is what these are about. */
+  .inbox-ctxmenu__dot,
+  .swatch {
+    forced-color-adjust: none;
   }
 }

@@ -35,7 +35,7 @@ pub struct InboxRow {
 }
 
 /// An account as the sidebar shows it; no server settings or credentials.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MailAccount {
     pub id: i64,
@@ -47,7 +47,7 @@ pub struct MailAccount {
     pub labels: Vec<MailLabel>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailFolder {
     pub id: i64,
     pub name: String,
@@ -212,6 +212,8 @@ pub struct Settings {
     /// When, in minutes after midnight.
     pub summary_at: u32,
     pub assistant: Assistant,
+    /// Programs that a person has allowed may read the mail.
+    pub agents: bool,
 }
 
 /// Which model helps with the mail. The key is not here: it is in the system credential store.
@@ -311,6 +313,7 @@ impl Default for Settings {
             summary: false,
             summary_at: 8 * 60 + 30,
             assistant: Assistant::default(),
+            agents: false,
         }
     }
 }
@@ -635,6 +638,115 @@ pub struct Template {
     /// For a message that has no subject yet.
     pub subject: String,
     pub text: String,
+}
+
+/// A program that may read the mail, as its owner sees it. Its key is not here.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    /// `None` until it is stored.
+    pub id: Option<i64>,
+    pub name: String,
+    /// The only ones it sees.
+    pub accounts: Vec<i64>,
+    #[serde(default)]
+    pub rights: Rights,
+    /// In epoch milliseconds, to the minute.
+    pub used_at: Option<i64>,
+}
+
+/// How much an agent may do. Each one has everything of the ones before it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Rights {
+    #[default]
+    Read,
+    /// Marks, labels, folders, snoozing and drafts: all of it can be taken back.
+    Organize,
+    /// The trash too, and sending, which a person allows each time.
+    Everything,
+}
+
+/// What an agent wants to change in messages.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Change {
+    Read {
+        on: bool,
+    },
+    Star {
+        on: bool,
+    },
+    Label {
+        name: String,
+        on: bool,
+    },
+    Move {
+        folder: i64,
+        /// For the log: the folder may be gone when somebody reads it.
+        name: String,
+    },
+    Snooze {
+        until: Option<i64>,
+    },
+}
+
+/// A line of the log of agents.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Deed {
+    /// It has searched for `query`, or only looked through lists, and read messages.
+    Looked {
+        query: Option<String>,
+        read: u32,
+    },
+    Changed {
+        change: Change,
+        count: usize,
+    },
+    Drafted {
+        subject: String,
+    },
+    /// It wanted to send a message, and this is what the person said.
+    Asked {
+        subject: String,
+        reply: Permission,
+    },
+}
+
+/// What a person says to an agent that wants to send a message.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    Send,
+    Refuse,
+    /// The person goes on with it in the composer.
+    Edit,
+}
+
+/// A message that an agent wants to send. It waits for a person.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: i64,
+    /// Its name.
+    pub agent: String,
+    pub account_id: i64,
+    pub from: String,
+    pub message: ComposedMessage,
+    /// Addresses that are not in the conversation it replies to.
+    pub strangers: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LogEntry {
+    pub id: i64,
+    /// Its name.
+    pub agent: String,
+    pub at: i64,
+    pub deed: Deed,
+    /// `None` when there is nothing to take back.
+    pub undone: Option<bool>,
 }
 
 /// Pictures that only tell the sender that the message was opened.

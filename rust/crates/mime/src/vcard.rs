@@ -78,7 +78,7 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
             }
             "EMAIL" => {
                 let email = value.trim();
-                let email = email.strip_prefix("mailto:").unwrap_or(email);
+                let email = without_scheme(email, "mailto:");
                 let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;".contains(c);
                 if email.contains('@') && !email.contains(bad) {
                     emails.push(email.to_owned());
@@ -106,6 +106,14 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
     (cards, empty)
 }
 
+/// Schemes are the same in any letter case (RFC 3986, section 3.1).
+fn without_scheme<'a>(value: &'a str, scheme: &str) -> &'a str {
+    match value.split_at_checked(scheme.len()) {
+        Some((start, rest)) if start.eq_ignore_ascii_case(scheme) => rest,
+        _ => value,
+    }
+}
+
 /// The lines of one card. A group stays only where it ties a line to its name.
 fn named(details: &[(String, String)], labels: &[(String, String)]) -> String {
     let mut text = String::new();
@@ -124,7 +132,7 @@ fn named(details: &[(String, String)], labels: &[(String, String)]) -> String {
 fn carried(name: &str, parameters: &[&str], value: &str) -> Option<String> {
     let value = value.trim();
     // Version 4 may write a phone number as a link.
-    let value = value.strip_prefix("tel:").unwrap_or(value);
+    let value = without_scheme(value, "tel:");
     // An address without a word is still five separators.
     value.chars().find(|c| !c.is_whitespace() && *c != ';')?;
     // Version 2.1 has real line ends inside a quoted-printable value.
@@ -260,6 +268,16 @@ mod tests {
             parse_vcards(write_vcards(&cards).as_bytes()).0[1].details,
             details[1]
         );
+    }
+
+    #[test]
+    fn a_link_is_read_in_any_letter_case() {
+        let raw = "BEGIN:VCARD\nEMAIL:MAILTO:ann@example.test\nTEL;VALUE=uri:TEL:+44-20\n\
+            EMAIL:ї@example.test\nEND:VCARD";
+        let (cards, _) = parse_vcards(raw.as_bytes());
+        let emails: Vec<_> = cards.iter().map(|card| &*card.email).collect();
+        assert_eq!(emails, ["ann@example.test", "ї@example.test"]);
+        assert_eq!(cards[0].details, "TEL:+44-20\r\n");
     }
 
     #[test]

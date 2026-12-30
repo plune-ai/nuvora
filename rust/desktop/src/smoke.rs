@@ -8,14 +8,19 @@ use crate::Setup;
 use nuvora_auth::{Error as AuthError, Secret, SecretStore};
 use nuvora_conformance::{FakeAi, FakeImap, FakePop3, FakeSmtp, events, whole};
 use nuvora_net::Tls;
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     error::Error,
+    io::Write,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 use tauri::Manager;
 
+/// After it, what a person pastes into the settings of an agent. That one starts now.
+const AGENT: &str = "SMOKE AGENT ";
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
 const STEP: &str = "SMOKE STEP ";
@@ -169,6 +174,7 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         include_str!("../smoke/drive.js")
     );
     let files = profile.clone();
+    let agent = Mutex::new(None::<std::thread::JoinHandle<Result<(), String>>>);
     Ok(Setup {
         profile,
         tls,
@@ -183,12 +189,26 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                         let _ = std::fs::write(&report, format!("Last step: {step}"));
                         return;
                     }
-                    let result = match title.strip_prefix(FAIL) {
-                        Some(reason) => Err(reason.to_owned()),
-                        None if title == PASS => servers
-                            .as_ref()
-                            .map_or(Ok(()), |servers| delivered(servers, &files)),
-                        None => return,
+                    let mut agent = agent.lock().unwrap_or_else(|agent| agent.into_inner());
+                    if let Some(settings) = title.strip_prefix(AGENT) {
+                        let (settings, files) = (settings.to_owned(), files.clone());
+                        *agent = Some(std::thread::spawn(move || {
+                            let done = asked(&settings, &files);
+                            done.map_err(|why| format!("the agent: {why}"))
+                                .inspect_err(|why| eprintln!("{why}"))
+                        }));
+                        return;
+                    }
+                    let result = if let Some(reason) = title.strip_prefix(FAIL) {
+                        Err(reason.to_owned())
+                    } else if title == PASS {
+                        servers.as_ref().map_or(Ok(()), |servers| {
+                            let agent = agent.take().ok_or("no agent came")?;
+                            agent.join().map_err(|_| "the agent broke")??;
+                            delivered(servers, &files)
+                        })
+                    } else {
+                        return;
                     };
                     let code = i32::from(result.is_err());
                     let text = result.err().unwrap_or_else(|| "PASS".into());
@@ -206,8 +226,8 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
     if holds(profile, KEY.as_bytes()) {
         return Err("the key of the assistant is in a file".into());
     }
-    // The message, and the answer to the invitation.
-    let expected = 2;
+    // The message, the answer to the invitation, and what the agent was allowed to send.
+    let expected = 3;
     let accepted = || servers.smtp.state().accepted.len();
     for _ in 0..100 {
         if accepted() < expected {
@@ -224,7 +244,7 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
         return Err("the POP3 server lost its copy".into());
     }
     let mut imap = servers.imap.state();
-    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 1), ("Drafts", 1)] {
+    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 2), ("Drafts", 1)] {
         let found = imap.uids(folder).len();
         if found != count {
             return Err(format!("{folder} holds {found} messages on the server"));
@@ -232,6 +252,80 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
     }
     if !imap.folder("INBOX").messages[0].flags.contains("\\Seen") {
         return Err("the opened message is unread on the server".into());
+    }
+    Ok(())
+}
+
+/// Start what the settings of an agent name, and ask as an agent does. It was let in when there
+/// was one account; the one that came later is not for it.
+fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
+    let settings: Value = serde_json::from_str(settings)?;
+    let own = &settings["nuvora"];
+    let key = own["env"]["NUVORA_KEY"].as_str().ok_or("no key")?;
+    if holds(profile, key.as_bytes()) {
+        return Err("its key is in a file".into());
+    }
+    let ask = |key: &str, tool: &str, given: Value| -> Result<Value, Box<dyn Error>> {
+        let mut relay = Command::new(own["command"].as_str().ok_or("no command")?)
+            .arg(own["args"][0].as_str().ok_or("no argument")?)
+            .env("NUVORA_KEY", key)
+            .env("NUVORA_PROFILE", profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": { "name": tool, "arguments": given },
+            })
+            .to_string(),
+        ];
+        let mut input = relay.stdin.take().ok_or("no input")?;
+        // With a wrong key it may be gone before it has read everything.
+        let _ = writeln!(input, "{}", lines.join("\n"));
+        drop(input);
+        let output = String::from_utf8(relay.wait_with_output()?.stdout)?;
+        let Some(last) = output.lines().last() else {
+            return Ok(Value::Null);
+        };
+        let last: Value = serde_json::from_str(last)?;
+        let text = &last["result"]["content"][0]["text"];
+        let text = text.as_str().ok_or_else(|| last.to_string())?;
+        Ok(serde_json::from_str(text).map_err(|_| text)?)
+    };
+    let answer = ask(key, "list_accounts", json!({}))?.to_string();
+    if !answer.contains("me@example.test") || answer.contains("old@example.test") {
+        return Err(format!("it was told {answer:?}").into());
+    }
+    let wrong = format!("nva_{}", "0".repeat(64));
+    if !ask(&wrong, "list_accounts", json!({}))?.is_null() {
+        return Err("a wrong key was let in".into());
+    }
+    // The second launch takes this back.
+    let found = ask(key, "search_mail", json!({ "query": "layout" }))?;
+    let given = json!({ "messages": [found["messages"][0]["id"]], "as": "unstarred" });
+    let changed = ask(key, "mark_messages", given)?;
+    if changed["changed"] != 1 {
+        return Err(format!("it was told {changed}").into());
+    }
+    // The person refuses the first one and allows the second one.
+    for (to, state) in [
+        ("stranger@example.test", "refused"),
+        ("ann@example.test", "sent"),
+    ] {
+        let given = json!({
+            "to": [to],
+            "text": "Hi Ann,\n\nThe layout is fine.",
+            "reply_to": found["messages"][0]["id"],
+        });
+        let answer = ask(key, "send_message", given)?;
+        if answer["state"] != state {
+            return Err(format!("the message to {to}: {answer}").into());
+        }
     }
     Ok(())
 }

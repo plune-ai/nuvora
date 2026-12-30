@@ -55,12 +55,23 @@ fn recipient(to: &str, contacts: &[Contact]) -> Option<String> {
     (!name.is_empty() && !name.contains('@')).then_some(name)
 }
 
+/// What to call somebody by. `Lee, Bo` has the family name first. A comma after several words can be
+/// before a title or a kind of company too, and then only a person knows.
+fn first_name(full: &str) -> Option<&str> {
+    let (family, rest) = match full.split_once(',') {
+        Some((family, rest)) => (family.trim(), rest),
+        None => ("", full),
+    };
+    let name = rest.split_whitespace().next();
+    name.filter(|_| !family.contains(char::is_whitespace))
+}
+
 impl Draft {
     /// Fill a template in for this message. The subject takes its place at once when there is
     /// none yet; the text is the answer, because only the field knows where it goes.
     pub fn fill(&mut self, template: &Template, me: Option<&str>, contacts: &[Contact]) -> String {
         let full = recipient(&self.to, contacts);
-        let first = full.as_deref().and_then(|name| name.split(' ').next());
+        let first = full.as_deref().and_then(first_name);
         let known = [first, full.as_deref(), me];
         let known = FIELDS.iter().map(|(field, _)| *field).zip(known);
         let known: Vec<_> = known
@@ -393,6 +404,23 @@ mod tests {
         assert_eq!(name("cy@example.test <cy@example.test>"), None);
         assert_eq!(name("Ann <ann@example.test>, bo@example.test"), None);
         assert_eq!(name(""), None);
+    }
+
+    #[test]
+    fn a_first_name_can_come_last() {
+        for (full, first) in [
+            ("Ann Example", Some("Ann")),
+            ("Ann", Some("Ann")),
+            ("Lee, Bo", Some("Bo")),
+            ("Коваль, Олена Іванівна", Some("Олена")),
+            ("John Doe, Jr.", None),
+            ("Example,", None),
+        ] {
+            assert_eq!(first_name(full), first, "{full}");
+        }
+        let mut draft = Draft::new(Some(1));
+        draft.to = "\"Lee, Bo\" <bo@example.test>".into();
+        assert!(draft.fill(&invoice(), None, &[]).starts_with("Hello Bo,"));
     }
 
     #[test]

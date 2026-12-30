@@ -1,6 +1,7 @@
 //! Adding an account, and keeping the ones that are there working.
 
 use crate::{
+    agents::AgentsWindow,
     app::{Mail, soon},
     apps::AppsWindow,
     assistant::AssistantWindow,
@@ -30,6 +31,7 @@ pub enum Window {
     List,
     Add,
     Assistant,
+    Agents,
     Keys,
     Signatures,
     Templates,
@@ -82,6 +84,7 @@ pub fn AccountWindow(
         Window::Rules => view! { <RulesWindow mail leave=close /> }.into_any(),
         Window::Settings => view! { <General mail theme leave=close /> }.into_any(),
         Window::Assistant => view! { <AssistantWindow leave=close /> }.into_any(),
+        Window::Agents => view! { <AgentsWindow mail leave=close /> }.into_any(),
         Window::Help => view! { <HelpWindow mail leave=close /> }.into_any(),
         Window::Apps => view! { <AppsWindow mail leave=close /> }.into_any(),
         Window::Backup => view! { <BackupWindow mail leave=close /> }.into_any(),
@@ -327,7 +330,10 @@ fn Manual(mail: Mail) -> impl IntoView {
         spawn_local(async move {
             match host::test_connection(input).await {
                 Ok(tested) => {
-                    let wrong = form.with_untracked(|form| tested.problems(form));
+                    // The form may be gone by now.
+                    let Some(wrong) = form.try_with_untracked(|form| tested.problems(form)) else {
+                        return;
+                    };
                     problems.set(wrong);
                     result.set(Some(tested));
                 }

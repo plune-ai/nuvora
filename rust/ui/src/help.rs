@@ -17,11 +17,13 @@ const HELP: [(&str, &[&str]); 5] = [
         &[
             "Snooze hides a message until the time you choose.",
             "“Remind me” brings your own message back to the top of the inbox if nobody has replied.",
+            "A reply that is sent later can wait in the Outbox if somebody writes first: turn on “Not if somebody replies first”.",
             "Right-click a message or a folder for more: labels, moving, blocking a sender, renaming.",
             "Ctrl or Shift with a click selects several messages, and Ctrl + A selects them all.",
             "Ctrl with ↑ or ↓ goes through the list without opening a message.",
             "Rules sort new mail as it arrives.",
             "Settings → Templates keeps texts you write often. “Insert a template” under a message puts one in.",
+            "The tab General has the theme and the accent colour.",
             "The tab General can turn on a summary once a day: what is unread and what waits for a reply.",
             "The tab Backup takes in mail, contacts and events from files: .eml, .mbox, .vcf and .ics.",
             "The tab Shortcuts lists the keys, and you can change them.",
@@ -33,6 +35,7 @@ const HELP: [(&str, &[&str]); 5] = [
             "An invitation in a message has a card below the text. Your answer goes to the organizer.",
             "Reminders appear while Nuvora is running.",
             "A new event stays on this computer, or goes to the online calendar you choose.",
+            "Your own event in a Google or Microsoft calendar can be changed here. One with guests, one that repeats, and one from another server open where they live.",
         ],
     ),
     (
