@@ -89,18 +89,28 @@ pub fn follow(app: &AppHandle, url: &Url) {
     }
 }
 
-/// The recipient and the subject. The text is left out: a page must not write for a person.
+/// The recipients and the subject. The text is left out, a page must not write for a person, and
+/// so is `bcc`: nobody is added unseen.
 fn letter(url: &Url) -> Letter {
     // Not `query_pairs`: a plus is a plus here (RFC 6068, section 5), and a space in a web form.
     let fields = url.query().unwrap_or_default().split('&');
-    let subject = fields
-        .filter_map(|field| field.split_once('='))
-        .find(|(name, _)| name.eq_ignore_ascii_case("subject"));
+    let fields: Vec<_> = fields.filter_map(|field| field.split_once('=')).collect();
+    let all = |wanted: &'static str| {
+        let found = fields.iter().copied();
+        found.filter(move |(name, _)| name.eq_ignore_ascii_case(wanted))
+    };
+    // The fields have one line, and an address has no control characters.
+    let text = |value: &str| nuvora_mime::percent_decode(value).replace(char::is_control, "");
+    let people = |lists: Vec<&str>| {
+        let lists = lists.into_iter().map(text);
+        let lists = lists.filter(|list| !list.trim().is_empty());
+        lists.collect::<Vec<_>>().join(", ")
+    };
+    let to = all("to").map(|(_, value)| value);
     Letter {
-        // The field has one line, and an address has no control characters.
-        to: nuvora_mime::percent_decode(url.path()).replace(char::is_control, ""),
-        subject: subject
-            .map(|(_, value)| nuvora_mime::percent_decode(value).replace(char::is_control, "")),
+        to: people([url.path()].into_iter().chain(to).collect()),
+        cc: people(all("cc").map(|(_, value)| value).collect()),
+        subject: all("subject").next().map(|(_, value)| text(value)),
     }
 }
 
@@ -323,9 +333,21 @@ mod tests {
             letter(&url.parse().unwrap()),
             Letter {
                 to: "ann@example.test".into(),
+                cc: String::new(),
                 subject: Some("About it".into()),
             }
         );
+        let url = "mailto:?To=a@example.test&cc=c%40example.test&bcc=x@example.test&body=Pay";
+        assert_eq!(
+            letter(&url.parse().unwrap()),
+            Letter {
+                to: "a@example.test".into(),
+                cc: "c@example.test".into(),
+                subject: None,
+            }
+        );
+        let both = letter(&"mailto:a@example.test?to=b@example.test".parse().unwrap());
+        assert_eq!(both.to, "a@example.test, b@example.test");
         let subject = |url: &str| letter(&url.parse().unwrap()).subject;
         assert_eq!(
             subject("mailto:a@example.test?Subject=C++%20%D1%82%D0%B0%0D%0ABcc:%20%26").as_deref(),

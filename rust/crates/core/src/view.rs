@@ -158,6 +158,7 @@ pub struct AttachmentPreview {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Letter {
     pub to: String,
+    pub cc: String,
     pub subject: Option<String>,
 }
 
