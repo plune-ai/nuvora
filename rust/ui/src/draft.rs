@@ -200,8 +200,7 @@ impl Draft {
         let signature = self.signature(known);
         let html = signature.map(|signature| {
             let body = self.body.replace('&', "&amp;").replace('<', "&lt;");
-            let body = body.replace('\n', "<br>");
-            format!("<div>{body}</div><br>{}", signature.html)
+            format!("<div>{}</div><br>{}", laid_out(&body), signature.html)
         });
         let text = match signature {
             Some(signature) => format!("{}{SEPARATOR}{}", self.body, signature.text),
@@ -252,6 +251,19 @@ impl Draft {
             }
         }
     }
+}
+
+/// Text for HTML with its lines and its spaces. HTML shows several spaces as one, and none at the
+/// beginning of a line. Every other one stays a plain space, so that a long line can still break.
+fn laid_out(text: &str) -> String {
+    let lines = text.split('\n').map(|line| {
+        let line = match line.strip_prefix(' ') {
+            Some(rest) => format!("&nbsp;{rest}"),
+            None => line.to_owned(),
+        };
+        line.replace("  ", " &nbsp;")
+    });
+    lines.collect::<Vec<_>>().join("<br>")
 }
 
 /// How mail programs know a signature (RFC 3676).
@@ -497,6 +509,16 @@ mod tests {
         });
         draft.to = "ann@example.test, Bo <bo@example.test>".into();
         assert_eq!(back, draft);
+    }
+
+    #[test]
+    fn spaces_keep_their_place_in_the_formatted_form() {
+        assert_eq!(laid_out("a b\n\nc"), "a b<br><br>c");
+        assert_eq!(laid_out("a  b"), "a &nbsp;b");
+        assert_eq!(laid_out("x\n    y"), "x<br>&nbsp; &nbsp; y");
+        // As many as there were.
+        let shown = laid_out("  1   2").replace("&nbsp;", " ");
+        assert_eq!(shown, "  1   2");
     }
 
     #[test]
