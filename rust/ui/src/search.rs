@@ -236,7 +236,7 @@ fn File(mail: Mail, hit: AttachmentSearchHit) -> impl IntoView {
                     save(mail, id);
                 }
             >
-                <Glyph icon=Icon::ChevronDown size=15 />
+                <Glyph icon=Icon::Download size=15 />
             </button>
         </div>
     }
