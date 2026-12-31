@@ -229,6 +229,7 @@
     )
   }
 
+  const keepRunning = () => all('.settings-modal .switch')[0]
   const notify = () => all('.settings-modal .switch')[1]
 
   // The choice stays for the second launch.
@@ -240,6 +241,11 @@
     if (!named('.update__btn', 'Check now')) throw new Error('no way to look for an update')
     notify().click()
     await until('the choice', () => !notify().checked)
+    // Without a tray there is no such choice.
+    if (!keepRunning().disabled) {
+      keepRunning().click()
+      await until('the choice about the tray', () => keepRunning().checked)
+    }
     one('.compose__close').click()
   }
 
@@ -657,6 +663,9 @@
     await openTab('General')
     await until('the choice of the first launch', () => notify()?.disabled === false)
     if (notify().checked) throw new Error('the settings were not kept')
+    if (!keepRunning().disabled && !keepRunning().checked) {
+      throw new Error('the choice about the tray was not kept')
+    }
     one('.compose__close').click()
     await showing('Design review', 'Old mailbox')
     if (one('.tour')) throw new Error('the tips came again')
