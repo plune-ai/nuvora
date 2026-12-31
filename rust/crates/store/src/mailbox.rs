@@ -232,7 +232,8 @@ impl MailStore {
         Ok(ids)
     }
 
-    /// Store a message from a file. `None` when it is here already. It has no UID: no server
+    /// Store a message from a file. `None` when it is here already; one that has no text yet is
+    /// from an import that was cut off, and gets it now. It has no UID: no server
     /// knows about it, so no change of it is sent anywhere.
     pub fn import_message(
         &mut self,
@@ -247,22 +248,24 @@ impl MailStore {
         let folder = folder.ok_or(StoreError::Missing)?;
         let tx = self.db.transaction()?;
         let headers = &envelope.headers;
-        let known: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE folder_id = ?1 AND CASE
-                 WHEN ?2 IS NULL THEN message_id IS NULL AND date IS ?3 AND subject IS ?4
-                   AND size IS ?5
-                 ELSE message_id = ?2 END)",
-            params![
-                folder.id,
-                headers.message_id,
-                headers.date,
-                headers.subject,
-                envelope.size
-            ],
-            |row| row.get(0),
-        )?;
-        if known {
-            return Ok(None);
+        let known: Option<(i64, bool)> = tx
+            .query_row(
+                "SELECT id, body_fetched FROM messages WHERE folder_id = ?1 AND CASE
+                     WHEN ?2 IS NULL THEN message_id IS NULL AND date IS ?3 AND subject IS ?4
+                       AND size IS ?5
+                     ELSE message_id = ?2 END",
+                params![
+                    folder.id,
+                    headers.message_id,
+                    headers.date,
+                    headers.subject,
+                    envelope.size
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, whole)) = known {
+            return Ok((!whole).then_some(id));
         }
         // An archive is not a pile of new mail.
         envelope.flags.seen = true;

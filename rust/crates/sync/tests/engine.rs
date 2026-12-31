@@ -471,6 +471,33 @@ async fn rules_sort_the_mail_that_arrives() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_import_that_was_cut_off_is_finished_by_the_next_one() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let path = world.directory.join("letter.eml");
+    std::fs::write(&path, mail("old one")).unwrap();
+    // The app was closed after the first of the two steps.
+    let headers = nuvora_mime::parse_headers(mail("old one").as_bytes());
+    let half = nuvora_core::Envelope {
+        headers,
+        ..Default::default()
+    };
+    let id = engine.store(|store| store.import_message(account, half).unwrap().unwrap());
+    let whole = || engine.store(|store| store.message(id).unwrap().unwrap().fetched);
+    assert!(!whole());
+
+    for expected in [(1, 0), (0, 1)] {
+        let done = engine.import(account, vec![path.clone()]).await.unwrap();
+        assert_eq!((done.messages, done.known), expected);
+        assert!(whole());
+    }
+    assert_eq!(subjects(&engine, account, "Imported"), ["old one"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mail_from_files_stays_here_and_never_reaches_the_server() {
     let world = World::new().await;
     world.imap.state().add_folder("Trash", "\\Trash");
