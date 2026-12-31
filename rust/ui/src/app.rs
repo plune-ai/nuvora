@@ -136,6 +136,8 @@ pub struct Mail {
     limit: StoredValue<usize>,
     /// Counts list requests: an answer to an earlier one is out of date.
     request: StoredValue<u64>,
+    /// The same for the state of the assistant.
+    asked: StoredValue<u64>,
     /// Counts what the host told about single messages: a list asked for before that is older.
     news: StoredValue<u64>,
     waiting: StoredValue<bool>,
@@ -187,6 +189,7 @@ impl Mail {
             now: RwSignal::new(js_sys::Date::now() as i64),
             limit: StoredValue::new(PAGE),
             request: StoredValue::new(0),
+            asked: StoredValue::new(0),
             news: StoredValue::new(0),
             waiting: StoredValue::new(false),
         }
@@ -401,14 +404,18 @@ impl Mail {
         }
     }
 
-    fn load_assistant(self) {
+    pub fn load_assistant(self) {
+        let asked = self.asked.get_value() + 1;
+        self.asked.set_value(asked);
         spawn_local(async move {
             // Why it does not work is told in its settings.
             let ready = host::assistant().await.is_ok_and(|(assistant, key)| {
                 let own = assistant.provider == AssistantProvider::Own;
                 assistant.on && !assistant.model.is_empty() && (key || own)
             });
-            self.assistant.set(ready);
+            if self.asked.get_value() == asked {
+                self.assistant.set(ready);
+            }
         });
     }
 
@@ -523,14 +530,7 @@ pub fn App() -> impl IntoView {
             text.try_update(|text| text.push_str(&piece.text));
         }
     });
-    // At the start, and after its settings were open.
-    Effect::new(move |before: Option<Window>| {
-        let window = mail.window.get();
-        if window != Window::Assistant && before.is_none_or(|before| before == Window::Assistant) {
-            mail.load_assistant();
-        }
-        window
-    });
+    mail.load_assistant();
     mail.load_accounts();
     mail.load_signatures();
     mail.load_templates();
