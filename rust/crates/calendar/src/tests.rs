@@ -33,6 +33,20 @@ const OUTLOOK: &str = "BEGIN:VTIMEZONE\nTZID:FLE Standard Time\n\
     RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\n";
 
 #[test]
+fn an_extra_date_can_be_a_period() {
+    let event = event(
+        "DTSTART:20261224T090000Z\nDTEND:20261224T100000Z\n\
+         RDATE;VALUE=PERIOD:20261226T090000Z/PT1H,20261228T080000Z/20261228T090000Z\n\
+         RDATE:20261230T090000Z\nEXDATE:20261224T090000Z",
+    );
+    let series = event.series.unwrap();
+    assert_eq!(
+        starts(&series, "2026-12-01T00:00:00Z", "2027-01-31T00:00:00Z"),
+        ["12-26 09:00", "12-28 08:00", "12-30 09:00"]
+    );
+}
+
+#[test]
 fn an_invitation_is_read_with_its_people() {
     let calendar = file(
         "REQUEST",

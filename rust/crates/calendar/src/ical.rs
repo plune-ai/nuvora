@@ -169,6 +169,9 @@ fn moments(property: &Property, zones: &Zones) -> Vec<Moment> {
         None => TimeZone::get(name).is_ok().then(|| name.to_owned()),
     });
     let values = property.value.split(',');
+    // An extra date can be a period, `start/end` or `start/length` (RFC 5545, section 3.8.5.2). It
+    // gets the length of the event: one of its own is left out.
+    let values = values.map(|value| value.split_once('/').map_or(value, |(start, _)| start));
     values
         .filter_map(|value| moment(value, named.as_ref()))
         .collect()
