@@ -152,6 +152,13 @@ fn prepare(copy: &Path, staged: &Path, profile: &Path) -> Result<(), BackupError
         "DELETE FROM outbox_queue WHERE type <> 'send' OR status = 'delivered'",
         [],
     )?;
+    // It would start a program, and a backup can come from somebody else.
+    tx.execute(
+        "UPDATE settings SET value = json_remove(value, '$.assistant.command')
+         WHERE CASE WHEN json_valid(value)
+             THEN json_extract(value, '$.assistant.command') IS NOT NULL END",
+        [],
+    )?;
     let files: Vec<(i64, String)> = tx
         .prepare("SELECT id, storage_path FROM attachments WHERE storage_path IS NOT NULL")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -374,7 +381,11 @@ mod tests {
         let place = Place::new("round");
         let old = place.profile("old");
         // Still open, with everything in the log.
-        let _store = fill(&old);
+        let store = fill(&old);
+        let mut settings = store.settings().unwrap();
+        settings.keep_running = true;
+        settings.assistant.command = "opencode acp".into();
+        store.save_settings(&settings).unwrap();
         let backup = back_up(&old, &place.0.join("disk")).unwrap();
         assert!(matches!(
             back_up(&old, &old.join(ATTACHMENTS)),
@@ -393,6 +404,10 @@ mod tests {
         let fetched = "SELECT CAST(body_fetched AS TEXT) FROM messages ORDER BY id";
         assert_eq!(rows(&new, fetched), ["1", "0"]);
         assert!(finish_restore(&new).unwrap().is_none());
+        // The choices come back, but not the program that would be started.
+        settings.assistant.command.clear();
+        let store = MailStore::open_profile(new.join(DATABASE)).unwrap();
+        assert_eq!(store.settings().unwrap(), settings);
     }
 
     #[test]

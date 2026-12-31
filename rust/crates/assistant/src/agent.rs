@@ -7,6 +7,7 @@
 //! as it asks for a permission or reaches for a tool.
 
 use crate::error::{Error, words};
+use nuvora_core::view::FoundAgent;
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use serde_json::{Value, json};
 use std::{
@@ -65,18 +66,14 @@ const ADAPTERS: [(&str, &str, &str); 3] = [
     ("Pi", "pi", "pi-acp"),
 ];
 
-/// An agent on this computer.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Installed {
-    pub name: &'static str,
-    /// What [`Agent::new`] takes.
-    pub command: &'static str,
-    /// The npm package that has to be installed first.
-    pub needs: Option<&'static str>,
+/// The name of a known agent.
+pub fn agent_name(command: &str) -> Option<&'static str> {
+    let known = KNOWN.iter().find(|known| known.1 == command)?;
+    Some(known.0)
 }
 
 /// The known agents that are here. It only looks for the files.
-pub fn installed() -> Vec<Installed> {
+pub fn installed() -> Vec<FoundAgent> {
     let folders = folders();
     let here = |program: &str| find(program, &folders).is_some();
     let known = KNOWN.into_iter().filter_map(|(name, command)| {
@@ -88,10 +85,10 @@ pub fn installed() -> Vec<Installed> {
                 here(adapter.1).then_some(adapter.2)?.into()
             }
         };
-        Some(Installed {
-            name,
-            command,
-            needs,
+        Some(FoundAgent {
+            name: name.into(),
+            command: command.into(),
+            needs: needs.map(str::to_owned),
         })
     });
     known.collect()
@@ -103,6 +100,7 @@ pub struct Agent {
     program: PathBuf,
     arguments: Vec<String>,
     folders: Vec<PathBuf>,
+    silence: Duration,
 }
 
 impl Agent {
@@ -115,7 +113,13 @@ impl Agent {
             program: find(&program, &folders).ok_or(Error::NotInstalled)?,
             arguments: parts.collect(),
             folders,
+            silence: SILENCE,
         })
+    }
+
+    /// How long it may be silent, if not for two minutes.
+    pub fn silence(self, silence: Duration) -> Self {
+        Self { silence, ..self }
     }
 
     /// The models that can be chosen, none if the agent keeps that to itself. No model is asked.
@@ -146,6 +150,7 @@ struct Running {
     child: Box<dyn ChildWrapper>,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    silence: Duration,
     read: u64,
     last: u64,
     /// The agent can delete a session, so the mail does not stay in its history.
@@ -192,6 +197,7 @@ impl Running {
             child,
             input,
             output: BufReader::new(output),
+            silence: agent.silence,
             read: 0,
             last: 0,
             deletes: false,
@@ -350,7 +356,7 @@ impl Running {
             self.input.write_all(line.as_bytes()).await?;
             self.input.flush().await
         };
-        match timeout(SILENCE, sent).await {
+        match timeout(self.silence, sent).await {
             Ok(sent) => sent.map_err(|_| Error::Closed),
             Err(_) => Err(Error::Timeout),
         }
@@ -361,7 +367,7 @@ impl Running {
         loop {
             let mut line = Vec::new();
             let mut output = (&mut self.output).take(MAX_LINE);
-            let read = timeout(SILENCE, output.read_until(b'\n', &mut line)).await;
+            let read = timeout(self.silence, output.read_until(b'\n', &mut line)).await;
             let read = read.map_err(|_| Error::Timeout)?;
             let read = read.map_err(|_| Error::Closed)? as u64;
             self.read += read;

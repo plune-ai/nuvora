@@ -65,6 +65,7 @@ mod tests {
                 on: true,
                 provider: AssistantProvider::Own,
                 address: "http://localhost:11434/v1".into(),
+                command: "opencode acp".into(),
                 model: "small".into(),
             },
             agents: true,

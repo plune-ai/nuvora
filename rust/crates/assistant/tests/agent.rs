@@ -81,6 +81,7 @@ fn the_agent_itself() {
             fs::write(&more, heard.join("\n")).unwrap();
         }
         match method.as_str() {
+            _ if play == "silent" => {}
             "initialize" => {
                 assert_eq!(message["params"]["clientCapabilities"]["terminal"], false);
                 let version = if play == "old" { 0 } else { 1 };
@@ -191,6 +192,13 @@ async fn every_other_end_has_its_reason() {
         let (came, end) = write(play, "", model).await;
         assert_eq!((came.as_str(), end), (text, Err(reason)), "{play} {model}");
     }
+}
+
+#[tokio::test]
+async fn an_agent_that_says_nothing_is_not_waited_for_without_end() {
+    let agent = agent("silent", "").silence(Duration::from_millis(300));
+    let end = agent.write("", "", "", |_| ()).await;
+    assert_eq!(end, Err(Error::Timeout));
 }
 
 /// The last number that the program of the agent wrote.

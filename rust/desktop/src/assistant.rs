@@ -5,11 +5,11 @@ use crate::{
     commands::{Mail, text},
     events::emit,
 };
-use nuvora_assistant::{LIMIT, Letter};
+use nuvora_assistant::{Agent, Error, LIMIT, Letter};
 use nuvora_auth::{Auth, Error as AuthError, Secret};
 use nuvora_core::{
     Credentials,
-    view::{Assistant, AssistantProvider as Provider, AssistantTask, AssistantText},
+    view::{Assistant, AssistantProvider as Provider, AssistantTask, AssistantText, FoundAgent},
 };
 use std::{
     collections::HashMap,
@@ -31,10 +31,15 @@ impl Keys {
             Provider::OpenAi => "assistant:openai",
             Provider::OpenRouter => "assistant:openrouter",
             Provider::Own => "assistant:own",
+            Provider::Agent => "assistant:agent",
         }
     }
 
     async fn load(&self, provider: Provider) -> Result<Option<String>> {
+        if provider == Provider::Agent {
+            // The agent has its own sign-in.
+            return Ok(None);
+        }
         match self.0.credentials(Self::name(provider)).await {
             Ok(Credentials::Password { password, .. }) => Ok(Some(password)),
             Ok(_) | Err(AuthError::NeedsSignIn) => Ok(None),
@@ -62,26 +67,59 @@ fn chosen(mail: &Mail) -> Result<Assistant> {
 }
 
 /// How a message names it.
-fn who(provider: Provider) -> &'static str {
-    match provider {
+fn who(assistant: &Assistant) -> &'static str {
+    match assistant.provider {
         Provider::Own => "The server",
+        Provider::Agent => {
+            nuvora_assistant::agent_name(&assistant.command).unwrap_or("The program")
+        }
         provider => provider.name(),
     }
 }
 
+fn tell(assistant: &Assistant, error: Error) -> String {
+    let who = who(assistant);
+    if error == Error::NotInstalled {
+        let mut found = nuvora_assistant::installed().into_iter();
+        let found = found.find(|agent| agent.command == assistant.command);
+        if let Some(package) = found.and_then(|agent| agent.needs) {
+            return format!(
+                "{who} needs one more program. Install it in a terminal: npm install -g {package}"
+            );
+        }
+    }
+    error.tell(who)
+}
+
+/// What answers.
+enum Model {
+    Online(nuvora_assistant::Assistant),
+    Here(Agent),
+}
+
 /// The way to the chosen provider, if the assistant may be used.
-fn connect(assistant: &Assistant, key: Option<&str>) -> Result<nuvora_assistant::Assistant> {
+fn connect(assistant: &Assistant, key: Option<&str>) -> Result<Model> {
     if !assistant.on {
         return Err("The assistant is off.".into());
     }
-    let provider = assistant.provider;
-    nuvora_assistant::Assistant::new(provider, &assistant.address, key)
-        .map_err(|error| error.tell(who(provider)))
+    let model = match assistant.provider {
+        Provider::Agent if assistant.command.is_empty() => {
+            return Err("Choose an agent in the settings of the assistant first.".into());
+        }
+        Provider::Agent => Agent::new(&assistant.command).map(Model::Here),
+        provider => {
+            nuvora_assistant::Assistant::new(provider, &assistant.address, key).map(Model::Online)
+        }
+    };
+    model.map_err(|error| tell(assistant, error))
 }
 
 async fn models(assistant: &Assistant, key: Option<&str>) -> Result<Vec<String>> {
-    let models = connect(assistant, key)?.models().await;
-    models.map_err(|error| error.tell(who(assistant.provider)))
+    let models = match connect(assistant, key)? {
+        Model::Online(model) => model.models().await,
+        Model::Here(agent) => agent.models().await,
+    };
+    models.map_err(|error| tell(assistant, error))
 }
 
 /// What is chosen, and whether there is a key for it.
@@ -102,7 +140,7 @@ pub async fn save_assistant(
     let before = chosen(&mail)?;
     if assistant.provider == Provider::Own {
         assistant.address = nuvora_assistant::address(&assistant.address)
-            .map_err(|error| error.tell(who(Provider::Own)))?;
+            .map_err(|error| error.tell(who(&assistant)))?;
     } else {
         assistant.address.clone_from(&before.address);
     }
@@ -111,7 +149,9 @@ pub async fn save_assistant(
         // The key belongs to the server it was typed for.
         keys.remove(Provider::Own).await?;
     }
-    if moved || assistant.provider != before.provider {
+    assistant.command = assistant.command.trim().to_owned();
+    let other = assistant.command != before.command;
+    if moved || other || assistant.provider != before.provider {
         assistant.model.clear();
     }
     let saved = mail.engine.store(|store| {
@@ -122,6 +162,12 @@ pub async fn save_assistant(
     saved.map_err(text)?;
     let key = assistant.on && keys.load(assistant.provider).await?.is_some();
     Ok((assistant, key))
+}
+
+/// The agents on this computer. None of them is started.
+#[tauri::command]
+pub async fn assistant_agents() -> Vec<FoundAgent> {
+    nuvora_assistant::installed()
 }
 
 /// The models of the chosen provider. This is the check of the connection too.
@@ -210,14 +256,18 @@ async fn write(
 ) -> Result<()> {
     let chosen = chosen(mail)?;
     let key = keys.load(chosen.provider).await?;
-    let assistant = connect(&chosen, key.as_deref())?;
-    if chosen.model.is_empty() {
+    let model = connect(&chosen, key.as_deref())?;
+    if chosen.model.is_empty() && chosen.provider != Provider::Agent {
         return Err("Choose a model in the settings of the assistant first.".into());
     }
     let (me, subject, letters) = conversation(mail, message, task).await?;
     let (system, question) = nuvora_assistant::prompt(task, &me, &subject, &letters);
-    let end = assistant.write(&chosen.model, &system, &question, on_text);
-    end.await.map_err(|error| error.tell(who(chosen.provider)))
+    let name = &chosen.model;
+    let end = match model {
+        Model::Online(model) => model.write(name, &system, &question, on_text).await,
+        Model::Here(agent) => agent.write(name, &system, &question, on_text).await,
+    };
+    end.map_err(|error| tell(&chosen, error))
 }
 
 /// Whose mail it is, the subject, and the messages, newest first.

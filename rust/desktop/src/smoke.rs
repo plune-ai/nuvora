@@ -27,6 +27,57 @@ const STEP: &str = "SMOKE STEP ";
 /// `drive.js` types it.
 const KEY: &str = "sk-smoke-only";
 
+/// The argument that makes this program an agent for the assistant.
+const AS_AGENT: &str = "smoke-agent";
+
+/// Answer as an agent with a sign-in of its own does. False if this is the app itself.
+pub fn agent() -> bool {
+    if std::env::args().nth(1).as_deref() != Some(AS_AGENT) {
+        return false;
+    }
+    for line in std::io::stdin().lines().map_while(Result::ok) {
+        let asked: Value = serde_json::from_str(&line).unwrap_or_default();
+        let result = match asked["method"].as_str() {
+            Some("initialize") => json!({ "protocolVersion": 1 }),
+            Some("session/new") => json!({
+                "sessionId": "smoke",
+                "configOptions": [{
+                    "id": "model",
+                    "category": "model",
+                    "options": [{ "value": "smoke-large" }, { "value": "smoke-small" }],
+                }],
+            }),
+            Some("session/prompt") => {
+                let text = asked["params"]["prompt"][0]["text"].as_str();
+                let known = text.is_some_and(|text| {
+                    text.contains("You summarize email") && text.contains("Fetched over POP3.")
+                });
+                let text = if known {
+                    "The agent has read it."
+                } else {
+                    "What?"
+                };
+                let update = json!({
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": { "type": "text", "text": text },
+                });
+                let update = json!({ "sessionId": "smoke", "update": update });
+                println!(
+                    "{}",
+                    json!({ "jsonrpc": "2.0", "method": "session/update", "params": update })
+                );
+                json!({ "stopReason": "end_turn" })
+            }
+            _ => json!({}),
+        };
+        println!(
+            "{}",
+            json!({ "jsonrpc": "2.0", "id": asked["id"], "result": result })
+        );
+    }
+    true
+}
+
 #[derive(Default)]
 struct Memory(Mutex<HashMap<String, Secret>>);
 
@@ -174,8 +225,10 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
         ),
         None => (Tls::system()?, "null".into()),
     };
+    let agent = std::env::current_exe()?;
+    let agent = json!(format!("\"{}\" {AS_AGENT}", agent.display()));
     let script = format!(
-        "window.__SMOKE_PORTS__ = {ports};\n{}",
+        "window.__SMOKE_PORTS__ = {ports};\nwindow.__SMOKE_AGENT__ = {agent};\n{}",
         include_str!("../smoke/drive.js")
     );
     let files = profile.clone();

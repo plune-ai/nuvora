@@ -21,8 +21,10 @@ window and quits the app. Settings turns the notifications off, and keeps the ap
 window is closed.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
 An assistant can summarize a conversation and draft a reply. It is off until you connect a language
-model: Anthropic, OpenAI or OpenRouter with your own key, or a server with an OpenAI-compatible API,
-which can run on your computer.
+model: Anthropic, OpenAI or OpenRouter with your own key, a server with an OpenAI-compatible API,
+which can run on your computer, or an agent that is installed there, such as OpenCode or Gemini CLI.
+Any program that speaks the [Agent Client Protocol](https://agentclientprotocol.com) will do. It works
+with your own sign-in there, and Nuvora stops it when it wants to do more than write.
 Another program on your computer, such as an AI agent, can work with the mail through MCP. Nobody is
 let in until you add it, each one sees only the accounts you choose, and Nuvora asks you before it
 sends a message, answers an invitation or moves an event. A log shows what it did.
@@ -92,7 +94,7 @@ issue. All checks have to pass on Windows, macOS and Linux.
 | `crates/smtp`        | Message composition and SMTP delivery                          |
 | `crates/mime`        | Message parsing with hard limits on hostile input              |
 | `crates/auth`        | System credential store, OAuth for Google and Microsoft        |
-| `crates/assistant`   | Client for language models with the person's own key           |
+| `crates/assistant`   | Client for language models and for agents on the computer      |
 | `crates/providers`   | Server settings for an email address                           |
 | `crates/net`         | Verified TLS connections and the HTTP client                   |
 | `crates/pop3`        | POP3 client                                                    |
