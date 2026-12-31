@@ -229,6 +229,7 @@ pub fn RulesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoVi
         let summary = describe(&rule, &accounts);
         let id = rule.id;
         let (switched, edited) = (rule.clone(), rule.clone());
+        let name = rule.name.clone();
         view! {
             <li class="rules__item">
                 <label class="rules__toggle">
@@ -249,18 +250,21 @@ pub fn RulesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoVi
                 <span class="rules__item-actions">
                     <IconButton
                         tip="Move up"
+                        label=format!("Move {name} up")
                         icon=Icon::ChevronUp
                         disabled=Signal::stored(index == 0)
                         on:click=move |_| shift(index, index - 1)
                     />
                     <IconButton
                         tip="Move down"
+                        label=format!("Move {name} down")
                         icon=Icon::ChevronDown
                         disabled=Signal::stored(last)
                         on:click=move |_| shift(index, index + 1)
                     />
                     <IconButton
                         tip="Edit"
+                        label=format!("Edit {name}")
                         icon=Icon::Pen
                         on:click=move |_| edit(Some(edited.clone()))
                     />
@@ -268,6 +272,7 @@ pub fn RulesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoVi
                         tip="Delete"
                         icon=Icon::Trash
                         class="icon-btn icon-btn--danger"
+                        label=format!("Delete {name}")
                         on:click=move |_| if let Some(id) = id {
                             run(Box::pin(host::delete_rule(id)));
                         }
