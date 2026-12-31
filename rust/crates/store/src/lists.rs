@@ -95,11 +95,12 @@ pub(crate) const WAITING: &str = "f.role = 'sent' AND NOT EXISTS (
 // ponytail: English words in the subject and the sender are the whole classifier. A list that
 // people can edit is the next step when this misfiles too much.
 fn keywords(words: &[&str]) -> String {
-    let text = "lower(coalesce(m.subject, '') || ' ' || coalesce(m.from_name, '') || ' '
+    // A word begins after anything but a letter: "stripe" is no trip.
+    let text = "lower(' ' || coalesce(m.subject, '') || ' ' || coalesce(m.from_name, '') || ' '
         || coalesce(m.from_address, ''))";
     let any: Vec<_> = words
         .iter()
-        .map(|word| format!("instr({text}, '{word}')"))
+        .map(|word| format!("{text} GLOB '*[^a-z]{word}*'"))
         .collect();
     format!("{INBOX} AND ({})", any.join(" OR "))
 }

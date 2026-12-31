@@ -189,6 +189,30 @@ fn every_lane_shows_its_own_mail_and_counts_it() {
 }
 
 #[test]
+fn a_lane_looks_for_words_and_not_for_letters_inside_them() {
+    let mut store = MailStore::in_memory().unwrap();
+    let mine = account(&store, "me@example.test");
+    let from = |address: &'static str| {
+        move |m: &mut Envelope| {
+            m.headers.from = vec![Address {
+                name: None,
+                address: address.into(),
+            }];
+        }
+    };
+    let letters = [
+        mail(1, "Your receipt", from("receipts@stripe.com")),
+        mail(2, "Your trips", from("a@example.test")),
+        mail(3, "Border news", from("b@example.test")),
+        mail(4, "Hello", from("orders@example.test")),
+    ];
+    fill(&mut store, mine, "INBOX", None, &letters);
+    let lane = |lane| store.list_lane(lane, None, DAY, ALL).unwrap();
+    assert_eq!(subjects(&lane(Lane::Travel)), ["Your trips"]);
+    assert_eq!(subjects(&lane(Lane::Purchases)), ["Hello", "Your receipt"]);
+}
+
+#[test]
 fn today_begins_at_a_local_midnight_less_than_a_day_ago() {
     let store = MailStore::in_memory().unwrap();
     let now = std::time::SystemTime::now()

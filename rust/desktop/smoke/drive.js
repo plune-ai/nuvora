@@ -13,6 +13,18 @@
   const named = (selector, text) => all(selector).find((e) => e.textContent.trim() === text)
   const row = (subject) => named('.msg-row__subject', subject)?.closest('.msg-row')
 
+  // What the core told the interface lately, for the message of a failure.
+  const told = []
+  function listenIn() {
+    for (const name of ['mail:flags', 'sync:progress']) {
+      window.__TAURI__.event.listen(name, ({ payload }) => {
+        if (name === 'sync:progress' && !payload.done && !payload.stored) return
+        told.push(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
+        if (told.length > 20) told.shift()
+      })
+    }
+  }
+
   async function until(what, check) {
     step = what
     document.title = `SMOKE STEP ${what}`
@@ -25,7 +37,7 @@
         throw new Error(
           `never happened: ${what}. Window ${innerWidth} × ${innerHeight}, ` +
             `focus on ${tagName} ${className}. Errors: ${all('[role="alert"]').map((e) => e.textContent)}. ` +
-            `On screen: ${document.body.innerText.slice(0, 900)}`
+            `At ${Math.round(performance.now())} the core had told: ${told.join('; ')}. On screen: ${document.body.innerText.slice(0, 900)}`
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -217,6 +229,7 @@
     )
   }
 
+  const keepRunning = () => all('.settings-modal .switch')[0]
   const notify = () => all('.settings-modal .switch')[1]
 
   // The choice stays for the second launch.
@@ -228,6 +241,11 @@
     if (!named('.update__btn', 'Check now')) throw new Error('no way to look for an update')
     notify().click()
     await until('the choice', () => !notify().checked)
+    // Without a tray there is no such choice.
+    if (!keepRunning().disabled) {
+      keepRunning().click()
+      await until('the choice about the tray', () => keepRunning().checked)
+    }
     one('.compose__close').click()
   }
 
@@ -645,6 +663,9 @@
     await openTab('General')
     await until('the choice of the first launch', () => notify()?.disabled === false)
     if (notify().checked) throw new Error('the settings were not kept')
+    if (!keepRunning().disabled && !keepRunning().checked) {
+      throw new Error('the choice about the tray was not kept')
+    }
     one('.compose__close').click()
     await showing('Design review', 'Old mailbox')
     if (one('.tour')) throw new Error('the tips came again')
@@ -745,6 +766,7 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    listenIn()
     ;(ports ? firstLaunch() : secondLaunch()).then(
       () => (document.title = 'SMOKE PASS'),
       (error) => (document.title = `SMOKE FAIL ${step}: ${error}`.replace(/\s+/g, ' '))

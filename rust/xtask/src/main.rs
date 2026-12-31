@@ -112,20 +112,56 @@ fn smoke(binary: Option<PathBuf>) -> Result<()> {
 }
 
 fn launches(binary: &Path, profile: &Path) -> Result<()> {
-    let report = profile.join("report.txt");
+    let (report, log) = (profile.join("report.txt"), profile.join("log.txt"));
     fs::write(profile.join("legacy-theme.txt"), "nuvora-theme-v1=dark")?;
     for launch in ["first launch", "second launch, no servers"] {
         fs::write(&report, "")?;
         let status = run(Command::new(binary)
             .env("NUVORA_SMOKE_REPORT", &report)
-            .env("NUVORA_SMOKE_PROFILE", profile))?;
+            .env("NUVORA_SMOKE_PROFILE", profile)
+            .stderr(
+                fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log)?,
+            ))?;
         let result = fs::read_to_string(&report)?;
         if result != "PASS" || !status.is_some_and(|status| status.success()) {
             let ended = status.map_or("it did not end in time".into(), |s| s.to_string());
-            return Err(format!("smoke failed ({launch}): {ended}. {result}").into());
+            let log = fs::read_to_string(&log).unwrap_or_default();
+            return Err(format!("smoke failed ({launch}): {ended}. {result}\n{log}").into());
         }
     }
+    // The password and the key that `drive.js` types belong to the keychain of the system only.
+    for secret in ["correct horse", "sk-smoke-only"] {
+        if let Some(file) = holds(profile, secret)? {
+            return Err(format!("{} holds a secret", file.display()).into());
+        }
+    }
+    // The model is chosen next to the key, so the search does read what the app writes.
+    holds(profile, "smoke-small")?.ok_or("the search for secrets finds nothing at all")?;
     Ok(())
+}
+
+/// The first file below `folder` with this text, in UTF-8 or UTF-16.
+fn holds(folder: &Path, text: &str) -> Result<Option<PathBuf>> {
+    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if let Some(found) = holds(&path, text)? {
+                return Ok(Some(found));
+            }
+            continue;
+        }
+        // Helpers of the web view may still hold or remove their own files.
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let has = |part: &[u8]| bytes.windows(part.len()).any(|window| window == part);
+        if has(text.as_bytes()) || has(&wide) {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 /// Wait for a program to end, but not forever. Nothing when it had to be stopped.

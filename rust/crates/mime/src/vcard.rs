@@ -242,6 +242,14 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_line_break_keeps_the_space_after_it() {
+        let raw = "BEGIN:VCARD\nVERSION:2.1\nFN;ENCODING=QUOTED-PRINTABLE:Anna=\n Bell\n\
+            EMAIL:a@example.test\nEND:VCARD";
+        let (cards, _) = parse_vcards(raw.as_bytes());
+        assert_eq!(cards[0].name.as_deref(), Some("Anna Bell"));
+    }
+
+    #[test]
     fn phone_numbers_and_the_like_come_along() {
         let raw = "BEGIN:VCARD\nVERSION:2.1\nEMAIL:a@example.test\nTEL;CELL;PREF:+1 555\n\
             NOTE;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:=D0=94=D1=96=D0=BC=0D=0AEND:VCARD\n\

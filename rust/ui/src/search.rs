@@ -7,7 +7,7 @@ use crate::{
     icons::{Glyph, Icon, IconButton},
     list::{Nothing, ROW_HEIGHT},
 };
-use leptos::prelude::*;
+use leptos::{html, prelude::*};
 use nuvora_core::view::{AttachmentSearchHit, SearchFilters};
 
 /// The host sends nothing larger.
@@ -37,6 +37,30 @@ pub fn Filters(mail: Mail) -> impl IntoView {
     let day = |at: Option<i64>| {
         let at = at.map(|at| format::local_input(Local::at(at)));
         at.and_then(|at| at.split('T').next().map(str::to_owned))
+    };
+    let from = Memo::new(move |_| mail.filters.with(|filters| day(filters.date_from)));
+    let to = Memo::new(move |_| mail.filters.with(|filters| day(filters.date_to)));
+    let (first_day, last_day) = (NodeRef::<html::Input>::new(), NodeRef::<html::Input>::new());
+    // Only for the other field. One that gets its own value back while a person types in it loses
+    // what is half written.
+    let show = |field: NodeRef<html::Input>, day: &str| {
+        if let Some(field) = field.get_untracked() {
+            field.set_value(day);
+        }
+    };
+    let set_from = move |day: &str| {
+        let at = format::from_local_input(&format!("{day}T00:00"));
+        change(&|filters| filters.date_from = at);
+    };
+    let set_to = move |day: &str| {
+        let at = format::from_local_input(&format!("{day}T23:59:59.999"));
+        change(&|filters| filters.date_to = at);
+    };
+    // A day can also be typed, and `min` and `max` do not stop that. Only when the field is left:
+    // half of a year is a year too.
+    let backwards = move || {
+        let (from, to) = (from.get_untracked()?, to.get_untracked()?);
+        (from > to).then_some((from, to))
     };
     view! {
         <div class="inbox-filters" role="group" aria-label="Search filters">
@@ -102,9 +126,14 @@ pub fn Filters(mail: Mail) -> impl IntoView {
                 <input
                     type="date"
                     value=day(first.date_from)
-                    on:change:target=move |event| {
-                        let from = format!("{}T00:00", event.target().value());
-                        change(&|filters| filters.date_from = format::from_local_input(&from));
+                    max=move || to.get()
+                    node_ref=first_day
+                    on:change:target=move |event| set_from(&event.target().value())
+                    on:blur=move |_| {
+                        if let Some((from, _)) = backwards() {
+                            set_to(&from);
+                            show(last_day, &from);
+                        }
                     }
                 />
             </label>
@@ -113,9 +142,14 @@ pub fn Filters(mail: Mail) -> impl IntoView {
                 <input
                     type="date"
                     value=day(first.date_to)
-                    on:change:target=move |event| {
-                        let to = format!("{}T23:59:59.999", event.target().value());
-                        change(&|filters| filters.date_to = format::from_local_input(&to));
+                    min=move || from.get()
+                    node_ref=last_day
+                    on:change:target=move |event| set_to(&event.target().value())
+                    on:blur=move |_| {
+                        if let Some((_, to)) = backwards() {
+                            set_from(&to);
+                            show(first_day, &to);
+                        }
                     }
                 />
             </label>
@@ -254,12 +288,19 @@ enum Kind {
     Other,
 }
 
-fn kind(mime_type: Option<&str>, size: Option<i64>) -> Kind {
+fn kind(name: &str, mime_type: Option<&str>, size: Option<i64>) -> Kind {
+    const TEXTS: [&str; 5] = ["txt", "csv", "log", "md", "json"];
     let mime_type = mime_type.unwrap_or_default().to_ascii_lowercase();
+    // Some programs do not say what a file is.
+    let unknown = matches!(mime_type.as_str(), "" | "application/octet-stream");
+    let ending = name.rsplit_once('.');
+    let text = ending
+        .is_some_and(|(_, ending)| TEXTS.iter().any(|text| text.eq_ignore_ascii_case(ending)));
     match mime_type.split('/').next() {
         _ if size.is_some_and(|size| size > PREVIEW_LIMIT) => Kind::Other,
         Some("image") => Kind::Image,
         Some("text") => Kind::Text,
+        _ if mime_type == "application/json" || unknown && text => Kind::Text,
         _ => Kind::Other,
     }
 }
@@ -286,7 +327,7 @@ fn charset(head: &str) -> &str {
 #[component]
 pub fn Preview(mail: Mail, file: AttachmentSearchHit) -> impl IntoView {
     let (id, message) = (file.id, file.message_id);
-    let kind = kind(file.mime_type.as_deref(), file.size);
+    let kind = kind(&file.filename, file.mime_type.as_deref(), file.size);
     let content = LocalResource::new(move || async move {
         match kind {
             Kind::Other => Ok(None),
@@ -390,10 +431,22 @@ mod tests {
 
     #[test]
     fn only_small_images_and_text_are_shown() {
-        assert_eq!(kind(Some("IMAGE/png"), None), Kind::Image);
-        assert_eq!(kind(Some("text/csv"), Some(PREVIEW_LIMIT)), Kind::Text);
-        assert_eq!(kind(Some("text/csv"), Some(PREVIEW_LIMIT + 1)), Kind::Other);
-        assert_eq!(kind(Some("application/pdf"), Some(10)), Kind::Other);
-        assert_eq!(kind(None, None), Kind::Other);
+        let large = PREVIEW_LIMIT + 1;
+        for (name, mime_type, size, shown) in [
+            ("", "IMAGE/png", 1, Kind::Image),
+            ("", "text/csv", PREVIEW_LIMIT, Kind::Text),
+            ("", "text/csv", large, Kind::Other),
+            ("a.txt", "application/pdf", 10, Kind::Other),
+            ("notes.TXT", "application/octet-stream", 10, Kind::Text),
+            ("notes.txt", "", 10, Kind::Text),
+            ("notes.txt", "", large, Kind::Other),
+            ("list", "application/json", 10, Kind::Text),
+            ("setup.exe", "application/octet-stream", 10, Kind::Other),
+            ("txt", "application/octet-stream", 10, Kind::Other),
+        ] {
+            let found = kind(name, Some(mime_type), Some(size));
+            assert_eq!(found, shown, "{name} {mime_type} {size}");
+        }
+        assert_eq!(kind("", None, None), Kind::Other);
     }
 }

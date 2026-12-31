@@ -61,6 +61,7 @@ pub fn SignaturesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl I
         };
         let id = signature.id;
         let edited = signature.clone();
+        let called = signature.name.clone();
         view! {
             <li class="rules__item">
                 <span class="rules__item-body">
@@ -71,6 +72,7 @@ pub fn SignaturesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl I
                     {(!signature.is_default).then(|| view! {
                         <IconButton
                             tip="Make default"
+                            label=format!("Make {called} default")
                             icon=Icon::Star
                             on:click=move |_| save(Signature {
                                 is_default: true,
@@ -80,6 +82,7 @@ pub fn SignaturesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl I
                     })}
                     <IconButton
                         tip="Edit"
+                        label=format!("Edit {called}")
                         icon=Icon::Pen
                         on:click=move |_| {
                             error.set(None);
@@ -90,6 +93,7 @@ pub fn SignaturesWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl I
                         tip="Delete"
                         icon=Icon::Trash
                         class="icon-btn icon-btn--danger"
+                        label=format!("Delete {called}")
                         on:click=move |_| if let Some(id) = id {
                             run(Box::pin(host::delete_signature(id)));
                         }

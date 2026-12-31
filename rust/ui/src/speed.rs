@@ -22,15 +22,25 @@ pub struct Word {
 pub fn words(text: &str) -> Vec<Word> {
     let mut words = Vec::new();
     let mut pause = false;
-    for line in text.lines().map(str::trim) {
+    // "On … wrote:" before a quote may be broken over two lines.
+    let mut begun = false;
+    let mut lines = text.lines().map(str::trim).peekable();
+    while let Some(line) = lines.next() {
         let lower = line.to_lowercase();
+        let wrote = |line: &str| line.to_lowercase().ends_with("wrote:");
+        let rest = std::mem::take(&mut begun);
+        begun = lower.starts_with("on ")
+            && !wrote(line)
+            && lines.peek().is_some_and(|next| wrote(next));
         if line == "--" {
             break; // The signature.
         }
         let headers = ["from: ", "to: ", "subject: ", "sent from my"];
         if line.starts_with('>')
             || lower == "-----original message-----"
-            || (lower.starts_with("on ") && lower.ends_with("wrote:"))
+            || (lower.starts_with("on ") && wrote(line))
+            || begun
+            || rest
             || headers.iter().any(|header| lower.starts_with(header))
         {
             continue;
@@ -215,6 +225,12 @@ mod tests {
                     -----Original Message-----\nFrom: x\nTo: y\n\n\nSecond.\n-- \nBob\nSent";
         assert_eq!(texts(text), ["Real", "answer", "here.", "¶", "Second."]);
         assert_eq!(texts("> only a quote\n> nothing else"), [""; 0]);
+        let broken = "Yes.\n\nOn Mon, Sep 10, 2026 Alice <a@example.test>\nwrote:\n\n> one";
+        assert_eq!(texts(broken), ["Yes."]);
+        assert_eq!(
+            texts("On Monday\nwe meet."),
+            ["On", "Monday", "we", "meet."]
+        );
     }
 
     #[test]

@@ -47,7 +47,9 @@ fn leaf(
         .as_deref()
         .map(|id| id.trim_matches(['<', '>']).to_owned());
     let inline = kind.as_deref() == Some("inline");
-    let attached = kind.as_deref() == Some("attachment") || (!inline && filename.is_some());
+    // Some programs send a file as inline too. Only a picture can be a part of the text by its name.
+    let within = inline && (content_id.is_some() || common.ty.ty.eq_ignore_ascii_case("image"));
+    let attached = kind.as_deref() == Some("attachment") || (!within && filename.is_some());
     if !attached && filename.is_none() && !(inline && content_id.is_some()) {
         return None;
     }

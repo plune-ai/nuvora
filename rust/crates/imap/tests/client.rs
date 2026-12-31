@@ -91,7 +91,11 @@ async fn reads_envelopes_flags_and_attachments() {
             "((\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 5 1)\
              (\"IMAGE\" \"PNG\" NIL \"<logo@x>\" NIL \"BASE64\" 90 NIL (\"INLINE\" NIL) NIL)\
              (\"APPLICATION\" \"PDF\" (\"NAME\" \"=?UTF-8?B?0LfQstGW0YIucGRm?=\") NIL NIL \"BASE64\" 1200 \
-              NIL (\"ATTACHMENT\" NIL) NIL) \"MIXED\")"
+              NIL (\"ATTACHMENT\" NIL) NIL)\
+             (\"APPLICATION\" \"PDF\" NIL NIL NIL \"BASE64\" 1200 \
+              NIL (\"INLINE\" (\"FILENAME\" \"bill.pdf\")) NIL)\
+             (\"IMAGE\" \"PNG\" NIL NIL NIL \"BASE64\" 90 \
+              NIL (\"INLINE\" (\"FILENAME\" \"photo.png\")) NIL) \"MIXED\")"
                 .into(),
         );
     }
@@ -117,7 +121,9 @@ async fn reads_envelopes_flags_and_attachments() {
         parts,
         [
             (Some("2"), None, true),
-            (Some("3"), Some("звіт.pdf"), false)
+            (Some("3"), Some("звіт.pdf"), false),
+            (Some("4"), Some("bill.pdf"), false),
+            (Some("5"), Some("photo.png"), true)
         ]
     );
 }

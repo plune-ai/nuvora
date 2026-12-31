@@ -14,6 +14,7 @@ use leptos::{
     context::Provider, ev::KeyboardEvent, html, prelude::*, task::spawn_local, wasm_bindgen::JsCast,
 };
 use nuvora_core::view::Settings;
+use std::cell::Cell;
 
 const TABS: [(Window, Icon, &str); 12] = [
     (Window::Settings, Icon::Settings, "General"),
@@ -150,6 +151,13 @@ pub fn focus(element: Option<web_sys::Element>) {
     }
 }
 
+// One save at a time, and the next one has the newest choices: the core runs commands side by
+// side, so an older one could land last. This outlives the window, which may close at once.
+thread_local! {
+    static NEXT: Cell<Option<Settings>> = const { Cell::new(None) };
+    static SAVING: Cell<bool> = const { Cell::new(false) };
+}
+
 #[component]
 pub fn General(
     mail: Mail,
@@ -173,11 +181,24 @@ pub fn General(
         change(&mut settings);
         known.set(Some((settings.clone(), tray)));
         error.set(None);
+        NEXT.set(Some(settings));
+        if SAVING.replace(true) {
+            return;
+        }
         spawn_local(async move {
-            if let Err(why) = host::save_settings(settings).await {
-                known.set(Some((before, tray)));
-                error.set(Some(why));
+            let mut kept = before;
+            while let Some(settings) = NEXT.take() {
+                match host::save_settings(settings.clone()).await {
+                    Ok(()) => kept = settings,
+                    // The window may be gone by now.
+                    Err(why) => {
+                        NEXT.set(None);
+                        known.try_set(Some((kept.clone(), tray)));
+                        error.try_set(Some(why));
+                    }
+                }
             }
+            SAVING.set(false);
         });
     };
     let choose =

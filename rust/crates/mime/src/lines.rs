@@ -13,11 +13,11 @@ pub fn lines(raw: &[u8]) -> Vec<Vec<u8>> {
     for line in raw.split(|&byte| byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         match (lines.last_mut(), line.first()) {
-            (Some(last), Some(b' ' | b'\t')) => last.extend(&line[1..]),
             (Some(last), _) if last.ends_with(b"=") && is_quoted(last) => {
                 last.pop();
                 last.extend(line);
             }
+            (Some(last), Some(b' ' | b'\t')) => last.extend(&line[1..]),
             _ => lines.push(line.to_vec()),
         }
     }

@@ -283,23 +283,26 @@ pub fn is_past(event: &CalendarEvent, now: i64) -> bool {
     event.end.max(event.start) < now
 }
 
-/// `At start`, `15 min before`, `1 hour before`, `2 days before`. Nothing reminds of an event that is
-/// cancelled or declined.
+/// Nothing reminds of an event that is cancelled or declined.
 pub fn reminder(event: &CalendarEvent) -> Option<String> {
     if event.cancelled || event.answer == Some(Rsvp::Declined) {
         return None;
     }
-    let minutes = (event.start - event.remind_at?) / 60_000;
+    Some(before_start((event.start - event.remind_at?) / 60_000))
+}
+
+/// `At start`, `15 min before`, `1 hour before`, `2 days before`.
+pub fn before_start(minutes: i64) -> String {
     if minutes <= 0 {
-        return Some("At start".into());
+        return "At start".into();
     }
     let units = [("week", 7 * 24 * 60), ("day", 24 * 60), ("hour", 60)];
     let whole = units.iter().find(|(_, length)| minutes % length == 0);
-    Some(match whole {
+    match whole {
         Some((unit, length)) if minutes == *length => format!("1 {unit} before"),
         Some((unit, length)) => format!("{} {unit}s before", minutes / length),
         None => format!("{minutes} min before"),
-    })
+    }
 }
 
 /// `820 B`, `4.2 KB`, `13 MB`.
@@ -309,11 +312,12 @@ pub fn bytes(size: i64) -> String {
     }
     let mut value = size as f64 / 1024.0;
     let mut unit = 0;
-    while value >= 1024.0 && unit < 3 {
+    // As it will be shown: 1023.9 KB would say 1024.
+    while value.round() >= 1024.0 && unit < 3 {
         value /= 1024.0;
         unit += 1;
     }
-    let digits = usize::from(value < 10.0);
+    let digits = usize::from((value * 10.0).round() < 100.0);
     format!("{value:.digits$} {}", ["KB", "MB", "GB", "TB"][unit])
 }
 
@@ -373,7 +377,10 @@ pub fn account_name(account: &MailAccount) -> String {
 }
 
 pub fn initial(label: &str) -> String {
-    let first = label.trim().chars().next();
+    let label = label.trim();
+    // Some programs send a name in quotes.
+    let first = label.chars().find(|sign| sign.is_alphanumeric());
+    let first = first.or_else(|| label.chars().next());
     first.map_or("?".into(), |first| first.to_uppercase().collect())
 }
 
@@ -398,7 +405,22 @@ pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
 pub fn is_designed(html: Option<&str>) -> bool {
     const LOOK: [&str; 5] = ["color", "background", "<style", "<table", "<font"];
     let html = html.unwrap_or_default().to_ascii_lowercase();
-    LOOK.iter().any(|look| html.contains(look))
+    // Only the tags: a text may be about colours. A value in quotes can have a `>`.
+    let (mut inside, mut quoted) = (false, false);
+    let tags = html.chars().filter(|sign| {
+        match sign {
+            '<' if !inside => inside = true,
+            '"' if inside => quoted = !quoted,
+            '>' if inside && !quoted => {
+                inside = false;
+                return true;
+            }
+            _ => {}
+        }
+        inside
+    });
+    let tags: String = tags.collect();
+    LOOK.iter().any(|look| tags.contains(look))
 }
 
 /// The document inside the message frame. The frame itself allows no script, form or
@@ -456,7 +478,10 @@ pub fn message_document(
 pub fn has_remote_images(html: &str) -> bool {
     let html = html.to_ascii_lowercase();
     let starts = |rest: &str| {
-        let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+        let quote = |c: char| c.is_whitespace() || matches!(c, '"' | '\'');
+        let rest = rest.trim_start_matches(quote);
+        // A quote inside a style that is in quotes itself.
+        let rest = rest.trim_start_matches("&quot;").trim_start();
         rest.starts_with("http://") || rest.starts_with("https://")
     };
     let after = |mark: &str, skip: &str| {
@@ -476,6 +501,13 @@ mod tests {
     fn only_a_message_without_a_look_follows_the_theme() {
         assert!(!is_designed(None));
         assert!(!is_designed(Some("<div dir=\"ltr\">Hi<br>there</div>")));
+        assert!(!is_designed(Some("<p>Which color do you like?</p>")));
+        assert!(is_designed(Some(
+            "<td background=\"https://a.test/b.png\">"
+        )));
+        assert!(is_designed(Some("<p title=\"a > b\" style=\"color:red\">")));
+        assert!(is_designed(Some("<font size=\"2\">Hi</font>")));
+        assert!(is_designed(Some("<style>p{margin:0}</style>")));
         assert!(is_designed(Some("<p STYLE=\"Color:#111\">Hi</p>")));
         assert!(is_designed(Some("<TABLE><tr><td>Hi</td></tr></TABLE>")));
         let dark = |dark| message_document(None, Some("Hi"), false, dark);
@@ -570,6 +602,10 @@ mod tests {
         assert_eq!(name(local(2026, 11, 23, 101)), "Tomorrow");
         assert_eq!(name(local(2026, 11, 29, 107)), "Tuesday, 29 Dec");
         assert_eq!(name(local(2027, 0, 5, 114)), "Tuesday, 5 Jan 2027");
+        assert_eq!(
+            [1440, 2880].map(before_start),
+            ["1 day before", "2 days before"]
+        );
         let text = |minutes: i64| {
             reminder(&CalendarEvent {
                 start: 0,
@@ -605,10 +641,27 @@ mod tests {
     fn sizes_and_colours_match_the_react_interface() {
         let sizes = [820, 4301, 13 * 1024 * 1024].map(bytes);
         assert_eq!(sizes, ["820 B", "4.2 KB", "13 MB"]);
+        let borders = [1023, 10_188, 10_239, 10_240, 1_048_575].map(bytes);
+        assert_eq!(borders, ["1023 B", "9.9 KB", "10 KB", "10 KB", "1.0 MB"]);
         assert_eq!(account_colour(8), "background: var(--nv-account-1)");
         assert_eq!(account_colour(1), "background: var(--nv-account-2)");
         // The JavaScript hash of this name leaves 1.
         assert_eq!(label_colour("Work"), "background: var(--nv-account-2)");
+    }
+
+    #[test]
+    fn a_circle_shows_a_letter_of_the_name() {
+        for (name, shown) in [
+            ("'Ann Lee'", "A"),
+            ("\"ann\"", "A"),
+            (" (Shop)", "S"),
+            ("«Їжак»", "Ї"),
+            ("7 days", "7"),
+            ("***", "*"),
+            (" ", "?"),
+        ] {
+            assert_eq!(initial(name), shown, "{name}");
+        }
     }
 
     #[test]
@@ -646,11 +699,12 @@ mod tests {
             "<img src=\"https://a.test/x\">",
             "<td background = 'HTTP://a.test'>",
             "<p style=\"background:url( https://a.test )\">",
+            "<p style=\"background-image:url(&quot;https://a.test/b.png&quot;)\">",
         ] {
             assert!(has_remote_images(remote), "{remote}");
         }
         assert!(!has_remote_images(
-            "<img src=\"data:x\"><a href=\"https://a.test\">"
+            "<img src=\"data:x\"><a href=\"https://a.test\"><p style=\"background:url(&quot;data:x&quot;)\">"
         ));
     }
 }
