@@ -13,14 +13,14 @@
   const named = (selector, text) => all(selector).find((e) => e.textContent.trim() === text)
   const row = (subject) => named('.msg-row__subject', subject)?.closest('.msg-row')
 
-  // What the core told the interface lately, for the message of a failure.
+  // What the core told the interface lately, the newest first: macOS cuts a long message off.
   const told = []
   function listenIn() {
     for (const name of ['mail:flags', 'sync:progress']) {
       window.__TAURI__.event.listen(name, ({ payload }) => {
         if (name === 'sync:progress' && !payload.done && !payload.stored) return
-        told.push(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
-        if (told.length > 20) told.shift()
+        told.unshift(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
+        if (told.length > 20) told.pop()
       })
     }
   }
