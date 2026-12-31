@@ -293,6 +293,8 @@ mod tests {
     fn keeps_a_subject_that_only_looks_like_a_reply() {
         assert_eq!(normalize_subject("Re: AW: Plan: B"), "plan: b");
         assert_eq!(normalize_subject("WG: Plan"), "plan");
+        assert_eq!(normalize_subject("Odp: Re: Plan"), "plan");
+        assert_eq!(normalize_subject("Odpady: plan"), "odpady: plan");
         assert_eq!(normalize_subject("Forward: Plan"), "plan");
         assert_eq!(normalize_subject("Wgs: Plan"), "wgs: plan");
         assert_eq!(normalize_subject("Regarding: plan"), "regarding: plan");

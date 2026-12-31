@@ -123,8 +123,8 @@ pub struct AttachmentPart {
     pub inline: bool,
 }
 
-/// Reply subject prefixes: `AW` in German, `SV` in Swedish, Danish and Norwegian.
-pub const REPLY_PREFIXES: [&str; 3] = ["re", "aw", "sv"];
+/// Reply subject prefixes: `AW` in German, `SV` in Swedish, Danish and Norwegian, `Odp` in Polish.
+pub const REPLY_PREFIXES: [&str; 4] = ["re", "aw", "sv", "odp"];
 /// Forward subject prefixes: `WG` in German.
 pub const FORWARD_PREFIXES: [&str; 4] = ["fwd", "fw", "forward", "wg"];
 /// Every reply or forward subject prefix dropped when grouping conversations.
