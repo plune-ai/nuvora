@@ -405,21 +405,24 @@ pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
 pub fn is_designed(html: Option<&str>) -> bool {
     const LOOK: [&str; 5] = ["color", "background", "<style", "<table", "<font"];
     let html = html.unwrap_or_default().to_ascii_lowercase();
-    // Only the tags: a text may be about colours. A value in quotes can have a `>`.
-    let (mut inside, mut quoted) = (false, false);
-    let tags = html.chars().filter(|sign| {
+    // Only the tags, and of the values only styles: a text or an address may be about colours. A
+    // value in quotes can have a `>`.
+    let (mut inside, mut quoted, mut style) = (false, false, false);
+    let mut tags = String::new();
+    for sign in html.chars() {
         match sign {
             '<' if !inside => inside = true,
-            '"' if inside => quoted = !quoted,
-            '>' if inside && !quoted => {
-                inside = false;
-                return true;
+            '"' if inside => {
+                quoted = !quoted;
+                style = quoted && tags.ends_with(" style=");
             }
+            '>' if !quoted => inside = false,
             _ => {}
         }
-        inside
-    });
-    let tags: String = tags.collect();
+        if inside && (!quoted || style) {
+            tags.push(sign);
+        }
+    }
     LOOK.iter().any(|look| tags.contains(look))
 }
 
@@ -502,6 +505,13 @@ mod tests {
         assert!(!is_designed(None));
         assert!(!is_designed(Some("<div dir=\"ltr\">Hi<br>there</div>")));
         assert!(!is_designed(Some("<p>Which color do you like?</p>")));
+        assert!(!is_designed(Some(
+            "<a href=\"https://shop.test/colors\" title=\"background\">Link</a>"
+        )));
+        assert!(is_designed(Some(
+            "<p style=\"margin:0;background:#fff\">Hi</p>"
+        )));
+        assert!(is_designed(Some("<td bgcolor=\"#fff\">")));
         assert!(is_designed(Some(
             "<td background=\"https://a.test/b.png\">"
         )));
