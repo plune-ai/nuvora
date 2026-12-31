@@ -28,6 +28,19 @@ pub enum Error {
     /// The answer is longer than allowed. What came is its beginning.
     CutOff,
     Empty,
+    /// The agent is not on this computer.
+    NotInstalled,
+    NotStarted,
+    /// The agent ended before its answer did.
+    Closed,
+    /// The person has not signed in to the agent.
+    SignIn,
+    /// The agent wanted to do something else than write.
+    Tool,
+    /// The agent does not have the chosen model any more.
+    NoModel,
+    /// Something else, with the words of the agent.
+    Agent(String),
     /// Something else, with the words of the server.
     Other(u16, String),
 }
@@ -63,6 +76,18 @@ impl Error {
             Self::Declined => "The model declined to answer.".into(),
             Self::CutOff => "The answer is too long and was cut off.".into(),
             Self::Empty => "The model sent an empty answer.".into(),
+            Self::NotInstalled => format!("{who} is not found on this computer."),
+            Self::NotStarted => format!("{who} did not start."),
+            Self::Closed => format!("{who} stopped before the answer was ready."),
+            Self::SignIn => {
+                format!("Sign in to {who} in its own program first, then try again.")
+            }
+            Self::Tool => format!(
+                "{who} wanted to use a tool, so Nuvora stopped it. An agent may only write here."
+            ),
+            Self::NoModel => format!("{who} does not have the chosen model. Choose another one."),
+            Self::Agent(words) if words.is_empty() => format!("{who} could not answer."),
+            Self::Agent(words) => format!("{who} could not answer: {words}"),
             Self::Other(status, words) if words.is_empty() => {
                 format!("{who} did not accept the request ({status}).")
             }
@@ -133,7 +158,7 @@ fn unpaid(problem: &Value) -> bool {
     })
 }
 
-fn words(text: Option<&str>) -> String {
+pub fn words(text: Option<&str>) -> String {
     let text = text.unwrap_or_default().trim();
     let mut short: String = text.chars().take(MAX_WORDS).collect();
     if short.len() < text.len() {

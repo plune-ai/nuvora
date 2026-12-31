@@ -1,11 +1,13 @@
 //! Asking a language model: Anthropic, OpenAI, OpenRouter, or any server with an API like that of
-//! OpenAI. The person brings the key. Nothing here writes a log, and no error holds the key or
+//! OpenAI, where the person brings the key, or an [`Agent`] on this computer. Nothing here writes a log, and no error holds the key or
 //! the text that was sent.
 
+mod agent;
 mod answer;
 mod error;
 mod prompt;
 
+pub use agent::{Agent, Installed, installed};
 pub use error::Error;
 pub use prompt::{LIMIT, Letter, prompt};
 
