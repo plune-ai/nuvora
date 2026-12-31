@@ -508,7 +508,19 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
         }
     }
     for (role, usual) in [
-        (FolderRole::Drafts, &["drafts", "entwürfe", "чернетки"][..]),
+        (
+            FolderRole::Drafts,
+            &[
+                "drafts",
+                "entwürfe",
+                "чернетки",
+                "brouillons",
+                "szkice",
+                "kopie robocze",
+                "borradores",
+                "bozze",
+            ][..],
+        ),
         (
             FolderRole::Sent,
             &[
@@ -519,6 +531,10 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "gesendete objekte",
                 "gesendete elemente",
                 "надіслані",
+                "envoyés",
+                "wysłane",
+                "enviados",
+                "posta inviata",
             ],
         ),
         (
@@ -531,6 +547,7 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "unerwünscht",
                 "спам",
                 "небажана пошта",
+                "pourriels",
             ],
         ),
         (
@@ -544,11 +561,22 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "gelöschte elemente",
                 "кошик",
                 "видалені",
+                "corbeille",
+                "kosz",
+                "papelera",
+                "cestino",
             ],
         ),
         (
             FolderRole::Archive,
-            &["archive", "archives", "archiv", "архів"],
+            &[
+                "archive",
+                "archives",
+                "archiv",
+                "архів",
+                "archiwum",
+                "archivi",
+            ],
         ),
     ] {
         if missing(folders, role)
@@ -746,6 +774,51 @@ mod tests {
                 Some(FolderRole::Junk),
                 Some(FolderRole::Trash),
                 Some(FolderRole::Archive),
+            ]
+        );
+
+        for names in [
+            [
+                "INBOX.Brouillons",
+                "Envoyés",
+                "Pourriels",
+                "Corbeille",
+                "Archives",
+            ],
+            ["Szkice", "Wysłane", "Spam", "INBOX/Kosz", "Archiwum"],
+            ["Bozze", "Posta inviata", "Spam", "Cestino", "Archivi"],
+        ] {
+            let mut folders = names.map(|name| Mailbox {
+                name: name.into(),
+                role: None,
+            });
+            super::guess_roles(&mut folders, &[]);
+            assert_eq!(
+                folders.map(|folder| folder.role),
+                [
+                    Some(FolderRole::Drafts),
+                    Some(FolderRole::Sent),
+                    Some(FolderRole::Junk),
+                    Some(FolderRole::Trash),
+                    Some(FolderRole::Archive),
+                ],
+                "{names:?}"
+            );
+        }
+
+        // "Archivos" is the usual Spanish word for files, so it is not taken for the archive.
+        let mut spanish = ["Borradores", "Enviados", "Papelera", "Archivos"].map(|name| Mailbox {
+            name: name.into(),
+            role: None,
+        });
+        super::guess_roles(&mut spanish, &[]);
+        assert_eq!(
+            spanish.map(|folder| folder.role),
+            [
+                Some(FolderRole::Drafts),
+                Some(FolderRole::Sent),
+                Some(FolderRole::Trash),
+                None,
             ]
         );
 
