@@ -130,14 +130,15 @@ pub fn future_time(date: Local, now: Local) -> String {
     }
 }
 
-/// `Wed 08:00`, and the date from a week on.
+/// `Wed 08:00`, and the date from a week on, with the year when it is another one.
 pub fn day_and_hour(date: Local, now: Local) -> String {
     let day = match date.day_number - now.day_number {
         ..7 => WEEKDAYS
             .get(date.weekday as usize)
             .unwrap_or(&"")
             .to_string(),
-        _ => date.day_month(),
+        _ if date.year == now.year => date.day_month(),
+        _ => format!("{} {}", date.day_month(), date.year),
     };
     format!("{day} {}", date.time())
 }
@@ -405,21 +406,24 @@ pub fn marked(excerpt: &str) -> Vec<(String, bool)> {
 pub fn is_designed(html: Option<&str>) -> bool {
     const LOOK: [&str; 5] = ["color", "background", "<style", "<table", "<font"];
     let html = html.unwrap_or_default().to_ascii_lowercase();
-    // Only the tags: a text may be about colours. A value in quotes can have a `>`.
-    let (mut inside, mut quoted) = (false, false);
-    let tags = html.chars().filter(|sign| {
+    // Only the tags, and of the values only styles: a text or an address may be about colours. A
+    // value in quotes can have a `>`.
+    let (mut inside, mut quoted, mut style) = (false, false, false);
+    let mut tags = String::new();
+    for sign in html.chars() {
         match sign {
             '<' if !inside => inside = true,
-            '"' if inside => quoted = !quoted,
-            '>' if inside && !quoted => {
-                inside = false;
-                return true;
+            '"' if inside => {
+                quoted = !quoted;
+                style = quoted && tags.ends_with(" style=");
             }
+            '>' if !quoted => inside = false,
             _ => {}
         }
-        inside
-    });
-    let tags: String = tags.collect();
+        if inside && (!quoted || style) {
+            tags.push(sign);
+        }
+    }
     LOOK.iter().any(|look| tags.contains(look))
 }
 
@@ -502,6 +506,13 @@ mod tests {
         assert!(!is_designed(None));
         assert!(!is_designed(Some("<div dir=\"ltr\">Hi<br>there</div>")));
         assert!(!is_designed(Some("<p>Which color do you like?</p>")));
+        assert!(!is_designed(Some(
+            "<a href=\"https://shop.test/colors\" title=\"background\">Link</a>"
+        )));
+        assert!(is_designed(Some(
+            "<p style=\"margin:0;background:#fff\">Hi</p>"
+        )));
+        assert!(is_designed(Some("<td bgcolor=\"#fff\">")));
         assert!(is_designed(Some(
             "<td background=\"https://a.test/b.png\">"
         )));
@@ -513,6 +524,21 @@ mod tests {
         let dark = |dark| message_document(None, Some("Hi"), false, dark);
         assert!(dark(true).contains("color-scheme:dark"));
         assert!(!dark(false).contains("color-scheme:dark"));
+    }
+
+    #[test]
+    fn a_time_in_another_year_says_which_one() {
+        let now = local(2026, 11, 31, 20_818);
+        assert_eq!(future_time(local(2027, 0, 3, 20_821), now), "Tue 09:05");
+        assert_eq!(
+            future_time(local(2028, 0, 3, 21_186), now),
+            "3 Jan 2028 09:05"
+        );
+        let summer = local(2026, 5, 1, 20_605);
+        assert_eq!(
+            future_time(local(2026, 11, 3, 20_790), summer),
+            "3 Dec 09:05"
+        );
     }
 
     #[test]

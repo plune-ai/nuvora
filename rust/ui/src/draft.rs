@@ -526,6 +526,7 @@ mod tests {
         };
         assert_eq!(answer("AW: Re: Plan", Reply::Sender), "Re: Plan");
         assert_eq!(answer("Re[2]: SV:Plan", Reply::All), "Re: Plan");
+        assert_eq!(answer("Odp: Re: Plan", Reply::Sender), "Re: Plan");
         assert_eq!(answer("Swap: Monday", Reply::Sender), "Re: Swap: Monday");
         assert_eq!(answer("WG: Fw: Plan", Reply::Forward), "Fwd: Plan");
         assert_eq!(answer("Re: Plan", Reply::Forward), "Fwd: Re: Plan");

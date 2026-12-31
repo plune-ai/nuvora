@@ -33,6 +33,20 @@ const OUTLOOK: &str = "BEGIN:VTIMEZONE\nTZID:FLE Standard Time\n\
     RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\nEND:DAYLIGHT\nEND:VTIMEZONE\n";
 
 #[test]
+fn an_extra_date_can_be_a_period() {
+    let event = event(
+        "DTSTART:20261224T090000Z\nDTEND:20261224T100000Z\n\
+         RDATE;VALUE=PERIOD:20261226T090000Z/PT1H,20261228T080000Z/20261228T090000Z\n\
+         RDATE:20261230T090000Z\nEXDATE:20261224T090000Z",
+    );
+    let series = event.series.unwrap();
+    assert_eq!(
+        starts(&series, "2026-12-01T00:00:00Z", "2027-01-31T00:00:00Z"),
+        ["12-26 09:00", "12-28 08:00", "12-30 09:00"]
+    );
+}
+
+#[test]
 fn an_invitation_is_read_with_its_people() {
     let calendar = file(
         "REQUEST",
@@ -111,6 +125,21 @@ fn a_time_is_on_the_clock_that_the_file_names() {
     let body =
         format!("{once}BEGIN:VEVENT\nDTSTART;TZID=FLE Standard Time:20270701T090000\nEND:VEVENT");
     assert_eq!(utc(file("REQUEST", &body).events[0].start), "07-01 06:00");
+}
+
+#[test]
+fn a_person_can_have_the_address_in_a_parameter() {
+    let event = event(
+        "DTSTART:20261224T090000Z\n\
+         ORGANIZER;CN=Ann;EMAIL=ann@example.test:urn:uuid:1\n\
+         ATTENDEE;CN=Bob;EMAIL=bob@example.test:urn:uuid:2\n\
+         ATTENDEE;EMAIL=other@example.test:mailto:cy@example.test\n\
+         ATTENDEE;EMAIL=\"a b@example.test\":urn:uuid:3",
+    );
+    assert_eq!(event.organizer.unwrap().address, "ann@example.test");
+    let people: Vec<_> = event.attendees.iter().map(|one| &*one.address).collect();
+    assert_eq!(people, ["bob@example.test", "cy@example.test"]);
+    assert_eq!(event.attendees[0].name.as_deref(), Some("Bob"));
 }
 
 #[test]

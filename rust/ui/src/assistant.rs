@@ -1,7 +1,7 @@
 //! The tab that connects a language model. Nothing is asked before a person turns it on.
 
 use crate::{
-    app::soon,
+    app::{Mail, soon},
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
@@ -54,7 +54,7 @@ fn to_key() {
 }
 
 #[component]
-pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+pub fn AssistantWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
     // With it, whether there is a key.
     let known = RwSignal::new(None::<(Assistant, bool)>);
     let list = RwSignal::new(None::<List>);
@@ -122,7 +122,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         error.set(None);
         refused.set(None);
         spawn_local(async move {
-            match host::save_assistant(assistant).await {
+            let answer = host::save_assistant(assistant).await;
+            mail.load_assistant();
+            match answer {
                 Ok(saved) => {
                     let same = Assistant {
                         model: before.model.clone(),
@@ -155,7 +157,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         refused.set(None);
         asked.update_value(|asked| *asked += 1);
         spawn_local(async move {
-            match host::save_assistant_key(typed).await {
+            let answer = host::save_assistant_key(typed).await;
+            mail.load_assistant();
+            match answer {
                 Ok(models) => {
                     replacing.set(false);
                     list.set(Some(Ok((models, now()))));
@@ -175,7 +179,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         busy.set(true);
         refused.set(None);
         spawn_local(async move {
-            match host::remove_assistant_key().await {
+            let answer = host::remove_assistant_key().await;
+            mail.load_assistant();
+            match answer {
                 Ok(()) => {
                     known.update(|known| {
                         if let Some(known) = known {

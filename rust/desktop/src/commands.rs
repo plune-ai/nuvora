@@ -1188,16 +1188,16 @@ fn change_flags(
     seen: Option<bool>,
     flagged: Option<bool>,
 ) -> Result<()> {
-    let (flags, account) = mail
+    let account = mail
         .engine
         .store(|store| {
-            let flags = store.set_flags(message_id, seen, flagged)?;
-            Ok::<_, StoreError>((flags, store.locate(message_id)?))
+            if let Some(flags) = store.set_flags(message_id, seen, flagged)? {
+                // While the store is held: of two changes at once, the later one is told last.
+                emit(app, "mail:flags", FlagsChanged { message_id, flags });
+            }
+            store.locate(message_id)
         })
         .map_err(text)?;
-    if let Some(flags) = flags {
-        emit(app, "mail:flags", FlagsChanged { message_id, flags });
-    }
     if let Some(place) = account {
         mail.engine.flush(place.account_id);
     }
@@ -1228,11 +1228,14 @@ pub fn set_label(
         _ => return Err("Unknown label operation.".into()),
     };
     let changed = mail.engine.store(|store| {
-        let labels = store.set_label(message_id, &name, on)?;
-        Ok::<_, StoreError>(labels.zip(store.locate(message_id)?))
-    });
-    if let Some((labels, place)) = changed.map_err(text)? {
+        let Some(labels) = store.set_label(message_id, &name, on)? else {
+            return Ok::<_, StoreError>(None);
+        };
+        // While the store is held, as in `change_flags`.
         emit(&app, "mail:labels", LabelsChanged { message_id, labels });
+        store.locate(message_id)
+    });
+    if let Some(place) = changed.map_err(text)? {
         mail.engine.flush(place.account_id);
     }
     Ok(())

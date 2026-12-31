@@ -67,7 +67,14 @@ impl Property {
             _ => value,
         };
         let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;\"".contains(c);
-        (address.contains('@') && !address.contains(bad)).then(|| Address {
+        // Not every calendar names people by their address; it is in a parameter then (RFC 7986,
+        // section 6.2).
+        let known = [Some(address), self.parameter("EMAIL").map(str::trim)];
+        let address = known
+            .into_iter()
+            .flatten()
+            .find(|address| address.contains('@') && !address.contains(bad))?;
+        Some(Address {
             name: self.parameter("CN").map(str::to_owned).and_then(filled),
             address: address.to_owned(),
         })
@@ -169,6 +176,9 @@ fn moments(property: &Property, zones: &Zones) -> Vec<Moment> {
         None => TimeZone::get(name).is_ok().then(|| name.to_owned()),
     });
     let values = property.value.split(',');
+    // An extra date can be a period, `start/end` or `start/length` (RFC 5545, section 3.8.5.2). It
+    // gets the length of the event: one of its own is left out.
+    let values = values.map(|value| value.split_once('/').map_or(value, |(start, _)| start));
     values
         .filter_map(|value| moment(value, named.as_ref()))
         .collect()

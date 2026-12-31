@@ -17,8 +17,21 @@ pub struct Card {
 
 /// Kept for the next program, although nothing here shows them. Photos are left out: they would
 /// make every list of contacts heavy.
-const CARRIED: [&str; 10] = [
-    "TEL", "ADR", "ORG", "TITLE", "ROLE", "NOTE", "URL", "BDAY", "NICKNAME", "IMPP",
+const CARRIED: [&str; 13] = [
+    "TEL",
+    "ADR",
+    "ORG",
+    "TITLE",
+    "ROLE",
+    "NOTE",
+    "URL",
+    "BDAY",
+    "NICKNAME",
+    "IMPP",
+    "X-ANNIVERSARY",
+    "X-SOCIALPROFILE",
+    // A date with a name of its own, which is in the group.
+    "X-ABDATE",
 ];
 
 /// The cards with an address, and how many had none.
@@ -40,6 +53,12 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
         // `item1.EMAIL`: a group that only ties lines together.
         let property = head.next().unwrap_or_default().trim();
         let (group, property) = property.rsplit_once('.').unwrap_or(("", property));
+        // Words of version 4: version 3 has them only as private ones.
+        let property = match property {
+            "ANNIVERSARY" => "X-ANNIVERSARY",
+            "SOCIALPROFILE" => "X-SOCIALPROFILE",
+            property => property,
+        };
         let parameters: Vec<_> = head.collect();
         let value = decode(value, &parameters);
         match property {
@@ -276,6 +295,31 @@ mod tests {
             parse_vcards(write_vcards(&cards).as_bytes()).0[1].details,
             details[1]
         );
+    }
+
+    #[test]
+    fn an_anniversary_and_a_profile_come_along() {
+        let raw = "BEGIN:VCARD\nVERSION:4.0\nEMAIL:a@example.test\n\
+            ANNIVERSARY;VALUE=date-and-or-time:20090808\n\
+            SOCIALPROFILE;SERVICE-TYPE=Mastodon:https://example.com/@foo\nEND:VCARD\n\
+            BEGIN:VCARD\nVERSION:3.0\nEMAIL:b@example.test\nX-ANNIVERSARY:2009-08-08\n\
+            X-SOCIALPROFILE;type=twitter:https://example.com/bo\n\
+            item1.X-ABDATE;type=pref:2009-08-08\n\
+            item1.X-ABLabel:_$!<Anniversary>!$_\nEND:VCARD";
+        let (cards, _) = parse_vcards(raw.as_bytes());
+        let details: Vec<_> = cards.iter().map(|card| &*card.details).collect();
+        assert_eq!(
+            details,
+            [
+                "X-ANNIVERSARY:20090808\r\nX-SOCIALPROFILE:https://example.com/@foo\r\n",
+                "X-ANNIVERSARY:2009-08-08\r\n\
+                 X-SOCIALPROFILE;TYPE=TWITTER:https://example.com/bo\r\n\
+                 ITEM1.X-ABDATE;TYPE=PREF:2009-08-08\r\n\
+                 ITEM1.X-ABLabel:_$!<Anniversary>!$_\r\n",
+            ]
+        );
+        let (again, _) = parse_vcards(write_vcards(&cards).as_bytes());
+        assert!(again.iter().map(|card| &*card.details).eq(details));
     }
 
     #[test]

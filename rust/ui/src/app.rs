@@ -136,6 +136,10 @@ pub struct Mail {
     limit: StoredValue<usize>,
     /// Counts list requests: an answer to an earlier one is out of date.
     request: StoredValue<u64>,
+    /// The same for the state of the assistant.
+    asked: StoredValue<u64>,
+    /// Counts what the host told about single messages: a list asked for before that is older.
+    news: StoredValue<u64>,
     waiting: StoredValue<bool>,
 }
 
@@ -185,6 +189,8 @@ impl Mail {
             now: RwSignal::new(js_sys::Date::now() as i64),
             limit: StoredValue::new(PAGE),
             request: StoredValue::new(0),
+            asked: StoredValue::new(0),
+            news: StoredValue::new(0),
             waiting: StoredValue::new(false),
         }
     }
@@ -288,20 +294,27 @@ impl Mail {
         let request = self.request.get_value() + 1;
         self.request.set_value(request);
         let mut hits = Vec::new();
-        let answer = if query.is_empty() {
-            host::messages(scope, self.limit.get_value()).await
-        } else if files {
-            let found = host::search_files(query, filters).await;
-            found.map(|found| {
-                hits = found;
-                Vec::new()
-            })
-        } else {
-            host::search(query, filters).await
+        let answer = loop {
+            let news = self.news.get_value();
+            let answer = if query.is_empty() {
+                host::messages(scope, self.limit.get_value()).await
+            } else if files {
+                let found = host::search_files(query.clone(), filters.clone()).await;
+                found.map(|found| {
+                    hits = found;
+                    Vec::new()
+                })
+            } else {
+                host::search(query.clone(), filters.clone()).await
+            };
+            if self.request.get_value() != request {
+                return;
+            }
+            // Else the list would take back for a moment what a person has just done.
+            if self.news.get_value() == news {
+                break answer;
+            }
         };
-        if self.request.get_value() != request {
-            return;
-        }
         self.now.set(js_sys::Date::now() as i64);
         match answer {
             Ok(rows) => {
@@ -391,14 +404,18 @@ impl Mail {
         }
     }
 
-    fn load_assistant(self) {
+    pub fn load_assistant(self) {
+        let asked = self.asked.get_value() + 1;
+        self.asked.set_value(asked);
         spawn_local(async move {
             // Why it does not work is told in its settings.
             let ready = host::assistant().await.is_ok_and(|(assistant, key)| {
                 let own = assistant.provider == AssistantProvider::Own;
                 assistant.on && !assistant.model.is_empty() && (key || own)
             });
-            self.assistant.set(ready);
+            if self.asked.get_value() == asked {
+                self.assistant.set(ready);
+            }
         });
     }
 
@@ -451,6 +468,7 @@ pub fn App() -> impl IntoView {
     });
     host::on("sync:connection", move |state| connection.set(state));
     host::on("mail:flags", move |changed: FlagsChanged| {
+        mail.news.update_value(|news| *news += 1);
         mail.rows.update(|rows| {
             if let Some(row) = rows.iter_mut().find(|row| row.id == changed.message_id) {
                 row.seen = changed.flags.seen;
@@ -460,6 +478,7 @@ pub fn App() -> impl IntoView {
         mail.refresh();
     });
     host::on("mail:labels", move |changed: LabelsChanged| {
+        mail.news.update_value(|news| *news += 1);
         mail.rows.update(|rows| {
             if let Some(row) = rows.iter_mut().find(|row| row.id == changed.message_id) {
                 row.labels.clone_from(&changed.labels);
@@ -469,6 +488,7 @@ pub fn App() -> impl IntoView {
         mail.refresh();
     });
     host::on("mail:removed", move |removed: Removed| {
+        mail.news.update_value(|news| *news += 1);
         // Folders, labels and searches show snoozed mail too: there the row stays.
         let inbox = matches!(mail.scope.get_untracked(), Scope::Inbox(_));
         if removed.snoozed && !(inbox && mail.query.with_untracked(String::is_empty)) {
@@ -510,14 +530,7 @@ pub fn App() -> impl IntoView {
             text.try_update(|text| text.push_str(&piece.text));
         }
     });
-    // At the start, and after its settings were open.
-    Effect::new(move |before: Option<Window>| {
-        let window = mail.window.get();
-        if window != Window::Assistant && before.is_none_or(|before| before == Window::Assistant) {
-            mail.load_assistant();
-        }
-        window
-    });
+    mail.load_assistant();
     mail.load_accounts();
     mail.load_signatures();
     mail.load_templates();
