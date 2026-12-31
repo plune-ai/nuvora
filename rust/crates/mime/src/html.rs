@@ -131,7 +131,7 @@ fn hides(line: &str) -> bool {
         "display" => value == "none",
         "visibility" => value == "hidden",
         "opacity" => value.parse::<f32>().is_ok_and(|opacity| opacity <= 0.0),
-        "width" | "height" => tiny(value),
+        "width" | "height" | "max-width" | "max-height" => tiny(value),
         _ => false,
     }
 }
@@ -162,6 +162,8 @@ mod tests {
             "<IMG WIDTH=0 SRC=HTTPS://A.test/p>",
             "<img src='https://a.test/p' style='width:0;height:0;border:0'>",
             "<img src='https://a.test/p' style='WIDTH: 1px !important'>",
+            "<img src='https://a.test/p' style='max-height:0'>",
+            "<img src='https://a.test/p' style='Max-Width: 0px !important'>",
             "<img src='https://a.test/p' style='display:none'>",
             "<img src='https://a.test/p' style='visibility:hidden'>",
             "<img src='https://a.test/p' style='opacity:0.0'>",
@@ -177,6 +179,7 @@ mod tests {
             "<img src='https://cdn.test/hero.jpg' width='100%'>",
             "<img src='https://cdn.test/logo.png' style='opacity:0.05'>",
             "<img src='https://cdn.test/logo.png' style='border-width:0;min-width:0'>",
+            "<img src='https://cdn.test/logo.png' style='max-width: 600px;min-height:0'>",
             "<img src='https://notsendgrid.net/logo.png'>",
             "<img src='https://notawstrack.me/logo.png'>",
             "<img src='data:image/png;base64,AAA' width=1>",
