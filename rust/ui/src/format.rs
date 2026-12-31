@@ -475,7 +475,10 @@ pub fn message_document(
 pub fn has_remote_images(html: &str) -> bool {
     let html = html.to_ascii_lowercase();
     let starts = |rest: &str| {
-        let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+        let quote = |c: char| c.is_whitespace() || matches!(c, '"' | '\'');
+        let rest = rest.trim_start_matches(quote);
+        // A quote inside a style that is in quotes itself.
+        let rest = rest.trim_start_matches("&quot;").trim_start();
         rest.starts_with("http://") || rest.starts_with("https://")
     };
     let after = |mark: &str, skip: &str| {
@@ -689,11 +692,12 @@ mod tests {
             "<img src=\"https://a.test/x\">",
             "<td background = 'HTTP://a.test'>",
             "<p style=\"background:url( https://a.test )\">",
+            "<p style=\"background-image:url(&quot;https://a.test/b.png&quot;)\">",
         ] {
             assert!(has_remote_images(remote), "{remote}");
         }
         assert!(!has_remote_images(
-            "<img src=\"data:x\"><a href=\"https://a.test\">"
+            "<img src=\"data:x\"><a href=\"https://a.test\"><p style=\"background:url(&quot;data:x&quot;)\">"
         ));
     }
 }
