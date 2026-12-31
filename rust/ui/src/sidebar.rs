@@ -41,6 +41,21 @@ pub fn lane_name(lane: Lane) -> (&'static str, Icon) {
     }
 }
 
+/// What the number next to a lane counts. Your own mail is always read, so all of it counts.
+fn counted(lane: Lane) -> &'static str {
+    match lane {
+        Lane::Waiting | Lane::Sent | Lane::Drafts => "messages",
+        _ => "unread",
+    }
+}
+
+fn badge(count: i64, counts: &str) -> String {
+    match count {
+        1 => format!("1 {}", counts.trim_end_matches('s')),
+        _ => format!("{count} {counts}"),
+    }
+}
+
 /// The lanes a person keeps in the sidebar: a JSON list of names. An empty list is a choice too.
 fn load_lanes() -> Vec<Lane> {
     let stored = theme::storage()
@@ -152,6 +167,7 @@ pub fn Sidebar(mail: Mail) -> impl IntoView {
                         mail
                         scope=Scope::Lane(lane)
                         label=lane_name(lane).0
+                        counts=counted(lane)
                         count=Signal::derive(move || {
                             mail.counts.with(|counts| counts.get(&lane).copied().unwrap_or(0))
                         })
@@ -223,7 +239,7 @@ fn Item(
                     <span
                         class="sidebar__badge"
                         role="img"
-                        aria-label=format!("{} {counts}", count.get())
+                        aria-label=badge(count.get(), counts)
                     >
                         {count.get()}
                     </span>
@@ -527,5 +543,20 @@ fn FolderName(name: String, #[prop(into)] done: Callback<Option<String>>) -> imp
                 }
             />
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_badge_says_what_it_counts() {
+        for lane in [Lane::Waiting, Lane::Sent, Lane::Drafts] {
+            assert_eq!(badge(3, counted(lane)), "3 messages");
+            assert_eq!(badge(1, counted(lane)), "1 message");
+        }
+        assert_eq!(badge(3, counted(Lane::Inbox)), "3 unread");
+        assert_eq!(badge(1, "not sent"), "1 not sent");
     }
 }
