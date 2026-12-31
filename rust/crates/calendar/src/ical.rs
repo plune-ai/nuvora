@@ -67,7 +67,14 @@ impl Property {
             _ => value,
         };
         let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;\"".contains(c);
-        (address.contains('@') && !address.contains(bad)).then(|| Address {
+        // Not every calendar names people by their address; it is in a parameter then (RFC 7986,
+        // section 6.2).
+        let known = [Some(address), self.parameter("EMAIL").map(str::trim)];
+        let address = known
+            .into_iter()
+            .flatten()
+            .find(|address| address.contains('@') && !address.contains(bad))?;
+        Some(Address {
             name: self.parameter("CN").map(str::to_owned).and_then(filled),
             address: address.to_owned(),
         })

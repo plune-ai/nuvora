@@ -114,6 +114,21 @@ fn a_time_is_on_the_clock_that_the_file_names() {
 }
 
 #[test]
+fn a_person_can_have_the_address_in_a_parameter() {
+    let event = event(
+        "DTSTART:20261224T090000Z\n\
+         ORGANIZER;CN=Ann;EMAIL=ann@example.test:urn:uuid:1\n\
+         ATTENDEE;CN=Bob;EMAIL=bob@example.test:urn:uuid:2\n\
+         ATTENDEE;EMAIL=other@example.test:mailto:cy@example.test\n\
+         ATTENDEE;EMAIL=\"a b@example.test\":urn:uuid:3",
+    );
+    assert_eq!(event.organizer.unwrap().address, "ann@example.test");
+    let people: Vec<_> = event.attendees.iter().map(|one| &*one.address).collect();
+    assert_eq!(people, ["bob@example.test", "cy@example.test"]);
+    assert_eq!(event.attendees[0].name.as_deref(), Some("Bob"));
+}
+
+#[test]
 fn whole_days_end_at_the_midnight_after_them() {
     let midnight = |day| instant(date(2026, 12, day).at(0, 0, 0, 0), &TimeZone::system()).unwrap();
     for (time, last) in [
