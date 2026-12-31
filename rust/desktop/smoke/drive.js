@@ -13,6 +13,18 @@
   const named = (selector, text) => all(selector).find((e) => e.textContent.trim() === text)
   const row = (subject) => named('.msg-row__subject', subject)?.closest('.msg-row')
 
+  // What the core told the interface lately, for the message of a failure.
+  const told = []
+  function listenIn() {
+    for (const name of ['mail:flags', 'sync:progress']) {
+      window.__TAURI__.event.listen(name, ({ payload }) => {
+        if (name === 'sync:progress' && !payload.done && !payload.stored) return
+        told.push(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
+        if (told.length > 20) told.shift()
+      })
+    }
+  }
+
   async function until(what, check) {
     step = what
     document.title = `SMOKE STEP ${what}`
@@ -25,7 +37,7 @@
         throw new Error(
           `never happened: ${what}. Window ${innerWidth} × ${innerHeight}, ` +
             `focus on ${tagName} ${className}. Errors: ${all('[role="alert"]').map((e) => e.textContent)}. ` +
-            `On screen: ${document.body.innerText.slice(0, 900)}`
+            `At ${Math.round(performance.now())} the core had told: ${told.join('; ')}. On screen: ${document.body.innerText.slice(0, 900)}`
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -745,6 +757,7 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    listenIn()
     ;(ports ? firstLaunch() : secondLaunch()).then(
       () => (document.title = 'SMOKE PASS'),
       (error) => (document.title = `SMOKE FAIL ${step}: ${error}`.replace(/\s+/g, ' '))
