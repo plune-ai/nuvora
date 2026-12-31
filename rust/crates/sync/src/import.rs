@@ -119,8 +119,10 @@ fn parts(mut file: impl BufRead, mut take: impl FnMut(Part) -> bool) -> io::Resu
     let start = file.fill_buf()?;
     let start = start.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(start);
     let archive = start.starts_with(b"From ");
+    // Some programs begin such a file with an empty line.
+    let words = start.trim_ascii_start();
     let begins = |text: &[u8]| {
-        start
+        words
             .get(..text.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(text))
     };
@@ -185,6 +187,18 @@ mod tests {
         })
         .unwrap();
         found
+    }
+
+    #[test]
+    fn empty_lines_before_contacts_and_events_do_no_harm() {
+        for start in ["", "\r\n", "\n \n", "\u{feff}\r\n\r\n"] {
+            let file = format!("{start}BEGIN:VCARD\nEND:VCARD\n").into_bytes();
+            assert_eq!(read_all(&file), [Part::Contacts(file)]);
+            let file = format!("{start}begin:vcalendar\nEND:VCALENDAR\n").into_bytes();
+            assert_eq!(read_all(&file), [Part::Calendar(file)]);
+        }
+        let letter = b"\nSubject: x\n\nHello".to_vec();
+        assert_eq!(read_all(&letter), [Part::Message(letter)]);
     }
 
     #[test]
