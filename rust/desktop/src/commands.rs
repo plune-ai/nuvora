@@ -1141,7 +1141,7 @@ pub fn answer_event(mail: State<'_, Mail>, id: i64, start: i64, answer: Rsvp) ->
 }
 
 /// The message of a calendar file, and what is in the file.
-async fn calendar_file(mail: &Mail, attachment: i64) -> Result<Option<(i64, Vec<u8>)>> {
+pub async fn calendar_file(mail: &Mail, attachment: i64) -> Result<Option<(i64, Vec<u8>)>> {
     let Some((attachment, path)) = mail.attachment_file(attachment).await? else {
         return Ok(None);
     };

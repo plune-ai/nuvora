@@ -7,7 +7,7 @@ use crate::{
     icons::{Glyph, Icon},
 };
 use leptos::{prelude::*, task::spawn_local};
-use nuvora_core::view::{AttachmentMeta, Invitation, InvitationKind, Rsvp};
+use nuvora_core::view::{AttachmentMeta, Invitation, InvitationKind, Rsvp, is_calendar};
 
 /// The answer, its button before and after, and what the card says then.
 const ANSWERS: [(Rsvp, &str, &str, Icon, &str); 3] = [
@@ -37,14 +37,9 @@ const ANSWERS: [(Rsvp, &str, &str, Icon, &str); 3] = [
 /// The file of a message that may be an invitation. Many programs send the same one twice, as a
 /// part of the text and as a file.
 pub fn calendar_file(files: &[AttachmentMeta]) -> Option<i64> {
-    let is_calendar = |file: &&AttachmentMeta| {
-        let kind = file.mime_type.as_deref().unwrap_or_default();
-        let name = file.filename.as_deref().unwrap_or_default().to_lowercase();
-        ["text/calendar", "application/ics"].contains(&kind)
-            || name.ends_with(".ics")
-            || name.ends_with(".ical")
-    };
-    files.iter().find(is_calendar).map(|file| file.id)
+    let mut files = files.iter();
+    let file = files.find(|file| is_calendar(file.mime_type.as_deref(), file.filename.as_deref()));
+    file.map(|file| file.id)
 }
 
 #[component]

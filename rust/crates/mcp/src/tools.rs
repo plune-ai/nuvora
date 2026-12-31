@@ -8,7 +8,10 @@ use jiff::{
 };
 use nuvora_core::{
     Address, ComposedMessage, FolderRole, REPLY_PREFIXES,
-    view::{CalendarEvent, Change, Contact, InboxRow, Lane, OnlineCalendar, Rights, SearchFilters},
+    view::{
+        CalendarEvent, Change, Contact, InboxRow, Lane, OnlineCalendar, Rights, Rsvp,
+        SearchFilters, is_calendar,
+    },
 };
 use nuvora_store::{Access, Look, MailStore, StoreError};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -25,6 +28,7 @@ const NOTES: usize = 1_000;
 /// The most days of the calendar in one question.
 const DAYS: i64 = 92;
 const DAY: i64 = 86_400_000;
+const MINUTE: i64 = 60_000;
 
 /// The most letters of a message that an agent writes, of its subject, and the most people in it.
 const LETTER: usize = 100_000;
@@ -138,7 +142,8 @@ pub(crate) fn list(rights: Rights) -> Value {
         tool(
             "list_events",
             "List events",
-            "The events of the calendar, earliest first, 50 to a page. At most 92 days at a time.",
+            "The events of the calendar, earliest first, 50 to a page. At most 92 days at a time. \
+             After a change an event has another id.",
             json!({
                 "from": { "type": "string", "description": "The first day, like 2026-12-30." },
                 "to": { "type": "string", "description": "The last day, like 2026-12-31." },
@@ -165,6 +170,7 @@ pub(crate) fn list(rights: Rights) -> Value {
             send,
             &["text", "to"],
         ));
+        tools.extend(questions());
     }
     tools.into()
 }
@@ -243,6 +249,71 @@ fn new_event() -> Value {
             "openWorldHint": false,
         },
     })
+}
+
+/// Others see what comes of these, so the person is asked each time.
+fn questions() -> [Value; 2] {
+    let state = "The state says what they did: sent or refused. waiting: they have not answered \
+                 yet, so do not ask again.";
+    let tool = |name: &str, title: &str, description: String, properties: Value, needed: Value| {
+        json!({
+            "name": name,
+            "title": title,
+            "description": description,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties,
+                "required": needed,
+                "additionalProperties": false,
+            },
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": name == "change_event",
+                "idempotentHint": false,
+                "openWorldHint": true,
+            },
+        })
+    };
+    [
+        tool(
+            "answer_invitation",
+            "Answer an invitation",
+            format!(
+                "Ask the person to answer the invitation in a message. The answer goes to the \
+                 organizer. {state}"
+            ),
+            json!({
+                "message": {
+                    "type": "string",
+                    "description": "The id of the message with the invitation, like message-1.",
+                },
+                "answer": { "type": "string", "enum": ["accepted", "tentative", "declined"] },
+            }),
+            json!(["message", "answer"]),
+        ),
+        tool(
+            "change_event",
+            "Change an event",
+            format!(
+                "Ask the person to move an event to another time. Only an event with an id can be \
+                 moved. {}",
+                state.replace("sent or", "changed or")
+            ),
+            json!({
+                "event": { "type": "string", "description": "The id from list_events." },
+                "start": {
+                    "type": "string",
+                    "description": "Like 2026-12-31T09:00, where the person is. For whole days \
+                                    only the first day, like 2026-12-31.",
+                },
+                "end": {
+                    "type": "string",
+                    "description": "Like start. For whole days the last day.",
+                },
+            }),
+            json!(["event", "start", "end"]),
+        ),
+    ]
 }
 
 /// The person can take each of these back from the log.
@@ -350,7 +421,8 @@ pub(crate) fn call(
         if let Some(asked) = asked {
             return Some(asked.and_then(|asked| change(store, access, asked, got)));
         }
-        let sends = name == "send_message" && access.rights >= Rights::Everything;
+        let asks = ["send_message", "answer_invitation", "change_event"].contains(&name);
+        let sends = asks && access.rights >= Rights::Everything;
         if name == "save_draft" || name == "add_event" || sends {
             if let Some(Got::Written { state, note }) = got {
                 let done = json!({ "state": state, "note": note });
@@ -359,6 +431,13 @@ pub(crate) fn call(
             if name == "add_event" {
                 let event = arguments(given).and_then(|given| planned(accounts, given));
                 return Some(event.map(|event| Outcome::Need(Need::Event(Box::new(event)))));
+            }
+            if name == "answer_invitation" {
+                let answer = |given| answer_invitation(store, accounts, &given, got);
+                return Some(arguments(given).and_then(answer));
+            }
+            if name == "change_event" {
+                return Some(arguments(given).and_then(|given| moved(accounts, &given, got)));
             }
             let written = arguments(given).and_then(|given| written(store, accounts, given));
             return Some(written.and_then(|written| {
@@ -587,19 +666,7 @@ fn planned(accounts: &[i64], given: Plan) -> Answer<CalendarEvent> {
     {
         return Err(format!("The notes may have {NOTES} letters."));
     }
-    let whole = |text: &str| !text.contains(['T', 't', ' ']);
-    let all_day = whole(&given.start);
-    if all_day != whole(&given.end) {
-        return Err("Give two times, or two days.".into());
-    }
-    let (start, end) = match all_day {
-        // It ends when the day after it begins.
-        true => (midnight(&given.start)?, midnight_after(&given.end)?),
-        false => (moment(&given.start)?, moment(&given.end)?),
-    };
-    if end < start || all_day && end == start {
-        return Err("It cannot end before it starts.".into());
-    }
+    let (start, end, all_day) = times(&given.start, &given.end)?;
     Ok(CalendarEvent {
         account_id,
         title,
@@ -610,6 +677,103 @@ fn planned(accounts: &[i64], given: Plan) -> Answer<CalendarEvent> {
         all_day,
         ..CalendarEvent::default()
     })
+}
+
+/// The start, the end, and whether these are whole days.
+fn times(start: &str, end: &str) -> Answer<(i64, i64, bool)> {
+    let whole = |text: &str| !text.contains(['T', 't', ' ']);
+    let all_day = whole(start);
+    if all_day != whole(end) {
+        return Err("Give two times, or two days.".into());
+    }
+    let (start, end) = match all_day {
+        // It ends when the day after it begins.
+        true => (midnight(start)?, midnight_after(end)?),
+        false => (moment(start)?, moment(end)?),
+    };
+    if end < start || all_day && end == start {
+        return Err("It cannot end before it starts.".into());
+    }
+    Ok((start, end, all_day))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Invited {
+    message: String,
+    answer: Rsvp,
+}
+
+fn answer_invitation(
+    store: &MailStore,
+    accounts: &[i64],
+    given: &Invited,
+    got: Option<&Got>,
+) -> Answer<Outcome> {
+    let (id, _) = allowed(store, accounts, &given.message)?;
+    let message = store.message(id).map_err(broken)?;
+    let message = message.ok_or_else(|| format!("There is no {}.", given.message))?;
+    // The files of a message are known when its text is here.
+    if !message.fetched && got.is_none() {
+        return Ok(Outcome::Need(Need::Text(id)));
+    }
+    let mut files = message.attachments.iter();
+    let file = files.find(|file| is_calendar(file.mime_type.as_deref(), file.filename.as_deref()));
+    let file = file.ok_or_else(|| format!("There is no invitation in {}.", given.message))?;
+    let (file, answer) = (file.id, given.answer);
+    Ok(Outcome::Need(Need::Answer { file, answer }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Moved {
+    event: String,
+    start: String,
+    end: String,
+}
+
+/// The name of an event that an agent may ask to move: one of the person alone, and not one date
+/// of many. It says when the event is, because that is how it is found again.
+fn event_id(one: &CalendarEvent) -> Option<String> {
+    let start = one.start;
+    if start < 0 || one.organizer.is_some() || one.repeats.is_some() || one.cancelled {
+        return None;
+    }
+    match (&one.source, one.id) {
+        (Some(source), _) if source.read_only() => None,
+        (Some(source), _) => Some(format!("event-{start}-{}-{}", one.account_id, source.key)),
+        (None, id) => id.map(|id| format!("event-{start}-{id}")),
+    }
+}
+
+fn moved(accounts: &[i64], given: &Moved, got: Option<&Got>) -> Answer<Outcome> {
+    let (start, end, all_day) = times(&given.start, &given.end)?;
+    let at = given.event.strip_prefix("event-");
+    let at = at.and_then(|rest| rest.split_once('-')?.0.parse::<i64>().ok());
+    let at = at.ok_or_else(|| format!("{:?} is not an id from list_events.", given.event))?;
+    let Some(Got::Events(all)) = got else {
+        let (from, to) = (at.saturating_sub(MINUTE), at.saturating_add(MINUTE));
+        return Ok(Outcome::Need(Need::Events { from, to }));
+    };
+    let known = all.iter().filter(|one| of_account(one, accounts));
+    let before = known
+        .into_iter()
+        .find(|one| event_id(one).as_ref() == Some(&given.event));
+    let before = before.ok_or("This event is not there any more, or it has been moved.")?;
+    if (before.start, before.end, before.all_day) == (start, end, all_day) {
+        return Err("It is at this time already.".into());
+    }
+    let after = CalendarEvent {
+        start,
+        end,
+        all_day,
+        remind_at: before.remind_at.map(|at| at + start - before.start),
+        ..before.clone()
+    };
+    Ok(Outcome::Need(Need::Move {
+        before: Box::new(before.clone()),
+        after: Box::new(after),
+    }))
 }
 
 /// Nothing is changed unless every message may be.
@@ -999,6 +1163,7 @@ fn event(one: &CalendarEvent) -> Value {
         false => (time(Some(one.start)), time(Some(one.end))),
     };
     json!({
+        "id": event_id(one),
         "account": format!("account-{}", one.account_id),
         "title": one.title,
         "start": start,
@@ -1011,6 +1176,13 @@ fn event(one: &CalendarEvent) -> Value {
         "cancelled": one.cancelled,
         "repeats": one.repeats,
     })
+}
+
+/// The calendar of a server belongs to no account, so nobody has allowed it.
+fn of_account(one: &CalendarEvent, accounts: &[i64]) -> bool {
+    let server = one.source.as_ref();
+    let server = server.is_some_and(|source| source.calendar == OnlineCalendar::CalDav);
+    !server && accounts.contains(&one.account_id)
 }
 
 fn list_events(accounts: &[i64], given: &Events, got: Option<&Got>) -> Answer<Outcome> {
@@ -1026,13 +1198,7 @@ fn list_events(accounts: &[i64], given: &Events, got: Option<&Got>) -> Answer<Ou
     let Some(Got::Events(all)) = got else {
         return Ok(Outcome::Need(Need::Events { from, to }));
     };
-    // The calendar of a server belongs to no account, so nobody has allowed it.
-    let of_account = |one: &&CalendarEvent| {
-        let server = one.source.as_ref();
-        let server = server.is_some_and(|source| source.calendar == OnlineCalendar::CalDav);
-        !server && scope.contains(&one.account_id)
-    };
-    let mut events: Vec<_> = all.iter().filter(of_account).collect();
+    let mut events: Vec<_> = all.iter().filter(|one| of_account(one, &scope)).collect();
     events.sort_by_key(|one| (one.start, one.end));
     let events = events.into_iter().map(event).collect();
     Ok(Outcome::Done(page("events", events, start)))

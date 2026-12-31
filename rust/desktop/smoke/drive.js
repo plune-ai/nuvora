@@ -491,7 +491,7 @@
     await answerAgent()
   }
 
-  // The agent asks twice. A message leaves only after a click on Send.
+  // The agent asks four times. Nothing leaves and nothing moves without a click.
   async function answerAgent() {
     // Not through `step`: this title has to stay until the other side has seen it.
     document.title = `SMOKE AGENT ${pasted}`
@@ -508,6 +508,17 @@
     await until('the second question', shown('Toann@example.test'))
     if (one('.question [role="note"]')) throw new Error('Ann is in the conversation')
     await click('the permission', button('Send'))
+    await until('the question about the invitation', shown('EventStudio visit'))
+    if (!shown('Organizerann@example.test')() || !shown('AnswerAccept')()) {
+      throw new Error(`the invitation reads ${one('.question__fields').textContent}`)
+    }
+    await click('the answer to the invitation', button('Send'))
+    await until('the question about the event', shown('EventSmoke move'))
+    if (!shown('1 Jul 2030 · All day')() || !shown('5 Jul 2030')()) {
+      throw new Error(`the event reads ${one('.question__fields').textContent}`)
+    }
+    if (button('Edit first')()) throw new Error('there is nothing to edit')
+    await click('the change', button('Change'))
     await until('the question to go', () => !one('.question'))
   }
 

@@ -3412,7 +3412,7 @@ label + .templates__hint {
   gap: 8px;
 }
 
-/* What an agent wants to send. */
+/* What an agent wants to do. */
 .question__mark {
   display: flex;
   color: var(--nv-action);
@@ -3435,7 +3435,7 @@ label + .templates__hint {
 
 .question__fields {
   display: grid;
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: minmax(56px, max-content) 1fr;
   gap: 10px 12px;
   margin: 0;
 }

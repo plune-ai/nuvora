@@ -2,10 +2,10 @@
 
 use nuvora_core::{
     Address, Envelope, FolderRole, Headers, Mailbox, ServerConfig,
-    view::{CalendarEvent, Change, EventSource, OnlineCalendar, Rights},
+    view::{CalendarEvent, Change, EventSource, OnlineCalendar, Rights, Rsvp},
 };
 use nuvora_mcp::{Answer, Got, Need, Session};
-use nuvora_store::{Access, AuthType, Body, FolderState, Look, MailStore, NewAccount};
+use nuvora_store::{Access, AuthType, Body, FolderState, Look, MailStore, NewAccount, SavedFile};
 use serde_json::{Value, json};
 
 const DAY: i64 = 86_400_000;
@@ -569,6 +569,158 @@ fn an_agent_may_add_an_event_for_nobody_else() {
 }
 
 #[test]
+fn an_agent_asks_to_move_an_event_of_the_person() {
+    let mut agent = Agent::new(1);
+    let [mine, theirs] = agent.world.accounts[..] else {
+        panic!();
+    };
+    let at = 1_800_000_000_000;
+    let hour = 3_600_000;
+    let plain = CalendarEvent {
+        id: Some(4),
+        account_id: mine,
+        title: "Studio visit".into(),
+        location: Some("Room 2".into()),
+        start: at,
+        end: at + hour,
+        remind_at: Some(at - hour),
+        ..CalendarEvent::default()
+    };
+    let online = |key: &str, version: Option<&str>| CalendarEvent {
+        id: None,
+        source: Some(EventSource {
+            calendar: OnlineCalendar::Google,
+            key: key.into(),
+            account: "anna".into(),
+            link: None,
+            version: version.map(str::to_owned),
+        }),
+        ..plain.clone()
+    };
+    let series = CalendarEvent {
+        repeats: Some("Every day".into()),
+        ..plain.clone()
+    };
+    let invited = CalendarEvent {
+        organizer: Some("Bob".into()),
+        ..plain.clone()
+    };
+    let foreign = CalendarEvent {
+        id: Some(5),
+        account_id: theirs,
+        ..plain.clone()
+    };
+    let all = [
+        plain.clone(),
+        online("a-b", Some("1")),
+        online("shown", None),
+        series,
+        invited,
+        foreign,
+    ];
+    let events = Got::Events(all.to_vec());
+
+    agent.rights = Rights::Everything;
+    let answer = |answer: Answer| -> Value {
+        let Answer::Line(line) = answer else {
+            panic!("{answer:?}");
+        };
+        serde_json::from_str::<Value>(&line).unwrap()["result"].clone()
+    };
+    let list = tool_line(
+        "list_events",
+        &json!({ "from": "2027-01-15", "to": "2027-01-15" }),
+    );
+    let list = answer(agent.line(&list, Some(&events)));
+    let list: Value = serde_json::from_str(list["content"][0]["text"].as_str().unwrap()).unwrap();
+    let ids = list["events"].as_array().unwrap().iter();
+    let ids: Vec<_> = ids
+        .map(|one| one["id"].as_str().unwrap_or("none"))
+        .collect();
+    let there = format!("event-{at}-{mine}-a-b");
+    let here = format!("event-{at}-4");
+    assert_eq!(ids, [&here, &there, "none", "none", "none"]);
+
+    let given = |id: &str| json!({ "event": id, "start": "2027-02-01T09:00:00Z", "end": "2027-02-01T10:00:00Z" });
+    for (id, before) in [(&here, &all[0]), (&there, &all[1])] {
+        let line = tool_line("change_event", &given(id));
+        let Answer::Need(Need::Events { from, to }) = agent.line(&line, None) else {
+            panic!("it is looked up first");
+        };
+        assert!(from < at && at < to);
+        let Answer::Need(Need::Move { before: old, after }) = agent.line(&line, Some(&events))
+        else {
+            panic!("the person is asked");
+        };
+        assert_eq!(*old, *before);
+        let expected = CalendarEvent {
+            start: after.start,
+            end: after.start + hour,
+            remind_at: Some(after.start - hour),
+            ..before.clone()
+        };
+        assert_eq!(*after, expected, "the rest stays");
+        assert_ne!(after.start, at);
+    }
+    let foreign = format!("event-{at}-5");
+    let shown = format!("event-{at}-{mine}-shown");
+    for id in [
+        foreign.as_str(),
+        &shown,
+        "event-1-4",
+        "event-4",
+        "message-1",
+    ] {
+        let line = tool_line("change_event", &given(id));
+        let refused = answer(agent.line(&line, Some(&events)));
+        assert_eq!(refused["isError"], true, "{id}");
+    }
+
+    agent.rights = Rights::Organize;
+    let params = json!({ "name": "change_event", "arguments": given(&here) });
+    let unknown = agent.ask("tools/call", params);
+    assert_eq!(unknown["error"]["message"], "Unknown tool: change_event");
+}
+
+#[test]
+fn an_agent_asks_to_answer_an_invitation() {
+    let mut agent = Agent::new(2);
+    agent.rights = Rights::Everything;
+    let [with, without] = agent.world.mail[0][..] else {
+        panic!();
+    };
+    let given = |id: i64| json!({ "message": format!("message-{id}"), "answer": "tentative" });
+    let line = tool_line("answer_invitation", &given(with));
+    assert_eq!(agent.line(&line, None), Answer::Need(Need::Text(with)));
+
+    let file = SavedFile {
+        filename: Some("invite.ics".into()),
+        mime_type: None,
+        content_id: None,
+        size: 1,
+        path: "invite.ics".into(),
+    };
+    let store = &mut agent.world.store;
+    store.save_body(with, &Body::default(), &[file]).unwrap();
+    store.save_body(without, &Body::default(), &[]).unwrap();
+    let Answer::Need(Need::Answer { answer, .. }) = agent.line(&line, None) else {
+        panic!("the person is asked");
+    };
+    assert_eq!(answer, Rsvp::Tentative);
+
+    let mut wrong = given(with);
+    wrong["answer"] = json!("yes");
+    let foreign = given(agent.world.mail[1][0]);
+    for (why, given) in [
+        ("no invitation", given(without)),
+        ("not its account", foreign),
+        ("no answer", wrong),
+    ] {
+        assert!(agent.call("answer_invitation", given).is_err(), "{why}");
+    }
+}
+
+#[test]
 fn an_agent_writes_drafts_and_asks_to_send() {
     let mut agent = Agent::new(1);
     let own = agent.world.mail[0][0];
@@ -596,7 +748,7 @@ fn an_agent_writes_drafts_and_asks_to_send() {
 
     agent.rights = Rights::Everything;
     let list = agent.ask("tools/list", json!({}));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 14);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 16);
     let line = tool_line("send_message", &reply);
     assert_eq!(
         agent.line(&line, None),

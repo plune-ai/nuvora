@@ -7,7 +7,10 @@ use crate::{
 };
 use nuvora_core::{
     Address,
-    view::{Agent, CalendarEvent, Change, Deed, FlagChanges, LogEntry, Permission, Question},
+    view::{
+        Agent, CalendarEvent, Change, Deed, FlagChanges, InvitationKind, LogEntry, Permission,
+        Question, Rsvp, Wish,
+    },
 };
 use nuvora_mcp::{Answer, Got, Host, Need, Session, Written};
 use nuvora_store::{Access, Before, MailStore, StoreError};
@@ -37,7 +40,7 @@ const PREFIX: &str = "nva_";
 /// How long an agent waits for the person. Its own patience is often a minute.
 const PATIENCE: Duration = Duration::from_secs(45);
 
-/// What agents want to send, until a person says something to it.
+/// What agents want to do, until a person says something to it.
 #[derive(Default)]
 pub struct Questions(Mutex<Vec<(Question, Option<oneshot::Sender<Permission>>)>>);
 
@@ -145,7 +148,19 @@ impl Host for Door {
                     note: Some(why),
                 },
             },
-            Need::Send(written) => self.ask(&access.name, *written).await,
+            Need::Send(written) => {
+                let (account, wish) = (written.account, self.send(*written).await);
+                self.ask(&access.name, account, wish).await
+            }
+            Need::Answer { file, answer } => match self.answer_to(file, answer).await {
+                Ok((account, wish)) => self.ask(&access.name, account, Ok(wish)).await,
+                Err(why) => self.ask(&access.name, 0, Err(why)).await,
+            },
+            Need::Move { before, after } => {
+                let account = before.account_id;
+                self.ask(&access.name, account, Ok(Wish::Change { before, after }))
+                    .await
+            }
             Need::Change { messages, change } => {
                 let (app, agent) = (self.0.clone(), access.name.clone());
                 let work = move || organize(&app, &agent, &messages, &change);
@@ -198,21 +213,13 @@ impl Door {
         noted.map_err(text)
     }
 
-    /// Show the message to the person, and wait a while for what they say.
-    async fn ask(&self, agent: &str, written: Written) -> Got {
-        static NEXT: AtomicI64 = AtomicI64::new(1);
-        let refused = |why: String| Got::Written {
-            state: "not asked",
-            note: Some(why),
-        };
+    /// Look at a message that an agent wants to send as the person has to see it.
+    async fn send(&self, written: Written) -> Result<Wish> {
         let engine = self.engine();
-        if let Err(error) = nuvora_smtp::check_recipients(&written.message) {
-            return refused(error.to_string());
-        }
-        let known = engine.store(|store| store.accounts()).unwrap_or_default();
-        let Some(account) = known.into_iter().find(|one| one.id == written.account) else {
-            return refused("There is no such account.".into());
-        };
+        nuvora_smtp::check_recipients(&written.message).map_err(text)?;
+        let own = engine.store(|store| store.accounts()).map_err(text)?;
+        let own = own.into_iter().find(|one| one.id == written.account);
+        let own = own.map(|own| own.email).unwrap_or_default();
         let message = written.message;
         let mut strangers = Vec::new();
         if let Some(replies) = written.replies
@@ -222,12 +229,71 @@ impl Door {
             let there: Vec<&Address> = there.into_iter().flatten().collect();
             let here = |address: &&String| {
                 let mut known = there.iter().map(|known| &known.address);
-                address.eq_ignore_ascii_case(&account.email)
+                address.eq_ignore_ascii_case(&own)
                     || known.any(|known| known.eq_ignore_ascii_case(address))
             };
             let all = message.to.iter().chain(&message.cc);
             strangers = all.filter(|address| !here(address)).cloned().collect();
         }
+        let message = Box::new(message);
+        Ok(Wish::Send { message, strangers })
+    }
+
+    /// The account that is invited, and the question about it.
+    async fn answer_to(&self, file: i64, answer: Rsvp) -> Result<(i64, Wish)> {
+        let mail = self.0.state::<Mail>();
+        let read = commands::calendar_file(&mail, file).await?;
+        let (message, raw) = read.ok_or("The invitation could not be read.")?;
+        let found = mail.engine.invitation(message, &raw).map_err(text)?;
+        let found = found.ok_or("The invitation could not be read.")?;
+        if found.outdated {
+            return Err("The calendar has a newer version of this event.".into());
+        }
+        let organizer = found.organizer_address;
+        let organizer = organizer.filter(|_| found.kind == InvitationKind::Answer);
+        let account = found.event.account_id;
+        let wish = Wish::Answer {
+            organizer: organizer.ok_or("Nobody waits for an answer to this.")?,
+            event: Box::new(found.event),
+            answer,
+            file,
+        };
+        Ok((account, wish))
+    }
+
+    /// Show to the person what the agent wants, and wait a while for what they say.
+    async fn ask(&self, agent: &str, account: i64, wish: Result<Wish>) -> Got {
+        static NEXT: AtomicI64 = AtomicI64::new(1);
+        let refused = |why: String| Got::Written {
+            state: "not asked",
+            note: Some(why),
+        };
+        let wish = match wish {
+            Ok(wish) => wish,
+            Err(why) => return refused(why),
+        };
+        let known = self.engine().store(|store| store.accounts());
+        let known = known.unwrap_or_default();
+        let Some(account) = known.into_iter().find(|one| one.id == account) else {
+            return refused("There is no such account.".into());
+        };
+        let (title, text, done) = match &wish {
+            Wish::Send { .. } => (
+                "send a message",
+                "Nothing is sent before you answer.",
+                "sent",
+            ),
+            Wish::Answer { .. } => (
+                "answer an invitation",
+                "Nothing is sent before you answer.",
+                "sent",
+            ),
+            Wish::Change { .. } => (
+                "change an event",
+                "Nothing is changed before you answer.",
+                "changed",
+            ),
+        };
         let (say, said) = oneshot::channel();
         let questions = self.0.state::<Questions>();
         {
@@ -241,19 +307,17 @@ impl Door {
                 agent: agent.into(),
                 account_id: account.id,
                 from: account.email,
-                message,
-                strangers,
+                wish,
             };
             all.push((question, Some(say)));
         }
         let _ = self.0.emit("agent:question", ());
         if !crate::windows::in_front(&self.0) {
-            let title = format!("{agent} wants to send a message");
-            let text = "Nothing is sent before you answer.".to_owned();
-            crate::events::tell(&self.0, title, text, Vec::new());
+            let title = format!("{agent} wants to {title}");
+            crate::events::tell(&self.0, title, text.to_owned(), Vec::new());
         }
         let state = match tokio::time::timeout(PATIENCE, said).await {
-            Ok(Ok(Permission::Send)) => "sent",
+            Ok(Ok(Permission::Send)) => done,
             Ok(Ok(Permission::Refuse)) => "refused",
             Ok(Ok(Permission::Edit)) => "editing",
             _ => "waiting",
@@ -262,7 +326,56 @@ impl Door {
     }
 }
 
-/// What agents want to send now.
+/// Do what the person has allowed. An error is why it did not work.
+async fn grant(app: &AppHandle, mail: &Mail, question: &Question) -> Result<()> {
+    match &question.wish {
+        Wish::Send { message, .. } => {
+            let sent = mail
+                .engine
+                .send(question.account_id, message.as_ref().clone())
+                .await;
+            match sent.map_err(text)? {
+                SendResult::Sent | SendResult::Queued(_) => Ok(()),
+                SendResult::Failed(why) | SendResult::SignInNeeded(why) => Err(why),
+                SendResult::Unknown => Err(
+                    "The connection broke while sending. The message may have been delivered: look \
+                     in your Sent folder before you send it again."
+                        .into(),
+                ),
+            }
+        }
+        Wish::Answer { file, answer, .. } => {
+            let read = commands::calendar_file(mail, *file).await?;
+            let (message, raw) = read.ok_or("The invitation could not be read.")?;
+            let taken = mail.engine.take_invitation(message, &raw, Some(*answer));
+            taken.map_err(text)?;
+            crate::events::emit(app, "calendar:changed", ());
+            Ok(())
+        }
+        Wish::Change { before, after } => {
+            if before.source.is_none() {
+                let (from, to) = (before.start - 1, before.start + 1);
+                let now = mail.engine.events_between(from, to).map_err(text)?;
+                // The question may have waited while the person changed the event.
+                if !now.contains(before) {
+                    return Err("This event has been changed in the meantime.".into());
+                }
+                mail.engine.change_event(after).map_err(text)?;
+            } else {
+                let changed = mail.engine.change_online_event(before, after);
+                if !changed.await.map_err(text)? {
+                    let why = "Nuvora may not change this calendar yet. Change an event in the \
+                               calendar yourself once, and Nuvora asks for the permission.";
+                    return Err(why.into());
+                }
+            }
+            crate::events::emit(app, "calendar:changed", ());
+            Ok(())
+        }
+    }
+}
+
+/// What agents want to do now.
 #[tauri::command]
 pub fn agent_questions(questions: State<'_, Questions>) -> Vec<Question> {
     let all = questions.all();
@@ -288,30 +401,13 @@ pub async fn answer_agent(
     let Some((question, say)) = taken else {
         return Ok(());
     };
-    if permission == Permission::Send {
-        let sent = mail
-            .engine
-            .send(question.account_id, question.message.clone())
-            .await;
-        let failed = match sent {
-            Ok(SendResult::Sent | SendResult::Queued(_)) => None,
-            Ok(SendResult::Failed(why) | SendResult::SignInNeeded(why)) => Some(why),
-            Ok(SendResult::Unknown) => Some(
-                "The connection broke while sending. The message may have been delivered: look in \
-                 your Sent folder before you send it again."
-                    .into(),
-            ),
-            Err(error) => Some(error.to_string()),
-        };
-        if let Some(why) = failed {
-            questions.all().push((question, say));
-            return Err(why);
-        }
+    if permission == Permission::Send
+        && let Err(why) = grant(&app, &mail, &question).await
+    {
+        questions.all().push((question, say));
+        return Err(why);
     }
-    let deed = Deed::Asked {
-        subject: question.message.subject,
-        reply: permission,
-    };
+    let deed = question.wish.deed(permission);
     let note = |store: &mut MailStore| store.note_deed(&question.agent, now(), &deed, None);
     if let Err(error) = mail.engine.store(note) {
         eprintln!("the log of agents: {error}");

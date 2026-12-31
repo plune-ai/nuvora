@@ -117,6 +117,14 @@ pub struct AttachmentMeta {
     pub size: Option<i64>,
 }
 
+/// Whether a file with this type and this name may be an invitation.
+pub fn is_calendar(kind: Option<&str>, name: Option<&str>) -> bool {
+    let name = name.unwrap_or_default().to_lowercase();
+    kind.is_some_and(|kind| ["text/calendar", "application/ics"].contains(&kind))
+        || name.ends_with(".ics")
+        || name.ends_with(".ical")
+}
+
 /// What a search leaves out. An empty field leaves out nothing.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -712,24 +720,38 @@ pub enum Deed {
         title: String,
         start: i64,
     },
-    /// It wanted to send a message, and this is what the person said.
+    /// It wanted to do something that others see, and this is what the person said.
     Asked {
+        /// Of the message, or the title of the event.
         subject: String,
         reply: Permission,
+        #[serde(default)]
+        about: About,
     },
 }
 
-/// What a person says to an agent that wants to send a message.
+/// What an agent has asked a person about.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum About {
+    #[default]
+    Message,
+    Invitation,
+    Event,
+}
+
+/// What a person says to an agent that asks.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
+    /// Send it, or make the change.
     Send,
     Refuse,
-    /// The person goes on with it in the composer.
+    /// The person goes on with the message in the composer.
     Edit,
 }
 
-/// A message that an agent wants to send. It waits for a person.
+/// What an agent wants to do. It waits for a person.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -737,10 +759,49 @@ pub struct Question {
     /// Its name.
     pub agent: String,
     pub account_id: i64,
+    /// The address of the account.
     pub from: String,
-    pub message: ComposedMessage,
-    /// Addresses that are not in the conversation it replies to.
-    pub strangers: Vec<String>,
+    pub wish: Wish,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Wish {
+    Send {
+        message: Box<ComposedMessage>,
+        /// Addresses that are not in the conversation it replies to.
+        strangers: Vec<String>,
+    },
+    /// Answer an invitation.
+    Answer {
+        event: Box<CalendarEvent>,
+        /// Where the answer goes.
+        organizer: String,
+        answer: Rsvp,
+        /// The invitation.
+        file: i64,
+    },
+    /// Move an event to another time.
+    Change {
+        before: Box<CalendarEvent>,
+        after: Box<CalendarEvent>,
+    },
+}
+
+impl Wish {
+    /// For the log.
+    pub fn deed(&self, reply: Permission) -> Deed {
+        let (about, subject) = match self {
+            Self::Send { message, .. } => (About::Message, &message.subject),
+            Self::Answer { event, .. } => (About::Invitation, &event.title),
+            Self::Change { before, .. } => (About::Event, &before.title),
+        };
+        Deed::Asked {
+            subject: subject.clone(),
+            reply,
+            about,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

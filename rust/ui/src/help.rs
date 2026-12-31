@@ -3,7 +3,7 @@
 use crate::{app::Mail, modal::Modal};
 use leptos::prelude::*;
 
-const HELP: [(&str, &[&str]); 5] = [
+const HELP: [(&str, &[&str]); 6] = [
     (
         "Accounts",
         &[
@@ -36,6 +36,15 @@ const HELP: [(&str, &[&str]); 5] = [
             "Reminders appear while Nuvora is running.",
             "A new event stays on this computer, or goes to the online calendar you choose.",
             "Your own event in a Google or Microsoft calendar can be changed here. One with guests, one that repeats, and one from another server open where they live.",
+        ],
+    ),
+    (
+        "Assistant and agents",
+        &[
+            "The assistant sums up a conversation and helps with a reply. Settings → Assistant connects a language model.",
+            "An agent is another program on this computer that may work with your mail. Settings → Agents lets one in and says what it may do.",
+            "Nuvora asks you before an agent sends a message, answers an invitation or moves an event. Without your answer nothing happens.",
+            "The log in Settings → Agents shows what agents did, and takes a change back.",
         ],
     ),
     (

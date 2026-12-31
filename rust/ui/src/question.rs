@@ -1,15 +1,19 @@
-//! An agent wants to send a message. The person sees all of it, and nothing goes out without them.
+//! An agent wants to do something that others see. The person sees all of it, and nothing happens
+//! without them.
 
 use crate::{
     app::{Mail, after},
     assistant::Refusal,
     draft::{Draft, Signed},
-    host,
+    format, host,
     icons::{Glyph, Icon},
     modal::{Dialog, focused},
 };
 use leptos::{prelude::*, task::spawn_local};
-use nuvora_core::view::{Permission, Question};
+use nuvora_core::{
+    ComposedMessage,
+    view::{CalendarEvent, Permission, Question, Rsvp, Wish},
+};
 use std::time::Duration;
 
 /// The question comes up by itself, maybe under a click that was meant for something else.
@@ -28,8 +32,7 @@ fn warning(strangers: &[String]) -> Option<String> {
 }
 
 /// The message in the composer, as the agent has written it.
-fn draft(question: &Question) -> Draft {
-    let message = question.message.clone();
+fn draft(account: i64, message: ComposedMessage) -> Draft {
     Draft {
         to: message.to.join(", "),
         cc: message.cc.join(", "),
@@ -38,7 +41,7 @@ fn draft(question: &Question) -> Draft {
         in_reply_to: message.in_reply_to,
         references: message.references,
         signature: Signed::Without,
-        ..Draft::new(Some(question.account_id))
+        ..Draft::new(Some(account))
     }
 }
 
@@ -83,34 +86,122 @@ fn Asked(mail: Mail, question: Question) -> impl IntoView {
             }
         });
     };
-    let edited = draft(&question);
-    let edit = move |_| {
-        // What is in the composer now is not to be lost.
-        if mail.composing.with_untracked(Option::is_some) {
-            error.set(Some("Finish the message you are writing first.".into()));
-            return;
-        }
-        say(Permission::Edit);
-        mail.compose(edited.clone());
-    };
     let Question {
         agent,
+        account_id,
         from,
-        message,
-        strangers,
+        wish,
         ..
     } = question;
-    let row = |name: &'static str, value: String| {
-        (!value.is_empty()).then(|| {
-            view! {
-                <dt>{name}</dt>
-                <dd>{value}</dd>
-            }
-        })
+    let when = |event: &CalendarEvent| format::event_when(event, mail.now.get_untracked());
+    let (label, wants, no, yes) = match &wish {
+        Wish::Send { .. } => (
+            "An agent wants to send a message",
+            "send this message",
+            "Do not send",
+            "Send",
+        ),
+        Wish::Answer { .. } => (
+            "An agent wants to answer an invitation",
+            "answer this invitation",
+            "Do not send",
+            "Send",
+        ),
+        Wish::Change { .. } => (
+            "An agent wants to change an event",
+            "change this event",
+            "Do not change",
+            "Change",
+        ),
     };
+    let mut edited = None;
+    let body = match wish {
+        Wish::Send { message, strangers } => {
+            edited = Some(draft(account_id, message.as_ref().clone()));
+            let rows = [
+                ("From", from),
+                ("To", message.to.join(", ")),
+                ("Cc", message.cc.join(", ")),
+                ("Subject", message.subject),
+            ];
+            view! {
+                <Fields rows=rows.into() />
+                {warning(&strangers).map(|text| view! {
+                    <p class="settings-modal__note" role="note">
+                        <Glyph icon=Icon::Alert size=16 />
+                        <span>{text}</span>
+                    </p>
+                })}
+                <div class="question__text" tabindex="0" role="group" aria-label="Text">
+                    {message.text}
+                </div>
+                <p class="settings-modal__text">
+                    "This is all of it. If you do not answer, nothing is sent."
+                </p>
+            }
+            .into_any()
+        }
+        Wish::Answer {
+            event,
+            organizer,
+            answer,
+            ..
+        } => {
+            let rows = [
+                ("Event", event.title.clone()),
+                ("When", when(&event)),
+                ("Repeats", event.repeats.clone().unwrap_or_default()),
+                ("Organizer", organizer),
+                ("From", from),
+                ("Answer", answer_name(answer).into()),
+            ];
+            view! {
+                <Fields rows=rows.into() />
+                <p class="settings-modal__text">
+                    "The answer goes to the organizer. If you do not answer, nothing is sent."
+                </p>
+            }
+            .into_any()
+        }
+        Wish::Change { before, after } => {
+            let place = match before.source {
+                Some(_) => from,
+                None => "On this device".into(),
+            };
+            let rows = [
+                ("Event", before.title.clone()),
+                ("Calendar", place),
+                ("Before", when(&before)),
+                ("After", when(&after)),
+            ];
+            view! {
+                <Fields rows=rows.into() />
+                <p class="settings-modal__text">
+                    "The rest stays as it is. If you do not answer, nothing is changed."
+                </p>
+            }
+            .into_any()
+        }
+    };
+    let edit = edited.map(|edited| {
+        let edit = move |_| {
+            // What is in the composer now is not to be lost.
+            if mail.composing.with_untracked(Option::is_some) {
+                error.set(Some("Finish the message you are writing first.".into()));
+                return;
+            }
+            say(Permission::Edit);
+            mail.compose(edited.clone());
+        };
+        view! {
+            <button type="button" class="cal-btn" disabled=busy on:click=edit>
+                "Edit first"
+            </button>
+        }
+    });
     view! {
         <Dialog
-            label="An agent wants to send a message"
+            label
             busy
             leave=move |()| say(Permission::Refuse)
         >
@@ -118,12 +209,12 @@ fn Asked(mail: Mail, question: Question) -> impl IntoView {
                 <header class="compose__header">
                     <span class="question__mark"><Glyph icon=Icon::Terminal size=16 /></span>
                     <h2 class="compose__title" tabindex="-1" use:focused>
-                        {agent}" wants to send this message"
+                        {agent}" wants to "{wants}
                     </h2>
                     <button
                         type="button"
                         class="compose__close"
-                        aria-label="Do not send"
+                        aria-label=no
                         disabled=busy
                         on:click=move |_| say(Permission::Refuse)
                     >
@@ -131,24 +222,7 @@ fn Asked(mail: Mail, question: Question) -> impl IntoView {
                     </button>
                 </header>
                 <div class="compose__form question__body">
-                    <dl class="question__fields">
-                        {row("From", from)}
-                        {row("To", message.to.join(", "))}
-                        {row("Cc", message.cc.join(", "))}
-                        {row("Subject", message.subject)}
-                    </dl>
-                    {warning(&strangers).map(|text| view! {
-                        <p class="settings-modal__note" role="note">
-                            <Glyph icon=Icon::Alert size=16 />
-                            <span>{text}</span>
-                        </p>
-                    })}
-                    <div class="question__text" tabindex="0" role="group" aria-label="Text">
-                        {message.text}
-                    </div>
-                    <p class="settings-modal__text">
-                        "This is all of it. If you do not answer, nothing is sent."
-                    </p>
+                    {body}
                     {move || error.get().map(|why| view! { <Refusal id="question-error" why /> })}
                     <div class="agents__foot">
                         <button
@@ -157,24 +231,44 @@ fn Asked(mail: Mail, question: Question) -> impl IntoView {
                             disabled=busy
                             on:click=move |_| say(Permission::Refuse)
                         >
-                            "Do not send"
+                            {no}
                         </button>
-                        <button type="button" class="cal-btn" disabled=busy on:click=edit>
-                            "Edit first"
-                        </button>
+                        {edit}
                         <button
                             type="button"
                             class="cal-btn cal-btn--primary"
                             disabled=busy
                             on:click=move |_| say(Permission::Send)
                         >
-                            "Send"
+                            {yes}
                         </button>
                     </div>
                 </div>
             </section>
         </Dialog>
     }
+}
+
+/// As the card of an invitation calls them.
+fn answer_name(answer: Rsvp) -> &'static str {
+    match answer {
+        Rsvp::Accepted => "Accept",
+        Rsvp::Tentative => "Maybe",
+        Rsvp::Declined => "Decline",
+    }
+}
+
+/// What is empty is left out.
+#[component]
+fn Fields(rows: Vec<(&'static str, String)>) -> impl IntoView {
+    let rows = rows.into_iter().filter(|(_, value)| !value.is_empty());
+    let rows = rows.map(|(name, value)| {
+        view! {
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+        }
+    });
+    view! { <dl class="question__fields">{rows.collect_view()}</dl> }
 }
 
 #[cfg(test)]

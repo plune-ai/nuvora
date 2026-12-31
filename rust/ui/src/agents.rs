@@ -10,7 +10,7 @@ use crate::{
     settings::{Choice, focus},
 };
 use leptos::{html, prelude::*, task::spawn_local};
-use nuvora_core::view::{Agent, Change, Deed, LogEntry, MailAccount, Permission, Rights};
+use nuvora_core::view::{About, Agent, Change, Deed, LogEntry, MailAccount, Permission, Rights};
 
 /// The name of a choice of rights, and what it means.
 fn rights_text(rights: Rights) -> (&'static str, &'static str) {
@@ -26,7 +26,8 @@ fn rights_text(rights: Rights) -> (&'static str, &'static str) {
         ),
         Rights::Everything => (
             "Everything",
-            "Organize, move to the trash, and send. Nuvora asks you before each message.",
+            "Organize, move to the trash, send, answer invitations and move events. Nuvora asks you \
+             before it sends, answers or moves an event.",
         ),
     }
 }
@@ -45,13 +46,22 @@ fn deed_text(deed: &Deed) -> String {
         Deed::Changed { change, count } => (change, messages(*count)),
         Deed::Drafted { subject } => return format!("Saved a draft: {subject}"),
         Deed::Planned { title, .. } => return format!("Added an event: {title}"),
-        Deed::Asked { subject, reply } => {
+        Deed::Asked {
+            subject,
+            reply,
+            about,
+        } => {
+            let to = match about {
+                About::Message => "send",
+                About::Invitation => "answer the invitation",
+                About::Event => "change",
+            };
             let reply = match reply {
                 Permission::Send => "You allowed it.",
                 Permission::Refuse => "You did not allow it.",
                 Permission::Edit => "You went on with it yourself.",
             };
-            return format!("Asked to send “{subject}”. {reply}");
+            return format!("Asked to {to} “{subject}”. {reply}");
         }
         Deed::Looked { query, read } => {
             let read = messages(*read as usize);
@@ -590,10 +600,20 @@ mod tests {
         let asked = Deed::Asked {
             subject: "Re: Studio visit".into(),
             reply: Permission::Refuse,
+            about: About::Message,
         };
         assert_eq!(
             deed_text(&asked),
             "Asked to send “Re: Studio visit”. You did not allow it."
+        );
+        let asked = Deed::Asked {
+            subject: "Studio visit".into(),
+            reply: Permission::Send,
+            about: About::Event,
+        };
+        assert_eq!(
+            deed_text(&asked),
+            "Asked to change “Studio visit”. You allowed it."
         );
         let planned = Deed::Planned {
             title: "Studio visit".into(),

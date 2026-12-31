@@ -23,6 +23,9 @@ A Gmail account can attach files from Google Drive, after its owner allows Nuvor
 An assistant can summarize a conversation and draft a reply. It is off until you connect a language
 model: Anthropic, OpenAI or OpenRouter with your own key, or a server with an OpenAI-compatible API,
 which can run on your computer.
+Another program on your computer, such as an AI agent, can work with the mail through MCP. Nobody is
+let in until you add it, each one sees only the accounts you choose, and Nuvora asks you before it
+sends a message, answers an invitation or moves an event. A log shows what it did.
 Still missing from the earlier Electron app: taking over its profile.
 
 Installers are on the [releases page](https://github.com/plune-ai/nuvora/releases). The plan is in the
@@ -95,7 +98,7 @@ issue. All checks have to pass on Windows, macOS and Linux.
 | `crates/pop3`        | POP3 client                                                    |
 | `crates/calendar`    | Calendar files, invitations, repeating events and time zones   |
 | `crates/caldav`      | CalDAV client: finds calendars and reads their events          |
-| `crates/mcp`         | Answers for agents that a person lets in; not in the app yet   |
+| `crates/mcp`         | Answers for agents that a person lets in, over MCP             |
 | `crates/conformance` | IMAP, POP3, SMTP and model servers for the tests               |
 | `desktop`            | Tauri window and the commands the interface calls              |
 | `ui`                 | The Leptos interface                                           |

@@ -122,11 +122,16 @@ async fn servers() -> Servers {
                      --b\r\nContent-Type: text/plain; charset=windows-1251; name=plan.txt\r\n\
                      Content-Transfer-Encoding: base64\r\n\
                      Content-Disposition: attachment; filename=plan.txt\r\n\r\n\
-                     U2hpcCB0aGUgc2VhcmNoLiDH7eDp5Ogu\r\n--b--\r\n";
+                     U2hpcCB0aGUgc2VhcmNoLiDH7eDp5Ogu\r\n\
+                     --b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\n\
+                     BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:visit\r\n\
+                     SUMMARY:Studio visit\r\nORGANIZER:mailto:ann@example.test\r\n\
+                     DTSTART:20300603T090000Z\r\nDTEND:20300603T100000Z\r\n\
+                     END:VEVENT\r\nEND:VCALENDAR\r\n--b--\r\n";
         state.deliver("INBOX", mail("Roadmap notes", mixed, notes));
         let notes = state.folder("INBOX").messages.last_mut();
         notes.expect("just delivered").structure = Some(
-            r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 19 1 NIL NIL NIL NIL)("TEXT" "PLAIN" ("NAME" "plan.txt") NIL NIL "7BIT" 16 1 NIL ("ATTACHMENT" ("FILENAME" "plan.txt")) NIL NIL) "MIXED" ("BOUNDARY" "b") NIL NIL NIL)"#.into(),
+            r#"(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 19 1 NIL NIL NIL NIL)("TEXT" "PLAIN" ("NAME" "plan.txt") NIL NIL "7BIT" 16 1 NIL ("ATTACHMENT" ("FILENAME" "plan.txt")) NIL NIL)("TEXT" "CALENDAR" ("METHOD" "REQUEST") NIL NIL "7BIT" 200 9 NIL NIL NIL NIL) "MIXED" ("BOUNDARY" "b") NIL NIL NIL)"#.into(),
         );
         // One message more than a page. The page with the oldest one never comes, so that there
         // is a download to stop; a later pass brings it.
@@ -226,8 +231,8 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
     if holds(profile, KEY.as_bytes()) {
         return Err("the key of the assistant is in a file".into());
     }
-    // The message, the answer to the invitation, and what the agent was allowed to send.
-    let expected = 3;
+    // The message, the answer to the invitation, and the message and the answer of the agent.
+    let expected = 4;
     let accepted = || servers.smtp.state().accepted.len();
     for _ in 0..100 {
         if accepted() < expected {
@@ -244,7 +249,7 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
         return Err("the POP3 server lost its copy".into());
     }
     let mut imap = servers.imap.state();
-    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 2), ("Drafts", 1)] {
+    for (folder, count) in [("INBOX", 1), ("Archive", 1), ("Sent", 3), ("Drafts", 1)] {
         let found = imap.uids(folder).len();
         if found != count {
             return Err(format!("{folder} holds {found} messages on the server"));
@@ -334,6 +339,23 @@ fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
         if answer["state"] != state {
             return Err(format!("the message to {to}: {answer}").into());
         }
+    }
+    let found = ask(key, "search_mail", json!({ "query": "notes" }))?;
+    let given = json!({ "message": found["messages"][0]["id"], "answer": "accepted" });
+    let answer = ask(key, "answer_invitation", given)?;
+    if answer["state"] != "sent" {
+        return Err(format!("the invitation: {answer}").into());
+    }
+    let given = json!({ "title": "Smoke move", "start": "2030-07-01", "end": "2030-07-01" });
+    ask(key, "add_event", given)?;
+    let on = |day: &str| ask(key, "list_events", json!({ "from": day, "to": day }));
+    let event = on("2030-07-01")?["events"][0]["id"].take();
+    let given = json!({ "event": event, "start": "2030-07-04", "end": "2030-07-05" });
+    let answer = ask(key, "change_event", given)?;
+    let (old, new) = (on("2030-07-01")?, on("2030-07-05")?);
+    let moved = new["events"][0]["title"] == "Smoke move" && old["events"] == json!([]);
+    if answer["state"] != "changed" || !moved {
+        return Err(format!("the move: {answer}, {old}, {new}").into());
     }
     Ok(())
 }

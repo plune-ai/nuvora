@@ -11,7 +11,7 @@ pub use door::{Host, listen, relay};
 
 use nuvora_core::{
     ComposedMessage,
-    view::{CalendarEvent, Change},
+    view::{CalendarEvent, Change, Rsvp},
 };
 use nuvora_store::{Access, Look, MailStore};
 use serde_json::{Map, Value, json};
@@ -60,6 +60,13 @@ pub enum Need {
     Event(Box<CalendarEvent>),
     /// Ask the person whether this message may be sent.
     Send(Box<Written>),
+    /// Ask the person whether the invitation in this file may be answered so.
+    Answer { file: i64, answer: Rsvp },
+    /// Ask the person whether this event may be changed so.
+    Move {
+        before: Box<CalendarEvent>,
+        after: Box<CalendarEvent>,
+    },
 }
 
 /// A message that an agent has written.
@@ -77,7 +84,7 @@ pub enum Got {
     /// The text is in the store now, if it could be had.
     Text,
     Events(Vec<CalendarEvent>),
-    /// What became of a written message or a new event, and what the agent should know about that.
+    /// What became of a written message, an answer or an event, and what the agent should know about that.
     Written {
         state: &'static str,
         note: Option<String>,
