@@ -519,6 +519,11 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "kopie robocze",
                 "borradores",
                 "bozze",
+                "concepten",
+                "rascunhos",
+                "koncepty",
+                "rozepsané",
+                "utkast",
             ][..],
         ),
         (
@@ -535,6 +540,11 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "wysłane",
                 "enviados",
                 "posta inviata",
+                "verzonden",
+                "enviadas",
+                "odeslaná pošta",
+                "odeslané",
+                "skickat",
             ],
         ),
         (
@@ -548,6 +558,7 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "спам",
                 "небажана пошта",
                 "pourriels",
+                "skräp",
             ],
         ),
         (
@@ -565,6 +576,12 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "kosz",
                 "papelera",
                 "cestino",
+                "prullenbak",
+                "lixo",
+                "lixeira",
+                "koš",
+                "papperskorgen",
+                "papperskorg",
             ],
         ),
         (
@@ -576,6 +593,10 @@ fn guess_roles(folders: &mut [Mailbox], names: &[Name]) {
                 "архів",
                 "archiwum",
                 "archivi",
+                "archieven",
+                "arquivo",
+                "arquivamento",
+                "arkiv",
             ],
         ),
     ] {
@@ -778,6 +799,12 @@ mod tests {
         );
 
         for names in [
+            ["Concepten", "Verzonden", "Spam", "Prullenbak", "Archieven"],
+            ["Rascunhos", "Enviadas", "Spam", "INBOX.Lixo", "Arquivo"],
+            ["Rascunhos", "Enviados", "Spam", "Lixeira", "Arquivamento"],
+            ["Koncepty", "Odeslaná pošta", "Spam", "Koš", "Archiv"],
+            ["Rozepsané", "Odeslané", "Spam", "INBOX/Koš", "Archiv"],
+            ["Utkast", "Skickat", "Skräp", "Papperskorgen", "Arkiv"],
             [
                 "INBOX.Brouillons",
                 "Envoyés",
