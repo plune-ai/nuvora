@@ -210,7 +210,7 @@
   // The rule stays for the second launch.
   async function sortMail() {
     row('Design review').querySelector('[aria-label="Mark as unread"]').click()
-    await until('the unread message', () =>
+    await until('the message to be unread for the rule', () =>
       row('Design review').querySelector('[aria-label="Mark as read"]')
     )
     await openTab('Rules')
