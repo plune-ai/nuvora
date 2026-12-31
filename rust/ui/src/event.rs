@@ -520,7 +520,7 @@ pub fn Editor(
     let reminders = REMINDERS
         .iter()
         .map(|(minutes, label)| (*minutes, (*label).to_owned()))
-        .chain(other.map(|minutes| (minutes, format!("{minutes} minutes before"))))
+        .chain(other.map(|minutes| (minutes, format::before_start(minutes))))
         .map(move |(minutes, label)| {
             view! {
                 <option value=minutes selected=before == Some(minutes)>

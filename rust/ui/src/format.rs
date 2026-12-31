@@ -283,23 +283,26 @@ pub fn is_past(event: &CalendarEvent, now: i64) -> bool {
     event.end.max(event.start) < now
 }
 
-/// `At start`, `15 min before`, `1 hour before`, `2 days before`. Nothing reminds of an event that is
-/// cancelled or declined.
+/// Nothing reminds of an event that is cancelled or declined.
 pub fn reminder(event: &CalendarEvent) -> Option<String> {
     if event.cancelled || event.answer == Some(Rsvp::Declined) {
         return None;
     }
-    let minutes = (event.start - event.remind_at?) / 60_000;
+    Some(before_start((event.start - event.remind_at?) / 60_000))
+}
+
+/// `At start`, `15 min before`, `1 hour before`, `2 days before`.
+pub fn before_start(minutes: i64) -> String {
     if minutes <= 0 {
-        return Some("At start".into());
+        return "At start".into();
     }
     let units = [("week", 7 * 24 * 60), ("day", 24 * 60), ("hour", 60)];
     let whole = units.iter().find(|(_, length)| minutes % length == 0);
-    Some(match whole {
+    match whole {
         Some((unit, length)) if minutes == *length => format!("1 {unit} before"),
         Some((unit, length)) => format!("{} {unit}s before", minutes / length),
         None => format!("{minutes} min before"),
-    })
+    }
 }
 
 /// `820 B`, `4.2 KB`, `13 MB`.
@@ -596,6 +599,10 @@ mod tests {
         assert_eq!(name(local(2026, 11, 23, 101)), "Tomorrow");
         assert_eq!(name(local(2026, 11, 29, 107)), "Tuesday, 29 Dec");
         assert_eq!(name(local(2027, 0, 5, 114)), "Tuesday, 5 Jan 2027");
+        assert_eq!(
+            [1440, 2880].map(before_start),
+            ["1 day before", "2 days before"]
+        );
         let text = |minutes: i64| {
             reminder(&CalendarEvent {
                 start: 0,
