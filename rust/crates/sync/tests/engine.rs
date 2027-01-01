@@ -2213,6 +2213,14 @@ async fn a_calendar_server_is_found_shown_and_forgotten_with_its_password() {
         ..EventRecord::default()
     };
     engine.store(|store| store.save_event(&known)).unwrap();
+    // A calendar that was deleted on the server does not take the others along.
+    let mut stale = server.clone();
+    let mut gone = stale.calendars[0].clone();
+    gone.url = format!("{url}/me/home/gone/");
+    stale.calendars.insert(0, gone);
+    engine
+        .store(|store| store.save_calendar_server(&stale))
+        .unwrap();
     let events = engine.server_events(server.id, at(0, 0), at(30, 0)).await;
     let events = events.unwrap();
     assert_eq!(events.len(), 1);

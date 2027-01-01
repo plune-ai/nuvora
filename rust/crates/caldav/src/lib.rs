@@ -28,6 +28,8 @@ pub enum Error {
     /// The server sends the password to a server that has nothing to do with it.
     Elsewhere,
     NoCalendars,
+    /// This calendar is not on the server any more.
+    Gone,
     /// The person may look at this calendar, but not change it.
     ReadOnly,
     TooLarge,
@@ -47,6 +49,7 @@ impl fmt::Display for Error {
                 "The server points to another server. Nuvora did not send the password there."
             }
             Self::NoCalendars => "There are no calendars at this address.",
+            Self::Gone => "This calendar is no longer on the server.",
             Self::ReadOnly => "The server does not let you change this calendar.",
             Self::TooLarge => "The calendar server sent too much.",
             Self::Incomplete => "The calendar server did not send everything.",
@@ -242,6 +245,9 @@ impl Server {
                 StatusCode::TOO_MANY_REQUESTS => return Err(Error::Network),
                 status if status.is_server_error() && status != StatusCode::NOT_IMPLEMENTED => {
                     return Err(Error::Network);
+                }
+                StatusCode::NOT_FOUND | StatusCode::GONE if method.as_str() == "REPORT" => {
+                    return Err(Error::Gone);
                 }
                 _ => return Ok(None),
             }

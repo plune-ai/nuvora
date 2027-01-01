@@ -121,7 +121,12 @@ impl Engine {
         let (start, end) = (moment(from), moment(to));
         let mut found = Vec::new();
         for calendar in &known.calendars {
-            for file in server.events(&calendar.url, &start, &end).await? {
+            let files = match server.events(&calendar.url, &start, &end).await {
+                // Deleted there since the server was added: the others are still good.
+                Err(Error::Gone) => continue,
+                files => files?,
+            };
+            for file in files {
                 found.extend(read(&file, from, to).into_iter().map(|(uid, event)| {
                     let source = Some(EventSource {
                         calendar: OnlineCalendar::CalDav,
