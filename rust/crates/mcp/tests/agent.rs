@@ -770,6 +770,17 @@ fn an_agent_writes_drafts_and_asks_to_send() {
         ("a name", new("bob@example.test <eve@example.test>")),
         ("two", new("bob@example.test,eve@example.test")),
         ("a line", new("bob@example.test\nBcc:eve@example.test")),
+        ("turned", new("bob\u{202e}moc@example.test")),
+        ("not drawn", new("bob\u{200b}@example.test")),
+        ("joined", new("bob\u{200d}@example.test")),
+        (
+            "a hidden word",
+            json!({ "to": ["a@b.c"], "text": "Hi\u{e0041}", "subject": "x" }),
+        ),
+        (
+            "a turned subject",
+            json!({ "to": ["a@b.c"], "text": "x", "subject": "a\u{202e}b" }),
+        ),
         ("nobody", json!({ "to": [], "text": "x", "subject": "x" })),
         (
             "no subject",
@@ -791,4 +802,13 @@ fn an_agent_writes_drafts_and_asks_to_send() {
     ] {
         assert!(agent.call("send_message", given).is_err(), "{to}");
     }
+    // A family, a heart, Persian and an address in Ukrainian.
+    let text = "👨\u{200d}👩\u{200d}👧 ❤\u{fe0f}\n\tمی\u{200c}خواهم";
+    let given = json!({ "account": format!("account-{account}"), "to": ["пошта@example.test"],
+        "text": text, "subject": "Привіт" });
+    let line = tool_line("send_message", &given);
+    assert!(matches!(
+        agent.line(&line, None),
+        Answer::Need(Need::Send(_))
+    ));
 }
