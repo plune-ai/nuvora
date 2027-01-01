@@ -416,6 +416,8 @@ pub async fn message_body(
         change_flags(&app, &mail, message_id, Some(true), None)?;
     }
     let body_html = message.html.as_deref().map(nuvora_mime::sanitize_html);
+    // Nothing is left of a body that only keeps the computer busy. Its text is shown.
+    let body_html = body_html.filter(|html| !html.is_empty());
     Ok(MessageBody {
         id: message_id,
         trackers: body_html

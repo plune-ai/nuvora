@@ -10,9 +10,13 @@ use jiff::{ToSpan, civil::DateTime, tz::TimeZone};
 use nuvora_core::{Address, view::Rsvp};
 use rule::Rule;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use zone::{civil, instant, zone};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
+/// Dates of one event that were changed one by one. More is a try to keep the computer busy: it
+/// would be a change on every day for 27 years.
+const MOST_CHANGES: usize = 10_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Status {
@@ -108,13 +112,12 @@ impl Series {
                 change: Some(change),
             })
         });
-        let gone = |at: &DateTime| {
-            self.excluded.contains(at) || self.changed.iter().any(|change| change.at == *at)
-        };
+        let changes = self.changed.iter().map(|change| change.at);
+        let gone: HashSet<_> = self.excluded.iter().copied().chain(changes).collect();
         let mut starts = civil(to, &zone)
             .map(|last| self.starts(last, &zone))
             .unwrap_or_default();
-        starts.retain(|start| !gone(start));
+        starts.retain(|start| !gone.contains(start));
         let regular = starts.into_iter().filter_map(|at| {
             let start = instant(at, &zone)?;
             let end = match self.all_day {
@@ -168,17 +171,17 @@ impl Series {
 
     /// Put a changed date in, in place of an older version of it.
     pub fn set(&mut self, mut change: Change) {
-        let known = self.changed.iter().position(|old| old.at == change.at);
-        if let Some(known) = known {
-            let old = self.changed.swap_remove(known);
-            if old.sequence > change.sequence {
-                change = old;
-            } else {
-                change.answer = change.answer.or(old.answer);
+        match self.changed.binary_search_by_key(&change.at, |old| old.at) {
+            Ok(known) => {
+                let old = &mut self.changed[known];
+                if old.sequence <= change.sequence {
+                    change.answer = change.answer.or(old.answer);
+                    *old = change;
+                }
             }
+            Err(place) if self.changed.len() < MOST_CHANGES => self.changed.insert(place, change),
+            Err(_) => {}
         }
-        self.changed.push(change);
-        self.changed.sort_by_key(|change| change.at);
     }
 
     /// The changes of `other` on the clock of this series.

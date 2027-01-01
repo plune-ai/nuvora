@@ -96,8 +96,8 @@ pub fn parse_vcards(raw: &[u8]) -> (Vec<Card>, usize) {
                 );
             }
             "EMAIL" => {
-                let email = value.trim();
-                let email = without_scheme(email, "mailto:");
+                let email = split(value.trim(), None).concat();
+                let email = without_scheme(&email, "mailto:");
                 let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;".contains(c);
                 if email.contains('@') && !email.contains(bad) {
                     emails.push(email.to_owned());
@@ -232,6 +232,47 @@ fn decode(value: &[u8], parameters: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing may panic, whatever the bytes are, and what is written can be read again.
+    #[test]
+    fn a_file_with_wrong_bytes_does_no_harm() {
+        let whole = "BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=KOI8-R;ENCODING=QUOTED-PRINTABLE:=D0=\r\n\
+            =9A;Ann;;;\r\nitem1.EMAIL;TYPE=\"a:b\":mailto:ann@example.test\r\nitem1.X-ABLabel:Work\r\n\
+            TEL;CELL:tel:+1\r\nCATEGORIES:A\\,b,c\r\nNOTE:one\r\n  two\r\nEND:VCARD\r\n"
+            .repeat(2);
+        let good = b"=:;,.\"\\\r\n \t9A\xff\xd0";
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut read = 0;
+        for _ in 0..3000 {
+            let mut bytes = whole.clone().into_bytes();
+            for _ in 0..4 {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let place = state as usize % bytes.len();
+                bytes[place] = good[(state >> 32) as usize % good.len()];
+            }
+            let (cards, _) = parse_vcards(&bytes);
+            let (again, _) = parse_vcards(write_vcards(&cards).as_bytes());
+            let people = |cards: &[Card]| cards.iter().map(|card| card.email.clone()).collect();
+            let (before, after): (Vec<_>, Vec<_>) = (people(&cards), people(&again));
+            assert_eq!(before, after, "{}", write_vcards(&cards));
+            read += cards.len();
+        }
+        assert!(read > 3000, "{read}");
+    }
+
+    /// Each line that goes on made the parser read the whole head again.
+    #[test]
+    fn a_long_head_does_not_keep_the_computer_busy() {
+        let start = std::time::Instant::now();
+        let head = format!("X;ENCODING=QUOTED-PRINTABLE;Y={}:=\n", "a".repeat(300_000));
+        assert_eq!(
+            lines((head + &"x=\n".repeat(30_000)).as_bytes()).len(),
+            30_002
+        );
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
 
     #[test]
     fn cards_of_every_version_are_read() {

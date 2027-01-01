@@ -24,7 +24,9 @@ pub fn lines(raw: &[u8]) -> Vec<Vec<u8>> {
     lines
 }
 
+/// Asked again for each line that goes on, so it looks only at a head of a usual length.
 fn is_quoted(line: &[u8]) -> bool {
+    let line = &line[..line.len().min(1000)];
     let head = &line[..value_start(line).unwrap_or(0)];
     let head = String::from_utf8_lossy(head).to_uppercase();
     head.contains("QUOTED-PRINTABLE")

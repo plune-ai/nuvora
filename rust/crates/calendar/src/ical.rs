@@ -216,8 +216,14 @@ pub fn parse(raw: &[u8]) -> Calendar {
                 None => calendar.events.extend(whole(event, &zones)),
             }
         }
+        let mut known = HashMap::new();
+        for (place, event) in calendar.events.iter().enumerate() {
+            if let Some(uid) = event.uid.clone() {
+                known.entry(uid).or_insert(place);
+            }
+        }
         for (date, event) in changes {
-            let _ = change(date, event, &zones, &mut calendar.events);
+            let _ = change(date, event, &zones, &mut calendar.events, &mut known);
         }
     }
     calendar
@@ -326,13 +332,12 @@ fn change(
     event: &Component,
     zones: &Zones,
     events: &mut Vec<Event>,
+    places: &mut HashMap<String, usize>,
 ) -> Option<()> {
     let date = moments(date, zones).into_iter().next()?;
     let alone = whole(event, zones)?;
-    let known = events
-        .iter_mut()
-        .find(|known| known.uid.is_some() && known.uid == alone.uid);
-    if let Some(known) = known {
+    let place = alone.uid.as_ref().and_then(|uid| places.get(uid));
+    if let Some(known) = place.and_then(|place| events.get_mut(*place)) {
         if let Some(series) = &mut known.series {
             let change = as_change(&alone, &date, series.zone.as_deref())?;
             series.set(change);
@@ -341,6 +346,9 @@ fn change(
     }
     let zone = date.zone.clone();
     let change = as_change(&alone, &date, zone.as_deref())?;
+    if let Some(uid) = alone.uid.clone() {
+        places.insert(uid, events.len());
+    }
     events.push(Event {
         series: Some(Series {
             all_day: date.whole_day,

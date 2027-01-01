@@ -373,6 +373,80 @@ fn damaged_and_hostile_files_do_no_harm() {
     );
 }
 
+/// Nothing may panic, whatever the bytes are.
+#[test]
+fn a_file_with_wrong_bytes_does_no_harm() {
+    let moved = moved(1, 12);
+    let whole = format!(
+        "BEGIN:VCALENDAR\nMETHOD:REQUEST\n{OUTLOOK}{WEEKLY}\n{moved}\nBEGIN:VEVENT\nUID:z\n\
+         DTSTART;TZID=FLE Standard Time:20261224T090000\nDURATION:P1DT2H\n\
+         RRULE:FREQ=MONTHLY;INTERVAL=2;BYDAY=-1FR,2MO;BYSETPOS=-1;COUNT=9;UNTIL=20290101T000000Z\n\
+         RDATE;VALUE=PERIOD:20261226T090000Z/PT1H\nEXDATE:20261224\n\
+         ORGANIZER;CN=\"Ann\":mailto:ann@example.test\nEND:VEVENT\nEND:VCALENDAR"
+    );
+    let good = b"0123456789-+;:=,/TZPDWHM\"\n\\ \xff\xd0";
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut read = 0;
+    for _ in 0..3000 {
+        let mut bytes = whole.clone().into_bytes();
+        for _ in 0..4 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let place = state as usize % bytes.len();
+            // Letters that mean something here get deeper than any byte.
+            bytes[place] = good[(state >> 32) as usize % good.len()];
+        }
+        for event in parse(&bytes).events {
+            let Some(mut series) = event.series else {
+                continue;
+            };
+            read += 1;
+            let known = Series::read(&series.write()).unwrap();
+            assert_eq!(known, series);
+            series.replaces(&known);
+            series.between(at("2026-12-01T00:00Z"), at("2027-03-01T00:00Z"));
+            series.next_after(at("2026-12-01T00:00Z"), 0);
+            series.describe();
+        }
+    }
+    assert!(read > 1000, "{read}");
+}
+
+/// One letter can carry such a file. Each of these took from several seconds to minutes.
+#[test]
+fn a_file_cannot_keep_the_computer_busy() {
+    let day = |n: i32| {
+        let day = date(1950, 1, 1).checked_add(n.days()).unwrap();
+        day.strftime("%Y%m%dT090000").to_string()
+    };
+    let start = std::time::Instant::now();
+    let daily = "BEGIN:VEVENT\nUID:w\nDTSTART:19500101T090000\nRRULE:FREQ=DAILY\n";
+    let excluded: String = (0..20_000)
+        .map(|n| format!("EXDATE:{}\n", day(n)))
+        .collect();
+    // The last date comes first, so each one has to go in front of the others.
+    let changed = (0..20_000).rev().map(|n| {
+        let day = day(n);
+        format!("BEGIN:VEVENT\nUID:w\nRECURRENCE-ID:{day}\nDTSTART:{day}\nEND:VEVENT\n")
+    });
+    let changed: String = changed.collect();
+    let single = changed.replace("UID:w", "UID:");
+    let single: String = (single.split("UID:").enumerate())
+        .map(|(n, part)| format!("{part}UID:{n}"))
+        .collect();
+    let calendar = file(
+        "REQUEST",
+        &format!("{daily}{excluded}END:VEVENT\n{changed}{single}"),
+    );
+    assert_eq!(calendar.events.len(), 20_001);
+    let series = calendar.events[0].series.clone().unwrap();
+    assert_eq!(series.changed.len(), MOST_CHANGES);
+    series.clone().replaces(&series);
+    series.between(at("2026-12-01T00:00Z"), at("2026-12-09T00:00Z"));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
 #[test]
 fn a_reminder_says_when() {
     let here = TimeZone::system();
