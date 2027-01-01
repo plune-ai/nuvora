@@ -735,6 +735,37 @@ async fn a_body_opens_once_from_the_server_and_then_from_disk() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_copy_in_sent_does_not_stop_new_mail() {
+    let world = World::new().await;
+    world.imap.state().add_folder("Sent", "\\Sent");
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    // A full mailbox, for one.
+    world.imap.state().refuse = Some("APPEND");
+    assert_eq!(
+        engine.send(account, draft("first")).await.unwrap(),
+        SendResult::Sent
+    );
+    world.imap.state().deliver("INBOX", mail("new"));
+    engine.sync(account);
+    until("the new message is here", || {
+        subjects(&engine, account, "INBOX") == ["new"]
+    })
+    .await;
+
+    // The copy waits, and is filed once the server takes it.
+    world.imap.state().refuse = None;
+    engine.sync(account);
+    until("the message is filed", || {
+        subjects(&engine, account, "Sent") == ["first"]
+    })
+    .await;
+    assert_eq!(world.smtp.state().accepted.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sent_mail_goes_out_once_and_is_filed() {
     let world = World::new().await;
     world.imap.state().add_folder("Sent", "\\Sent");

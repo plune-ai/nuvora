@@ -3,7 +3,7 @@
 
 use crate::{Engine, Event, Failure, Result, reader::sender};
 use nuvora_core::{ComposedMessage, FolderRole, view::UnsentSend};
-use nuvora_imap::ImapClient;
+use nuvora_imap::{Error as ImapError, ImapClient};
 use nuvora_smtp::{Delivery, Outgoing};
 use nuvora_store::{AccountSettings, DeliveryOutcome, QueuedSend, SendClaim, StoreError};
 use std::{
@@ -312,7 +312,9 @@ impl Engine {
         }
     }
 
-    /// Put delivered messages into the Sent folder, then drop them from the queue.
+    /// Put delivered messages into the Sent folder, then drop them from the queue. A copy that the
+    /// server refuses (a full mailbox, a folder that is gone) waits for the next pass: it must not
+    /// keep new mail from coming in.
     // ponytail: a crash between the copy and the delete stores a second copy in Sent; look the
     // Message-ID up there first if that ever happens to someone.
     pub(crate) async fn copy_to_sent(
@@ -322,15 +324,32 @@ impl Engine {
     ) -> Result<()> {
         // Gmail and Outlook file sent mail themselves.
         let automatic = matches!(account.provider.as_str(), "gmail" | "outlook");
+        let mut refused = 0;
         for send in self.store(|store| store.delivered_sends(account.id))? {
             let folder =
                 self.store(|store| store.folder_with_role(account.id, FolderRole::Sent))?;
             if !automatic && let Some(folder) = folder {
                 // A file that was attached may be gone by now; the message itself was sent.
                 if let Ok(outgoing) = nuvora_smtp::compose(&sender(account), &send.message).await {
-                    client
-                        .append(&folder.name, "(\\Seen)", &outgoing.raw)
-                        .await?;
+                    let copied = client.append(&folder.name, "(\\Seen)", &outgoing.raw).await;
+                    match copied {
+                        Ok(()) => {}
+                        Err(error @ (ImapError::Network(_) | ImapError::Auth)) => {
+                            return Err(error.into());
+                        }
+                        Err(_) => {
+                            // The server may still wait for the text of the message, and would
+                            // take the next command for it: go on with a new connection.
+                            *client = self.connect(account).await?;
+                            refused += 1;
+                            // ponytail: three messages that are never taken hold up the copies
+                            // after them; count the attempts of each if that ever happens.
+                            if refused == 3 {
+                                break;
+                            }
+                            continue;
+                        }
+                    }
                 }
             }
             // After the copy, which may need the files of the draft.
