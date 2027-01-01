@@ -564,7 +564,27 @@ struct Letter {
     account: Option<String>,
 }
 
+/// What is not drawn, or turns the text around it. The person decides by what they see.
+fn unseen(letter: char) -> bool {
+    matches!(
+        letter,
+        '\u{200b}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+            | '\u{e0000}'..='\u{e0fff}'
+    ) || letter.is_control() && !letter.is_whitespace()
+}
+
 fn written(store: &MailStore, accounts: &[i64], given: Letter) -> Answer<Written> {
+    for (name, text) in [
+        ("text", Some(&given.text)),
+        ("subject", given.subject.as_ref()),
+    ] {
+        if let Some(wrong) = text.and_then(|text| text.chars().find(|one| unseen(*one))) {
+            let wrong = wrong.escape_unicode();
+            return Err(format!(
+                "The {name} has {wrong}, which nobody can see. Leave it out."
+            ));
+        }
+    }
     if given.text.chars().count() > LETTER {
         return Err(format!("The text may have {LETTER} letters."));
     }
@@ -574,7 +594,16 @@ fn written(store: &MailStore, accounts: &[i64], given: Letter) -> Answer<Written
     // A name could say another address than the one the message goes to.
     let bare = |address: &String| {
         let odd = |letter: char| {
-            letter.is_whitespace() || letter.is_control() || "<>,;\"".contains(letter)
+            // The last ones have a place in a text, to join letters, but not here.
+            let joins = matches!(
+                letter,
+                '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{200c}'..='\u{200f}'
+            ) || matches!(letter, '\u{180b}'..='\u{180f}' | '\u{fe00}'..='\u{fe0f}');
+            letter.is_whitespace()
+                || letter.is_control()
+                || unseen(letter)
+                || joins
+                || "<>,;\"".contains(letter)
         };
         address.contains('@') && !address.contains(odd)
     };
