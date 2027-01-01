@@ -105,7 +105,11 @@ async fn reads_envelopes_flags_and_attachments() {
     assert!(opened.highest_modseq.is_some());
     assert_eq!(client.uids().await.unwrap(), [1, 2]);
 
-    let page = client.envelopes(&[2, 1, 77]).await.unwrap();
+    let mut page = Vec::new();
+    client
+        .envelopes(&[2, 1, 77], true, &mut page)
+        .await
+        .unwrap();
     assert_eq!(page.len(), 2);
     assert_eq!(page[0].headers.subject.as_deref(), Some("one"));
     assert!(page[0].headers.date.is_some(), "falls back to INTERNALDATE");
