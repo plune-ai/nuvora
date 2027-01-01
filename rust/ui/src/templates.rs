@@ -55,6 +55,25 @@ fn recipient(to: &str, contacts: &[Contact]) -> Option<String> {
     (!name.is_empty() && !name.contains('@')).then_some(name)
 }
 
+/// The words a name may begin with, which are not the name itself.
+const TITLES: [&str; 17] = [
+    "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "engr", "chief", "sir", "madam", "rev",
+    "pastor", "imam", "alhaji", "alhaja", "hon",
+];
+
+fn is_title(word: &str) -> bool {
+    let word = word.trim_end_matches('.').to_ascii_lowercase();
+    TITLES.contains(&word.as_str())
+}
+
+/// The words that join two people named together, as in `Mr. and Mrs. Lee`.
+fn is_joiner(word: &str) -> bool {
+    matches!(
+        word.trim_end_matches('.').to_ascii_lowercase().as_str(),
+        "and" | "&"
+    )
+}
+
 /// What to call somebody by. `Lee, Bo` has the family name first. A comma after several words can be
 /// before a title or a kind of company too, and then only a person knows.
 fn first_name(full: &str) -> Option<&str> {
@@ -62,8 +81,22 @@ fn first_name(full: &str) -> Option<&str> {
         Some((family, rest)) => (family.trim(), rest),
         None => ("", full),
     };
-    let name = rest.split_whitespace().next();
-    name.filter(|_| !family.contains(char::is_whitespace))
+    if family.contains(char::is_whitespace) {
+        return None;
+    }
+    let mut words = rest.split_whitespace();
+    let mut name = words.next()?;
+    let mut skipped = false;
+    while is_title(name) || (skipped && is_joiner(name)) {
+        skipped = true;
+        name = words.next()?;
+    }
+    // A title and a family name alone ("Dr. Lee", "Mr. and Mrs. Lee") leave the first name unknown,
+    // as with no title.
+    if skipped && family.is_empty() && words.next().is_none() {
+        return None;
+    }
+    Some(name)
 }
 
 impl Draft {
@@ -415,6 +448,28 @@ mod tests {
             ("Коваль, Олена Іванівна", Some("Олена")),
             ("John Doe, Jr.", None),
             ("Example,", None),
+            ("Dr. Ann Lee", Some("Ann")),
+            ("Dr. Lee", None),
+            ("Mr. Bo Lee", Some("Bo")),
+            ("Mrs Ola", None),
+            ("Ms. Ada Nwosu", Some("Ada")),
+            ("Miss Chi Obi", Some("Chi")),
+            ("Mx. Sam Dee", Some("Sam")),
+            ("Prof. Ada Obi", Some("Ada")),
+            ("Engr. Emeka Obi", Some("Emeka")),
+            ("Chief Bola Obi", Some("Bola")),
+            ("Sir Kemi Obi", Some("Kemi")),
+            ("Madam Ngozi Obi", Some("Ngozi")),
+            ("Rev. John Obi", Some("John")),
+            ("Pastor Grace Obi", Some("Grace")),
+            ("Imam Musa Obi", Some("Musa")),
+            ("Alhaji Bello Obi", Some("Bello")),
+            ("Alhaja Titi Obi", Some("Titi")),
+            ("Hon. Ruth Obi", Some("Ruth")),
+            // Two people named together, or a title and a conjunction, leave no first name to find.
+            ("Mr. & Mrs. Lee", None),
+            ("Mr. and Mrs. Lee", None),
+            ("Mr. and Mrs. Bo Lee", Some("Bo")),
         ] {
             assert_eq!(first_name(full), first, "{full}");
         }
