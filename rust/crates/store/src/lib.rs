@@ -173,6 +173,10 @@ impl From<rusqlite::Error> for StoreError {
 
 pub struct MailStore {
     db: Connection,
+    /// The highest number a message has had since the profile was opened. SQLite would give the
+    /// number of a deleted message to the next one, and a window, a download or a click that
+    /// still means the old message would reach the new one.
+    last_message: i64,
 }
 
 impl MailStore {
@@ -182,7 +186,10 @@ impl MailStore {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         db.pragma_update(None, "query_only", true)?;
         check_history(&db)?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            last_message: 0,
+        })
     }
 }
 
@@ -227,7 +234,10 @@ pub fn verify_shipped_schema() -> Result<usize, StoreError> {
 fn fixture(mut db: Connection) -> Result<MailStore, StoreError> {
     db.pragma_update(None, "foreign_keys", true)?;
     profile::migrate(&mut db)?;
-    Ok(MailStore { db })
+    Ok(MailStore {
+        db,
+        last_message: 0,
+    })
 }
 
 #[cfg(test)]

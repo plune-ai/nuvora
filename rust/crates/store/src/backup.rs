@@ -138,7 +138,7 @@ fn prepare(copy: &Path, staged: &Path, profile: &Path) -> Result<(), BackupError
         return Err(BackupError::NoDatabase);
     }
     drop(db);
-    let MailStore { mut db } = MailStore::open_profile(copy)?;
+    let MailStore { mut db, .. } = MailStore::open_profile(copy)?;
     let tx = db.transaction()?;
     // What waited to be sent then may have been sent since. A person decides.
     tx.execute(

@@ -21,7 +21,9 @@ impl MailStore {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut db)?;
-        Ok(Self { db })
+        let sql = "SELECT coalesce(max(id), 0) FROM messages";
+        let last_message = db.query_row(sql, [], |row| row.get(0))?;
+        Ok(Self { db, last_message })
     }
 }
 

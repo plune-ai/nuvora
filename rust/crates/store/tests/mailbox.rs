@@ -156,6 +156,26 @@ fn an_incremental_pass_applies_flags_arrivals_and_removals_together() {
 }
 
 #[test]
+fn a_new_message_never_gets_the_number_of_one_that_is_gone() {
+    let mut store = MailStore::in_memory().unwrap();
+    let account = account(&store, "me@example.test");
+    let folder = swept(&mut store, account, "INBOX", &[1]);
+    let old = store.list_folder(folder.id, ALL).unwrap()[0].id;
+    // The newest message was deleted elsewhere while somebody has it open here.
+    let arrived = store
+        .save_changes(&folder, &[], &[envelope(2, "New")], &[1], state(7, 3))
+        .unwrap();
+    assert_ne!(arrived, [old]);
+    let body = Body {
+        text: Some("the old text".into()),
+        ..Body::default()
+    };
+    store.save_body(old, &body, &[]).unwrap();
+    let new = store.message(arrived[0]).unwrap().unwrap();
+    assert_eq!((new.text, new.fetched), (None, false));
+}
+
+#[test]
 fn a_flag_change_is_local_at_once_and_queues_only_the_difference() {
     let mut store = MailStore::in_memory().unwrap();
     let account = account(&store, "me@example.test");
