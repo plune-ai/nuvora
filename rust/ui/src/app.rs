@@ -560,11 +560,13 @@ pub fn App() -> impl IntoView {
             && mail.window.get() == Window::Closed
             && mail.composing.with(Option::is_none)
     });
-    let content = move || match none.get() {
-        _ if alone.is_some() => view! { <Alone mail /> }.into_any(),
-        None => ().into_any(),
-        Some(true) => view! { <Welcome mail theme /> }.into_any(),
-        Some(false) => view! {
+    let content = move || match alone.is_none().then(|| none.get()) {
+        // It does not wait for the accounts: when they came, it would be built again, and mark its
+        // message as read again.
+        None => view! { <Alone mail /> }.into_any(),
+        Some(None) => ().into_any(),
+        Some(Some(true)) => view! { <Welcome mail theme /> }.into_any(),
+        Some(Some(false)) => view! {
             <div class="inbox-shell">
                 <UpdateBar mail />
                 <Inbox mail />
