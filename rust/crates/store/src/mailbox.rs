@@ -161,7 +161,7 @@ impl MailStore {
         cursor: u32,
     ) -> Result<Vec<i64>, StoreError> {
         let tx = self.db.transaction()?;
-        let ids = save_envelopes(&tx, folder, page)?;
+        let ids = save_envelopes(&tx, &mut self.last_message, folder, page)?;
         tx.execute(
             "UPDATE folders SET sync_cursor = ?2 WHERE id = ?1",
             params![folder.id, cursor],
@@ -219,7 +219,7 @@ impl MailStore {
                 delete.execute(params![folder.id, uid])?;
             }
         }
-        let ids = save_envelopes(&tx, folder, arrived)?;
+        let ids = save_envelopes(&tx, &mut self.last_message, folder, arrived)?;
         tx.execute(
             "UPDATE folders SET uid_next = ?2, highest_modseq = ?3 WHERE id = ?1",
             params![
@@ -270,7 +270,7 @@ impl MailStore {
         // An archive is not a pile of new mail.
         envelope.flags.seen = true;
         envelope.uid = 0;
-        let id = save_envelopes(&tx, &folder, &[envelope])?[0];
+        let id = save_envelopes(&tx, &mut self.last_message, &folder, &[envelope])?[0];
         tx.execute("UPDATE messages SET uid = NULL WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(Some(id))
@@ -364,14 +364,16 @@ fn folder_row(row: &Row<'_>) -> rusqlite::Result<FolderRecord> {
 
 fn save_envelopes(
     tx: &Transaction<'_>,
+    last: &mut i64,
     folder: &FolderRecord,
     page: &[Envelope],
 ) -> rusqlite::Result<Vec<i64>> {
     let mut upsert = tx.prepare(
         "INSERT INTO messages(account_id, folder_id, uid, message_id, in_reply_to, reference_ids,
              subject, from_name, from_address, to_addresses, date, seen, flagged, answered, deleted,
-             has_attachments, size, list_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+             has_attachments, size, list_id, id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+             (SELECT max(coalesce(max(id), 0), ?19) + 1 FROM messages))
          ON CONFLICT(folder_id, uid) DO UPDATE SET
              message_id = excluded.message_id, in_reply_to = excluded.in_reply_to,
              reference_ids = excluded.reference_ids, subject = excluded.subject,
@@ -406,9 +408,11 @@ fn save_envelopes(
                 envelope.attachments.iter().any(|part| !part.inline),
                 envelope.size,
                 headers.list_id,
+                *last,
             ],
             |row| row.get(0),
         )?;
+        *last = id.max(*last);
         // Nobody wants to be offered the address of a spammer.
         if folder.role.as_deref() != Some(FolderRole::Junk.as_str()) {
             save_contacts(
