@@ -20,6 +20,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{ChildStdin, ChildStdout},
+    runtime::Handle,
     time::timeout,
 };
 
@@ -138,10 +139,35 @@ impl Agent {
         text: &str,
         on_text: impl FnMut(&str),
     ) -> Result<(), Error> {
+        // Before `running`, so that the program is stopped first when nobody waits any more.
+        let mut left = Left(None);
         let mut running = Running::start(self)?;
-        let end = running.write(model, system, text, on_text).await;
+        let asking = running.write(model, system, text, on_text, |session| {
+            left.0 = session.map(|session| (self.clone(), session));
+        });
+        let end = asking.await;
         running.stop().await;
         end
+    }
+}
+
+/// A conversation with mail in it that the agent still has. The program was stopped in the middle
+/// of it and must not go on, so it is started once more, only to delete that.
+struct Left(Option<(Agent, Value)>);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        let (Some((agent, session)), Ok(runtime)) = (self.0.take(), Handle::try_current()) else {
+            return;
+        };
+        runtime.spawn(async move {
+            if let Ok(mut running) = Running::start(&agent) {
+                if running.hello().await.is_ok() {
+                    running.forget(&session).await;
+                }
+                running.stop().await;
+            }
+        });
     }
 }
 
@@ -225,9 +251,11 @@ impl Running {
         system: &str,
         text: &str,
         mut on_text: impl FnMut(&str),
+        mut left: impl FnMut(Option<Value>),
     ) -> Result<(), Error> {
         let session = self.session().await?;
         self.prepare(&session, model).await?;
+        left(self.deletes.then(|| session.clone()));
         let mut empty = true;
         let prompt = json!({
             "sessionId": session["sessionId"],
@@ -239,6 +267,7 @@ impl Running {
         });
         let end = end.await?;
         self.forget(&session).await;
+        left(None);
         match end["stopReason"].as_str() {
             Some("end_turn") if empty => Err(Error::Empty),
             Some("end_turn") => Ok(()),
@@ -248,7 +277,7 @@ impl Running {
         }
     }
 
-    async fn session(&mut self) -> Result<Value, Error> {
+    async fn hello(&mut self) -> Result<(), Error> {
         let hello = json!({
             "protocolVersion": VERSION,
             "clientCapabilities": {
@@ -262,6 +291,11 @@ impl Running {
             return Err(Error::Protocol);
         }
         self.deletes = hello["agentCapabilities"]["sessionCapabilities"]["delete"].is_object();
+        Ok(())
+    }
+
+    async fn session(&mut self) -> Result<Value, Error> {
+        self.hello().await?;
         let new = json!({ "cwd": self.folder.path(), "mcpServers": [] });
         let session = self.ask("session/new", new, |_| ()).await?;
         match session["sessionId"].is_string() {
