@@ -766,6 +766,42 @@ async fn a_refused_copy_in_sent_does_not_stop_new_mail() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_message_with_unreadable_parts_does_not_stop_the_others() {
+    let world = World::new().await;
+    // A name that is NIL is against the standard, and the parser of the library gives up on it.
+    let odd = "(\"APPLICATION\" \"PDF\" NIL NIL NIL \"BASE64\" 12 \
+               NIL (\"ATTACHMENT\" (\"FILENAME\" NIL)) NIL)";
+    let deliver = |subject: &str, odd: Option<&str>| {
+        let mut state = world.imap.state();
+        state.deliver("INBOX", mail(subject));
+        let message = state.folder("INBOX").messages.last_mut().unwrap();
+        message.structure = odd.map(Into::into);
+    };
+    deliver("a", None);
+    deliver("b", Some(odd));
+    deliver("c", None);
+    let engine = world.engine();
+    let mut events = engine.events();
+    let account = world.add(&engine, "me@example.test").await;
+    pass_over(&mut events, account).await;
+    let sorted = || {
+        let mut subjects = subjects(&engine, account, "INBOX");
+        subjects.sort();
+        subjects.concat()
+    };
+    until("the first mail is here", || sorted() == "abc").await;
+
+    // Mail that comes later, from a server that always answers like this.
+    for subject in ["d", "e", "f", "g", "h"] {
+        deliver(subject, Some(odd));
+    }
+    let before = world.imap.state().connections;
+    engine.sync(account);
+    until("the new mail is here", || sorted() == "abcdefgh").await;
+    assert!(world.imap.state().connections - before <= 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sent_mail_goes_out_once_and_is_filed() {
     let world = World::new().await;
     world.imap.state().add_folder("Sent", "\\Sent");

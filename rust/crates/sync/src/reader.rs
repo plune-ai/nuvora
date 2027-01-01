@@ -155,7 +155,9 @@ impl Engine {
             {
                 return Err(ImapError::Renumbered);
             }
-            client.envelopes(&[place.uid]).await
+            let mut page = Vec::new();
+            client.envelopes(&[place.uid], false, &mut page).await?;
+            Ok(page)
         })?;
         Ok(page.into_iter().next().map(|envelope| envelope.headers))
     }

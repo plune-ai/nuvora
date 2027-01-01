@@ -1,5 +1,5 @@
 use crate::{Engine, Event, Failure, Result, Signals, outbox::now};
-use nuvora_core::Mailbox;
+use nuvora_core::{Envelope, Mailbox};
 use nuvora_imap::{Error as ImapError, ImapClient, Opened};
 use nuvora_store::{AccountSettings, FolderRecord, FolderState, MailStore, Operation, StoreError};
 use std::{collections::HashSet, mem::take, sync::atomic::Ordering};
@@ -197,7 +197,7 @@ impl Engine {
         }
         let mut stored = 0;
         for page in uids.rchunks(PAGE) {
-            let mut envelopes = client.envelopes(page).await?;
+            let mut envelopes = self.envelopes(client, &folder, page).await?;
             self.store(|store| {
                 let busy = busy_uids(store, &folder)?;
                 envelopes.retain(|envelope| !busy.contains(&envelope.uid));
@@ -226,6 +226,45 @@ impl Engine {
         Ok(!signals.sweep.load(Ordering::Relaxed))
     }
 
+    /// Envelopes of a page of the open folder. A message whose parts the server describes in an
+    /// unreadable way comes without its files, which are found when it is opened. It must not
+    /// keep the other mail from coming in.
+    async fn envelopes(
+        &self,
+        client: &mut ImapClient,
+        folder: &FolderRecord,
+        page: &[u32],
+    ) -> Result<Vec<Envelope>> {
+        let mut read = Vec::with_capacity(page.len());
+        let mut left = page.to_vec();
+        left.sort_unstable();
+        let mut unreadable = 0;
+        loop {
+            // A server that always answers like this would cost a sign-in for every message.
+            let files = unreadable < 3;
+            match client.envelopes(&left, files, &mut read).await {
+                Err(ImapError::Protocol) if files => unreadable += 1,
+                result => {
+                    result?;
+                    return Ok(read);
+                }
+            }
+            // The connection is of no use after that. Servers answer in the order of the
+            // numbers, so the first message that is missing is the one.
+            *client = self.connect(&self.account(folder.account_id)?).await?;
+            let opened = client.examine(&folder.name).await?;
+            if folder.uid_validity != Some(opened.uid_validity) {
+                return Err(ImapError::Renumbered.into());
+            }
+            let known: HashSet<u32> = read.iter().map(|envelope| envelope.uid).collect();
+            left.retain(|uid| !known.contains(uid));
+            if !left.is_empty() {
+                let first = left.remove(0);
+                client.envelopes(&[first], false, &mut read).await?;
+            }
+        }
+    }
+
     /// The mail that came while the old mail of the folder is still on its way.
     async fn fetch_news(
         &self,
@@ -245,7 +284,7 @@ impl Engine {
             .collect();
         let mut arrived = Vec::new();
         for page in news.chunks(PAGE) {
-            let mut envelopes = client.envelopes(page).await?;
+            let mut envelopes = self.envelopes(client, folder, page).await?;
             let ids = self.store(|store| {
                 let busy = busy_uids(store, folder)?;
                 envelopes.retain(|envelope| !busy.contains(&envelope.uid));
@@ -280,7 +319,7 @@ impl Engine {
         let removed: Vec<u32> = local.difference(&server).copied().collect();
         let mut arrived = Vec::new();
         for page in missing.chunks(PAGE) {
-            arrived.extend(client.envelopes(page).await?);
+            arrived.extend(self.envelopes(client, folder, page).await?);
         }
         let first_new = folder.uid_next.unwrap_or(u32::MAX);
         let (any, ids) = self.store(|store| {

@@ -230,30 +230,39 @@ impl ImapClient {
         Ok(uids)
     }
 
-    /// Envelopes for a page of UIDs. Messages that vanished meanwhile are simply absent.
-    pub async fn envelopes(&mut self, uids: &[u32]) -> Result<Vec<Envelope>> {
+    /// Add the envelopes of these UIDs to `page`. Messages that vanished meanwhile are simply
+    /// absent. What was read before an error stays in `page`. The list of files is asked for only
+    /// with `files`: a server can describe the parts of a message in a way nobody can read.
+    pub async fn envelopes(
+        &mut self,
+        uids: &[u32],
+        files: bool,
+        page: &mut Vec<Envelope>,
+    ) -> Result<()> {
         if uids.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let labels = self.labels_item();
+        let structure = if files { " BODYSTRUCTURE" } else { "" };
         let query = format!(
-            "(UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE{labels} \
+            "(UID FLAGS INTERNALDATE RFC822.SIZE{structure}{labels} \
              BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])"
         );
-        let mut page = Vec::with_capacity(uids.len());
-        limited(COMMAND_TIMEOUT, async {
+        let known = page.len();
+        let result = limited(COMMAND_TIMEOUT, async {
             let mut stream = self.session.uid_fetch(uid_set(uids), query).await?;
             while let Some(message) = stream.next().await {
                 page.extend(envelope(&message?));
             }
             Ok::<_, ImapError>(())
         })
-        .await?;
+        .await;
         // A server may add unsolicited FETCH data for other messages; it is not an envelope.
-        page.retain(|message| {
+        let read = page.split_off(known);
+        page.extend(read.into_iter().filter(|message| {
             uids.binary_search(&message.uid).is_ok() || uids.contains(&message.uid)
-        });
-        Ok(page)
+        }));
+        result
     }
 
     fn labels_item(&self) -> &'static str {
