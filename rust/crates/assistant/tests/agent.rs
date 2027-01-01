@@ -75,9 +75,10 @@ fn the_agent_itself() {
         heard.push(match method.as_str() {
             "session/set_config_option" => format!("{method} {}", message["params"]["value"]),
             "answer" => format!("{method} {}", message["error"]["code"]),
+            "session/delete" => format!("{method} {}", message["params"]["sessionId"]),
             _ => method.clone(),
         });
-        if !more.is_empty() && play == "answer" {
+        if !more.is_empty() && play != "parent" {
             fs::write(&more, heard.join("\n")).unwrap();
         }
         match method.as_str() {
@@ -128,6 +129,7 @@ fn the_agent_itself() {
                         json!({ "sessionUpdate": "tool_call", "toolCallId": "1", "kind": "execute" }),
                     );
                 }
+                "waits" => chunk("One"),
                 "gone" => {
                     chunk("Half");
                     return;
@@ -163,8 +165,30 @@ async fn an_answer_comes_in_parts_and_nothing_stays_with_the_agent() {
     assert_eq!(
         heard.join("\n"),
         "initialize\nsession/new\nsession/set_config_option \"small\"\n\
-         session/set_config_option \"plan\"\nsession/prompt\nsession/delete"
+         session/set_config_option \"plan\"\nsession/prompt\nsession/delete \"s\""
     );
+}
+
+/// The one that was stopped does not hear it: it could go on with a tool.
+#[tokio::test]
+async fn a_stopped_agent_is_started_again_to_forget_the_mail() {
+    for play in ["tool", "gone", "waits"] {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("heard");
+        let agent = agent(play, file.to_str().unwrap());
+        let came = tokio::sync::Notify::new();
+        tokio::select! {
+            end = agent.write("", "", "", |_| came.notify_one()) => assert!(end.is_err(), "{play}"),
+            // The person stops it.
+            () = came.notified(), if play == "waits" => {}
+        }
+        let end = Instant::now() + Duration::from_secs(30);
+        let heard = || fs::read_to_string(&file).unwrap_or_default();
+        while heard() != "initialize\nsession/delete \"s\"" {
+            assert!(Instant::now() < end, "{play}: {}", heard());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
 }
 
 #[tokio::test]
