@@ -1,6 +1,11 @@
 use ammonia::{Builder, UrlRelative};
 use nuvora_core::view::Trackers;
-use std::{borrow::Cow, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    io::{self, Read},
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 /// Make a message body safe to hand to the interface: no scripts, forms, frames, event
 /// handlers or `javascript:` links. Layout markup and inline styles stay, because mail depends
@@ -8,8 +13,41 @@ use std::{borrow::Cow, sync::LazyLock};
 ///
 /// This is one of two layers. The reading pane also renders the result in a sandboxed frame
 /// with its own content policy.
+///
+/// Empty when the body takes longer than [`PATIENCE`]: then the text of the message is shown.
 pub fn sanitize_html(html: &str) -> String {
-    POLICY.clean(html).to_string()
+    clean_within(PATIENCE, html)
+}
+
+fn clean_within(patience: Duration, html: &str) -> String {
+    let body = Hurried {
+        rest: html.as_bytes(),
+        until: Instant::now() + patience,
+    };
+    let clean = POLICY.clean_from_reader(body);
+    clean.map(|clean| clean.to_string()).unwrap_or_default()
+}
+
+/// A usual body needs milliseconds, and one of several megabytes a second or two. Some hundred
+/// kilobytes of tags that are never closed would keep the computer busy for minutes and fill its
+/// memory.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// A body that fails to be read on when its time is over.
+struct Hurried<'a> {
+    rest: &'a [u8],
+    until: Instant,
+}
+
+impl Read for Hurried<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if Instant::now() > self.until {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        // One short tag can stand for thousands of elements, so the parser gets few at a time.
+        let few = buffer.len().min(64);
+        self.rest.read(&mut buffer[..few])
+    }
 }
 
 static POLICY: LazyLock<Builder<'static>> = LazyLock::new(|| {
@@ -138,7 +176,21 @@ fn hides(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_picture, sanitize_html, trackers};
+    use super::{clean_within, has_picture, sanitize_html, trackers};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_body_that_only_keeps_the_computer_busy_is_given_up() {
+        let fonts: String = (0..20_000).map(|n| format!("<font color={n}>")).collect();
+        for body in ["<div>".repeat(200_000), fonts + &"<p>".repeat(200_000)] {
+            let start = Instant::now();
+            assert_eq!(clean_within(Duration::from_millis(50), &body), "");
+            assert!(start.elapsed() < Duration::from_secs(20));
+        }
+        // Read in small pieces, and still whole.
+        let long = "<p>Привіт <b>усім</b> 😀</p>".repeat(500);
+        assert_eq!(sanitize_html(&long), long);
+    }
 
     #[test]
     fn a_logo_is_a_picture_and_an_empty_tag_is_not() {

@@ -39,6 +39,18 @@ struct Setup {
 /// The profile belongs to one process: two engines would send queued mail twice.
 struct ProfileLock(#[allow(dead_code)] File);
 
+/// The parser of IMAP answers calls itself for each part inside a part. With the usual 2 MB a
+/// message with some 350 levels would end the app, again at each start.
+// ponytail: about 5000 levels fit now. A limit inside the parser would be the whole answer.
+const STACK: usize = 32 * 1024 * 1024;
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(STACK)
+        .build()
+}
+
 fn main() {
     #[cfg(feature = "smoke")]
     if smoke::agent() {
@@ -49,6 +61,8 @@ fn main() {
         // At once: the thread that waits for a next line of the agent would hold the end up.
         std::process::exit(code);
     }
+    let runtime = runtime().expect("the runtime starts");
+    tauri::async_runtime::set(runtime.handle().clone());
     let builder = tauri::Builder::default();
     // A second start shows the window that is there, which may be hidden. Another profile is
     // another app, and so is the check.
@@ -323,4 +337,22 @@ fn legacy_theme_script(profile: &Path) -> Option<String> {
         _ => return None,
     };
     Some(format!("window.__NUVORA_LEGACY_THEME__ = '{theme}';"))
+}
+
+#[cfg(test)]
+mod tests {
+    /// How deep a function can call itself on a thread of the app.
+    #[test]
+    fn a_deeply_nested_message_fits_on_the_stack() {
+        fn deep(level: usize) -> usize {
+            let here = std::hint::black_box([level as u8; 1024]);
+            match level {
+                0 => 0,
+                _ => deep(level - 1) + usize::from(here[0] == level as u8),
+            }
+        }
+        let runtime = super::runtime().unwrap();
+        let task = runtime.spawn(async { deep(10_000) });
+        assert_eq!(runtime.block_on(task).unwrap(), 10_000);
+    }
 }

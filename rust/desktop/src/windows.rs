@@ -265,8 +265,9 @@ fn paper(message: StoredMessage, images: bool, zone: TimeZone) -> (String, Strin
         "default-src 'none'; img-src {images}; style-src 'unsafe-inline'; font-src data:; \
          form-action 'none'; base-uri 'none'"
     );
-    let body = match message.html.filter(|html| !html.trim().is_empty()) {
-        Some(html) => nuvora_mime::sanitize_html(&html),
+    let html = message.html.as_deref().map(nuvora_mime::sanitize_html);
+    let body = match html.filter(|html| !html.trim().is_empty()) {
+        Some(html) => html,
         None => format!("<pre>{}</pre>", escape(&message.text.unwrap_or_default())),
     };
     let subject = escape(heading(message.subject.as_deref()));
