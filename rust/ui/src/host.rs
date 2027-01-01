@@ -4,10 +4,10 @@ use nuvora_core::{
     ComposedMessage,
     view::{
         Agent, AppUpdate, Assistant, AssistantTask, AttachmentPreview, AttachmentSearchHit,
-        Autoconfig, CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, Imported,
-        InboxRow, Invitation, Lane, LogEntry, MailAccount, ManualAccount, MessageBody, Permission,
-        PickedFile, Question, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters, Settings,
-        Signature, Template, UnsentSend, WebApp,
+        Autoconfig, CalendarEvent, CalendarServer, Contact, DriveFile, FlagChanges, FoundAgent,
+        Imported, InboxRow, Invitation, Lane, LogEntry, MailAccount, ManualAccount, MessageBody,
+        Permission, PickedFile, Question, ReplyContext, Rsvp, Rule, RuleRun, SearchFilters,
+        Settings, Signature, Template, UnsentSend, WebApp,
     },
 };
 use serde::{
@@ -702,6 +702,10 @@ pub async fn save_assistant(assistant: Assistant) -> Answer<(Assistant, bool)> {
         ..Arguments::default()
     };
     call("save_assistant", arguments).await
+}
+
+pub async fn assistant_agents() -> Answer<Vec<FoundAgent>> {
+    call("assistant_agents", Arguments::default()).await
 }
 
 pub async fn assistant_models() -> Answer<Vec<String>> {

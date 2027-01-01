@@ -42,6 +42,7 @@ const HELP: [(&str, &[&str]); 6] = [
         "Assistant and agents",
         &[
             "The assistant sums up a conversation and helps with a reply. Settings → Assistant connects a language model.",
+            "The model can be online, on your own server, or in an agent that is installed on this computer, such as OpenCode or Gemini CLI. The agent uses your own sign-in, and it may only write.",
             "An agent is another program on this computer that may work with your mail. Settings → Agents lets one in and says what it may do.",
             "Nuvora asks you before an agent sends a message, answers an invitation or moves an event. Without your answer nothing happens.",
             "The log in Settings → Agents shows what agents did, and takes a change back.",

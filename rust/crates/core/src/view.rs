@@ -233,8 +233,31 @@ pub struct Assistant {
     pub provider: AssistantProvider,
     /// Of the person's own server.
     pub address: String,
-    /// Empty until one is chosen.
+    /// What starts the agent on this computer, as in a terminal.
+    pub command: String,
+    /// Empty until one is chosen. An agent then takes its own.
     pub model: String,
+}
+
+impl Assistant {
+    /// Whether it can be asked. `key`: there is one for the provider.
+    pub fn ready(&self, key: bool) -> bool {
+        self.on
+            && match self.provider {
+                AssistantProvider::Agent => !self.command.is_empty(),
+                AssistantProvider::Own => !self.model.is_empty(),
+                _ => key && !self.model.is_empty(),
+            }
+    }
+}
+
+/// An agent that is installed on this computer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct FoundAgent {
+    pub name: String,
+    pub command: String,
+    /// The npm package that has to be installed first.
+    pub needs: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -246,10 +269,18 @@ pub enum AssistantProvider {
     OpenRouter,
     /// Any server with an API like that of OpenAI.
     Own,
+    /// A program on this computer, with the sign-in that the person has in it.
+    Agent,
 }
 
 impl AssistantProvider {
-    pub const ALL: [Self; 4] = [Self::Anthropic, Self::OpenAi, Self::OpenRouter, Self::Own];
+    pub const ALL: [Self; 5] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::OpenRouter,
+        Self::Own,
+        Self::Agent,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -257,6 +288,7 @@ impl AssistantProvider {
             Self::OpenAi => "OpenAI",
             Self::OpenRouter => "OpenRouter",
             Self::Own => "Own server",
+            Self::Agent => "Agent on this computer",
         }
     }
 }

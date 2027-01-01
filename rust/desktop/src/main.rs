@@ -40,6 +40,10 @@ struct Setup {
 struct ProfileLock(#[allow(dead_code)] File);
 
 fn main() {
+    #[cfg(feature = "smoke")]
+    if smoke::agent() {
+        return;
+    }
     let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
     if let Some(code) = agents::relay(&context.config().identifier) {
         // At once: the thread that waits for a next line of the agent would hold the end up.
@@ -134,6 +138,7 @@ fn main() {
             agents::answer_agent,
             assistant::assistant,
             assistant::save_assistant,
+            assistant::assistant_agents,
             assistant::assistant_models,
             assistant::save_assistant_key,
             assistant::remove_assistant_key,

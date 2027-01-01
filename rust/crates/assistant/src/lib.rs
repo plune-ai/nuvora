@@ -1,13 +1,13 @@
 //! Asking a language model: Anthropic, OpenAI, OpenRouter, or any server with an API like that of
-//! OpenAI, where the person brings the key, or an [`Agent`] on this computer. Nothing here writes a log, and no error holds the key or
-//! the text that was sent.
+//! OpenAI, where the person brings the key, or an [`Agent`] on this computer. Nothing here writes a
+//! log, and no error holds the key or the text that was sent.
 
 mod agent;
 mod answer;
 mod error;
 mod prompt;
 
-pub use agent::{Agent, Installed, installed};
+pub use agent::{Agent, agent_name, installed};
 pub use error::Error;
 pub use prompt::{LIMIT, Letter, prompt};
 
@@ -47,6 +47,8 @@ impl Assistant {
             Provider::OpenAi => "https://api.openai.com/v1".into(),
             Provider::OpenRouter => "https://openrouter.ai/api/v1".into(),
             Provider::Own => self::address(address)?,
+            // It has none: see [`Agent`].
+            Provider::Agent => return Err(Error::Address),
         };
         Self::at(provider, &base, key)
     }
@@ -115,7 +117,7 @@ impl Assistant {
                 models.retain(|id| writes(id));
                 models.sort();
             }
-            Provider::OpenRouter | Provider::Own => models.sort(),
+            _ => models.sort(),
         }
         Ok(models)
     }

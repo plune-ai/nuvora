@@ -22,9 +22,9 @@ use crate::{
 };
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nuvora_core::view::{
-    AppUnread, AppUpdate, AssistantProvider, AssistantText, AttachmentSearchHit, Connection,
-    ConnectionState, Contact, FlagsChanged, InboxRow, LabelsChanged, Lane, Letter, MailAccount,
-    Removed, Rule, SearchFilters, Signature, Template, UnsentSend, WebApp,
+    AppUnread, AppUpdate, AssistantText, AttachmentSearchHit, Connection, ConnectionState, Contact,
+    FlagsChanged, InboxRow, LabelsChanged, Lane, Letter, MailAccount, Removed, Rule, SearchFilters,
+    Signature, Template, UnsentSend, WebApp,
 };
 use serde::de::IgnoredAny;
 use std::{
@@ -409,10 +409,9 @@ impl Mail {
         self.asked.set_value(asked);
         spawn_local(async move {
             // Why it does not work is told in its settings.
-            let ready = host::assistant().await.is_ok_and(|(assistant, key)| {
-                let own = assistant.provider == AssistantProvider::Own;
-                assistant.on && !assistant.model.is_empty() && (key || own)
-            });
+            let ready = host::assistant()
+                .await
+                .is_ok_and(|(assistant, key)| assistant.ready(key));
             if self.asked.get_value() == asked {
                 self.assistant.set(ready);
             }
